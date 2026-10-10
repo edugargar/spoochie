@@ -22,6 +22,10 @@ bot (`daemon.ts`, `noticeDm`). Someone without a bot notifies nobody on Slack.
   your contact.
 - **Admins** add and remove members. The creator is the first admin and can name others,
   so one group need not hang off one person.
+- The creator is the group's **owner**, and only the owner removes or demotes an admin.
+  Without it, any admin could remove every other one, and win a same-version tie by
+  re-signing until its signature sorted larger: one stolen admin key took the group. The
+  owner can hand the group to another admin, and is then an admin like the rest.
 - Invites are a **one-time line** sent by any channel; `--mail` opens the mail client
   prefilled. No mail service, no credential.
 - Slack becomes an **optional notifier per person**: your own daemon tells your own Slack
@@ -48,6 +52,7 @@ Stored in `config.json` under `grupos`, keyed by group id (16 random bytes, base
   "id": "q3V…",
   "name": "equipo",                 // typed as @equipo in commands, never as a spoochie target
   "v": 7,                           // version, bumped by every change
+  "owner": "<nostr hex pk>",        // the creator, or whoever they handed it to
   "admins": ["<nostr hex pk>", …],
   "members": [
     { "np": "<nostr hex pk>", "pk": "<ed25519 spki b64>", "name": "Bea", "r": ["wss://…"] }
@@ -57,15 +62,31 @@ Stored in `config.json` under `grupos`, keyed by group id (16 random bytes, base
 }
 ```
 
-Admins are always members. Members are sorted by `np`.
+Admins are always members, and the owner is always an admin. Members are sorted by `np`.
+A roster without a valid `owner` does not parse.
 
 ### Signature
 
 Ed25519, by the signing admin's key, over
 
 ```
-JSON.stringify(["spoochie-group", 1, id, name, v, admins.sorted, members.sorted.map(m => [m.np, m.pk, m.name, m.r ?? []]), by])
+JSON.stringify(["spoochie-group", 2, id, name, v, owner, admins.sorted, members.sorted.map(m => [m.np, m.pk, m.name, m.r ?? []]), by])
 ```
+
+Version 2 since the owner went in. 0.10 is the first release with groups, so no version 1
+roster exists in the wild and none is accepted.
+
+### The owner (`groups.ts: breaks`)
+
+Checked by the admin's own `change` before signing, with the reason as the error, and by
+every receiver in `judge`, with the same reason. A new roster, against the one held:
+
+- keeps `owner` an admin and a member;
+- changes `owner` only if signed by the held owner, and only to someone already admin;
+- if not signed by the held owner, keeps every held admin as admin, except the signer,
+  who may step down.
+
+Any admin can still add members, add admins, and remove members who are not admins.
 
 ### Accepting a roster (`groups.ts: acceptRoster`)
 
@@ -76,11 +97,19 @@ A roster `R` arrives, sealed over Nostr by key `from`. It is accepted when all h
    none, the admin that the invite I joined with named (`grupoPendiente`).
 3. The signer's ed25519 key, as pinned in my contacts for `from`, verifies `sig`. A key
    not pinned is not good enough.
-4. `R.v > current.v`. Equal version with different content: the one with the
-   lexicographically larger `sig` wins, so two admins editing at once converge.
-5. Shape limits: at most 100 members (measured: 200 with 3 relays each is a 131,585-byte wrap, over nos.lol's 128 KB), names one line of 60, relays wss URLs, 8 per member.
+4. `breaks(current, R)` is null (above).
+5. `R.v > current.v`. Equal version with different content: the one with the
+   lexicographically larger `sig` wins, so two admins editing at once converge. Rule 4
+   runs first, so the tie never hands a takeover to whoever signs last.
+6. Shape limits: at most 100 members (measured: 200 with 3 relays each is a 131,585-byte wrap, over nos.lol's 128 KB), names one line of 60, relays wss URLs, 8 per member.
 
 On accept, contacts are synced (below) and the roster replaces the old one.
+
+Rules 2 and 4 judge against the roster held, which may be older than the one `R` was
+made from. A member who missed the version where the owner removed an admin refuses the
+next roster another admin signs, and stays on what it holds until the owner signs a new
+one. Refusing is the safe side: accepting would let a stolen key skip a version to dodge
+the rule.
 
 ### Syncing contacts (`groups.ts: syncContacts`)
 
@@ -132,9 +161,10 @@ converges.
 
 ```
 spoochie group create <name>
-spoochie group list                         # groups, version, members, admins
-spoochie group remove <name> @person        # admin only
-spoochie group admin <name> @person [--off] # admin only; the last admin cannot step down
+spoochie group list                         # groups, version, members, admins, owner
+spoochie group remove <name> @person        # admin only; an admin, only the owner
+spoochie group admin <name> @person [--off] # admin only; --off on another admin, only the owner
+spoochie group owner <name> @person         # owner only, to an admin; the old owner stays admin
 spoochie group leave <name>                 # local: deletes the group and sweeps contacts
 ```
 

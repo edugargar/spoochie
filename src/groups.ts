@@ -12,6 +12,11 @@
  *
  * Being in a group makes someone a contact. Nothing more: every spoochie still needs the
  * receiver's yes, and `auto <repo>` is still per person and per repo (trust.ts).
+ *
+ * Admins are not all equal. With every admin able to remove any other, one stolen admin
+ * key took the whole group: it removed the creator and the other admins, and won any
+ * same-version tie it wanted by signing until its signature sorted larger. So the group
+ * has an owner, its creator, and `breaks` holds what no other admin may do to it.
  */
 import { createPrivateKey, createPublicKey, randomBytes, sign, verify } from "node:crypto";
 import * as Cfg from "./config.ts";
@@ -19,6 +24,8 @@ import * as Cfg from "./config.ts";
 export type Member = { np: string; pk: string; name: string; r?: string[] };
 export type Roster = {
   id: string; name: string; v: number;
+  /** Nostr hex pk of the one admin who alone may remove or demote admins, and hand this role on. */
+  owner: string;
   admins: string[]; members: Member[];
   by: string; sig: string;
 };
@@ -39,7 +46,9 @@ export const groupKey = (n: string) => n.toLowerCase().replace(/[^a-z0-9_-]/g, "
 
 function signedBytes(r: Omit<Roster, "sig">): Buffer {
   const members = [...r.members].sort((a, b) => a.np.localeCompare(b.np)).map(m => [m.np, m.pk, m.name, m.r ?? []]);
-  return Buffer.from(JSON.stringify(["spoochie-group", 1, r.id, r.name, r.v, [...r.admins].sort(), members, r.by]));
+  // 2 since the owner went in: a v1 signature covered no owner, so one could not be told
+  // from a list where someone else wrote their own name in that field.
+  return Buffer.from(JSON.stringify(["spoochie-group", 2, r.id, r.name, r.v, r.owner, [...r.admins].sort(), members, r.by]));
 }
 
 export function signRoster(r: Omit<Roster, "sig">, priv: string): Roster {
@@ -65,6 +74,7 @@ export function parseRoster(text: string): Roster | null {
   if (!Array.isArray(j.admins) || !j.admins.length || !j.admins.every((a: unknown) => typeof a === "string" && HEX.test(a))) return null;
   if (!Array.isArray(j.members) || j.members.length > MAX_MEMBERS) return null;
   if (typeof j.by !== "string" || !HEX.test(j.by) || typeof j.sig !== "string") return null;
+  if (typeof j.owner !== "string" || !HEX.test(j.owner) || !j.admins.includes(j.owner)) return null;
   const members: Member[] = [];
   for (const m of j.members) {
     if (!m || !HEX.test(m.np) || typeof m.pk !== "string" || !B64.test(m.pk)) return null;
@@ -78,7 +88,40 @@ export function parseRoster(text: string): Roster | null {
   if (!name || name !== j.name) return null;
   // Admins are members; a list where they are not was not made by this code.
   if (!j.admins.every((a: string) => members.some(m => m.np === a))) return null;
-  return { id: j.id, name, v: j.v, admins: j.admins, members, by: j.by, sig: j.sig };
+  return { id: j.id, name, v: j.v, owner: j.owner, admins: j.admins, members, by: j.by, sig: j.sig };
+}
+
+ /**
+ * What a new list may not do to the one before it, checked by the admin who makes it
+ * (`change`) and by every machine that receives it (`judge`), so a modified client
+ * gains nothing by skipping the local check. Null when the list is fine.
+ *
+ * - The owner is always a member and an admin.
+ * - The owner changes only in a list the owner signed, and only to someone already admin.
+ * - Only the owner takes someone off the admin list, or out of the group while admin. An
+ *   admin may still drop themselves: that takes power from nobody else.
+ *
+ * Checked against the list the machine holds, which may be older than the one the new
+ * list was made from. A machine that missed a version where the owner removed an admin
+ * refuses the next list another admin signs, and catches up with the next one the owner
+ * signs. The admin check in `judge` already behaved that way; refusing is the safe side.
+ */
+export function breaks(before: Roster | undefined, after: Pick<Roster, "owner" | "admins" | "members" | "by">): string | null {
+  const ownerName = before?.members.find(m => m.np === before.owner)?.name ?? "its owner";
+  // The hand-over first, so that naming a non-admin owner says why, not just that it broke.
+  if (before && after.owner !== before.owner) {
+    if (after.by !== before.owner) return `only ${ownerName}, the owner of ${before.name}, can hand it to someone else`;
+    if (!before.admins.includes(after.owner)) return "a group can only be handed to someone who is already an admin";
+  }
+  if (!after.admins.includes(after.owner) || !after.members.some(m => m.np === after.owner)) {
+    return before && after.by !== after.owner
+      ? `${ownerName} owns ${before.name}, and the owner stays a member and an admin`
+      : "the owner stays a member and an admin; to step away, hand the group to another admin first";
+  }
+  if (before && after.by !== before.owner && before.admins.some(a => a !== after.by && !after.admins.includes(a))) {
+    return `only ${ownerName}, the owner of ${before.name}, can remove an admin or take their admin away`;
+  }
+  return null;
 }
 
 export type Verdict = { ok: true; roster: Roster; removed: boolean } | { ok: false; reason: string };
@@ -100,6 +143,10 @@ export function judge(c: Cfg.Config, r: Roster, from: string, me: string): Verdi
   if (!pinned) return { ok: false, reason: "no signing key pinned for that admin" };
   if (!r.members.some(m => m.np === from && m.pk === pinned)) return { ok: false, reason: "the admin's key in the list is not the one I pinned" };
   if (!checkRoster(r, pinned)) return { ok: false, reason: "the signature does not check out" };
+  // Before the version and the tie: a list that wins the tie by its signature must still
+  // be one its signer was allowed to make against what I hold.
+  const broken = breaks(current, r);
+  if (broken) return { ok: false, reason: broken };
   if (current) {
     if (r.v < current.v) return { ok: false, reason: `older version (${r.v} < ${current.v})` };
     // Two admins editing at once produce two lists with the same number. Both machines
@@ -174,7 +221,7 @@ export function create(c: Cfg.Config, name: string, me: Me): { ok: true; roster:
   const k = groupKey(name);
   if (!k) return { ok: false, error: "a group name is letters, digits, - and _" };
   if (byName(c, k)) return { ok: false, error: `you are already in a group called ${k}` };
-  const roster = signRoster({ id: randomBytes(16).toString("base64url"), name: k, v: 1, admins: [me.np], members: [self(me)], by: me.np }, me.priv);
+  const roster = signRoster({ id: randomBytes(16).toString("base64url"), name: k, v: 1, owner: me.np, admins: [me.np], members: [self(me)], by: me.np }, me.priv);
   c.grupos = { ...(c.grupos ?? {}), [roster.id]: roster };
   return { ok: true, roster };
 }
@@ -185,18 +232,20 @@ const self = (me: Me): Member => ({ np: me.np, pk: me.pk, name: cleanName(me.nam
  * An admin's change: returns the next version, signed, and stores it. The caller sends it
  * to every member of the new list and of the old one (a removed member learns it too).
  */
-export function change(c: Cfg.Config, gid: string, me: Me, edit: (g: { admins: string[]; members: Member[] }) => string | null): { ok: true; roster: Roster; before: Roster } | { ok: false; error: string } {
+export function change(c: Cfg.Config, gid: string, me: Me, edit: (g: { owner: string; admins: string[]; members: Member[] }) => string | null): { ok: true; roster: Roster; before: Roster } | { ok: false; error: string } {
   const before = c.grupos?.[gid];
   if (!before) return { ok: false, error: "you are not in that group" };
   if (!before.admins.includes(me.np)) return { ok: false, error: `only an admin of ${before.name} can change it` };
-  const draft = { admins: [...before.admins], members: before.members.map(m => m.np === me.np ? self(me) : { ...m }) };
+  const draft = { owner: before.owner, admins: [...before.admins], members: before.members.map(m => m.np === me.np ? self(me) : { ...m }) };
   const err = edit(draft);
   if (err) return { ok: false, error: err };
   if (!draft.admins.length) return { ok: false, error: "a group needs at least one admin" };
   if (draft.members.length > MAX_MEMBERS) return { ok: false, error: `a group holds at most ${MAX_MEMBERS} people` };
   draft.admins = draft.admins.filter(a => draft.members.some(m => m.np === a));
   if (!draft.admins.length) return { ok: false, error: "a group needs at least one admin" };
-  const roster = signRoster({ id: gid, name: before.name, v: before.v + 1, admins: draft.admins, members: draft.members, by: me.np }, me.priv);
+  const broken = breaks(before, { ...draft, by: me.np });
+  if (broken) return { ok: false, error: broken };
+  const roster = signRoster({ id: gid, name: before.name, v: before.v + 1, owner: draft.owner, admins: draft.admins, members: draft.members, by: me.np }, me.priv);
   syncContacts(c, before, roster, me.np);
   c.grupos![gid] = roster;
   return { ok: true, roster, before };
@@ -217,6 +266,16 @@ export const removeMember = (np: string) => (g: { admins: string[]; members: Mem
 export const setAdmin = (np: string, on: boolean) => (g: { admins: string[]; members: Member[] }) => {
   if (!g.members.some(m => m.np === np)) return "that person is not in the group";
   g.admins = on ? [...new Set([...g.admins, np])] : g.admins.filter(a => a !== np);
+  return null;
+};
+
+/** Hands the group to `np`, who must already be an admin. `breaks` refuses it unless the
+ *  owner signs, so any admin may call this and only the owner gets a list out of it. The
+ *  old owner stays an admin, now one the new owner can demote. */
+export const setOwner = (np: string) => (g: { owner: string; admins: string[]; members: Member[] }) => {
+  if (!g.members.some(m => m.np === np)) return "that person is not in the group";
+  if (g.owner === np) return "they already own it";
+  g.owner = np;
   return null;
 };
 

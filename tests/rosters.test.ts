@@ -61,7 +61,11 @@ test("an invite for a group I no longer administer adds a contact and no member"
   const k = newInvite(c, { name: "Kim", grupo: gid });
   // Meanwhile Edu handed the group to Ana and stepped down.
   G.change(c, gid, edu, G.addMember({ np: ana.np, pk: ana.pk, name: "Ana" }));
-  G.change(c, gid, edu, g => { g.admins = [ana.np]; return null; });
+  // The owner hands the group over before stepping down; demoting himself first is refused.
+  for (const edit of [G.setAdmin(ana.np, true), G.setOwner(ana.np), G.setAdmin(edu.np, false)]) {
+    const r = G.change(c, gid, edu, edit);
+    if (!r.ok) throw new Error(r.error);
+  }
   const d = helloByNostr(c, { from: kim.np, name: "Kim", k });
   expect(d.ok).toBe(true);
   expect(R.admitFromHello(c, d, kim.np, { spk: kim.pk }, log)).toBeNull();

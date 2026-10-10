@@ -152,7 +152,9 @@ notice, which the guardian never reads.
 ## Groups
 
 A group is a member list signed by one of its admins. Joining one makes every member
-your contact, and nothing else: each spoochie still needs the receiver's yes.
+your contact, and nothing else: each spoochie still needs the receiver's yes. One admin,
+the owner (the creator, until they hand it on), is the only one who can remove or
+demote another admin, so a second admin's stolen key cannot take the group.
 
 `kind: "grupo"` carries a roster, over Nostr only. The envelope `id` is the group id and
 the text is the roster as JSON:
@@ -162,6 +164,7 @@ the text is the roster as JSON:
   "id": "q3V…",                 // 16 random bytes, base64url
   "name": "equipo",             // lowercase letters, digits, - and _
   "v": 7,                       // bumped by every change
+  "owner": "<nostr hex pk>",    // always an admin
   "admins": ["<nostr hex pk>"], // always members too
   "members": [{ "np": "<nostr hex pk>", "pk": "<ed25519 SPKI base64>", "name": "Bea", "r": ["wss://…"] }],
   "by": "<nostr hex pk of the admin who signed>",
@@ -172,7 +175,7 @@ the text is the roster as JSON:
 The signature is the `by` admin's ed25519 key over
 
 ```
-JSON.stringify(["spoochie-group", 1, id, name, v, admins.sorted,
+JSON.stringify(["spoochie-group", 2, id, name, v, owner, admins.sorted,
                 members.sortedBy(np).map(m => [m.np, m.pk, m.name, m.r ?? []]), by])
 ```
 
@@ -183,9 +186,21 @@ A receiver accepts a roster only when all of these hold:
    admin named by the invite it joined with.
 3. `sig` verifies with the ed25519 key pinned in its contacts for `by`. A key that
    is not pinned is not good enough.
-4. `v` is higher than the one held. With equal `v` and different content, the larger
-   `sig` wins, so two admins editing at once converge.
-5. At most 100 members, names one line of 60, relays `wss://` URLs, 8 per member.
+4. Against the roster it holds (`groups.ts: breaks`), the same rules the admin's own
+   CLI applies before signing:
+   - `owner` is an admin and a member.
+   - `owner` changes only when `by` is the held owner, and only to a held admin.
+   - When `by` is not the held owner, every held admin other than `by` is still an
+     admin. An admin may drop themselves; only the owner drops anyone else.
+5. `v` is higher than the one held. With equal `v` and different content, the larger
+   `sig` wins, so two admins editing at once converge. Rule 4 runs first: a roster
+   that wins the tie must still be one its signer was allowed to make.
+6. At most 100 members, names one line of 60, relays `wss://` URLs, 8 per member.
+
+Rule 4 compares with the roster held, which can be older than the one the new roster was
+made from. A member who missed the version where the owner removed an admin refuses the
+next roster another admin signs, and catches up with the next one the owner signs. Rule 2
+already behaved that way for a missed new admin.
 
 A `grupo` from a key not in the contacts is dropped without an answer. A receiver older
 than 0.10 finds no thread with that id and drops it too, which is right: it cannot use a
