@@ -166,3 +166,25 @@ test("a child's environment does not carry the inbox of the session that started
   expect(env.ANTHROPIC_API_KEY).toBe("sk-ant-x");
   expect(env.CLAUDE_CONFIG_DIR).toBe("/Users/x/.claude");
 });
+
+test("the aside runs none of the person's own hooks, only spoochie's", async () => {
+  // The person's Stop hook `node ~/.claude/hooks/no-parar.mjs` ran in every aside turn
+  // and failed with "/bin/sh: node: command not found": the LaunchAgent PATH the window
+  // inherits has no node. Their UserPromptSubmit hooks also got the other person's text.
+  const { asideFlags, asideSettings, windowScript } = await import("../src/aside.ts");
+  const f = asideFlags("v1", "/x/spoochie");
+  expect(f).toContain("--setting-sources");
+  expect(f[f.indexOf("--setting-sources") + 1]).toBe("");
+  // With the settings off, the plugin does not load either: the hooks that register the
+  // window and close the spoochie with it come in --settings, from the daemon's binary.
+  const s = asideSettings("/x/spoochie") as any;
+  expect(s.hooks.SessionStart[0].hooks[0].command).toBe("/x/spoochie register");
+  expect(s.hooks.SessionEnd[0].hooks[0].command).toBe("/x/spoochie unregister");
+  for (const [event, list] of Object.entries(s.hooks) as [string, any[]][])
+    for (const m of list) for (const h of m.hooks) expect(`${event}: ${h.command}`).toStartWith(`${event}: /x/spoochie `);
+  // The window gets the same words, and no --plugin-dir that would register it twice.
+  const t: any = { id: "v1", subject: "s", messages: [] };
+  const script = windowScript(t, "/tmp", "s1");
+  expect(script).toContain("'--setting-sources' ''");
+  expect(script).not.toContain("--plugin-dir");
+});
