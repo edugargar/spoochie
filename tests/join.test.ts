@@ -136,3 +136,29 @@ test("what comes in the string has a shape and a size, or it does not get in", (
   // And a nonce that does not look like a nonce does not travel either.
   expect(readInvite(createInvite({ k: "short", i: { id: "U1", name: "x", np: "b".repeat(64) } } as any))?.k).toBeUndefined();
 });
+
+/**
+ * An invite into a group carries the group's id and name, nothing else. The joiner keeps
+ * them in `grupoPendiente` and believes the member list only when the admin signs it.
+ */
+test("an invite into a group carries its id and name, and they survive pasting", () => {
+  const blob = createInvite({ i: ME, n: "Bea", g: { id: "q3V0abcdEFGH_-12", name: "equipo" } });
+  const read = readInvite(cleanString(inviteText(blob, "Edu", { group: "equipo" }))!);
+  expect(read?.g).toEqual({ id: "q3V0abcdEFGH_-12", name: "equipo" });
+  expect(inviteText(blob, "Edu", { group: "equipo" })).toContain("the group equipo");
+});
+
+test("a group that does not fit the shape is dropped, not trimmed into another", () => {
+  const g = (x: any) => readInvite(createInvite({ i: ME, g: x } as any))?.g;
+  expect(g({ id: "short", name: "equipo" })).toBeUndefined();
+  expect(g({ id: "q3V0abcdEFGH", name: "Equipo Uno" })).toBeUndefined();
+  expect(g({ id: "q3V0abcdEFGH", name: "" })).toBeUndefined();
+  expect(g({ id: "../../etc/passwd", name: "equipo" })).toBeUndefined();
+  expect(g({ id: "q3V0abcdEFGH", name: "equipo" })).toEqual({ id: "q3V0abcdEFGH", name: "equipo" });
+  // And an invite without a group reads as before.
+  expect(readInvite(createInvite({ i: ME }))?.g).toBeUndefined();
+});
+
+test("the invite text no longer asks for a Slack id", () => {
+  expect(inviteText(createInvite({ i: ME }), "Edu")).not.toContain("Slack");
+});

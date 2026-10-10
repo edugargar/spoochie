@@ -1,4 +1,5 @@
 import { ORIGIN } from "./origin.ts";
+import { groupKey } from "./groups.ts";
 
 /** What travels in the invite. `u` is who it is for (so the join does not have to look
  *  itself up in Slack, which needs a scope the app may not have) and `i` is the inviter,
@@ -14,6 +15,9 @@ export type Invite = {
   k?: string;
   /** The inviter: Slack id (or "nostr:<pk>"), name, ed25519 key, Nostr key and relays. */
   i?: { id: string; name: string; pk?: string; np?: string; r?: string[] };
+  /** The group the newcomer is invited into (groups.ts). Only a name and an id: the list
+   *  of members comes later, signed by the admin, and the joiner believes nothing until then. */
+  g?: { id: string; name: string };
 };
 
 /**
@@ -83,18 +87,26 @@ export function readInvite(blob: string): Invite | null {
       if (hasNostr) inv.i.np = j.i.np;
       if (Array.isArray(j.i.r)) inv.i.r = j.i.r.filter((x: unknown) => typeof x === "string" && /^wss?:\/\//.test(x)).slice(0, 8);
     }
+    // The group goes into `grupoPendiente`, keyed by id, and its name is typed later after
+    // `spoochie group`. A group that does not fit either shape is dropped, not trimmed: a
+    // name trimmed into another group's name would point the joiner at the wrong one.
+    if (j.g && typeof j.g.id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(j.g.id) && typeof j.g.name === "string" && j.g.name && groupKey(j.g.name) === j.g.name) {
+      inv.g = { id: j.g.id, name: j.g.name };
+    }
     return inv;
   } catch { return null; }
 }
 
-/** The DM the joiner receives. It carries everything they have to do, in order, with the
- *  string already inside: nothing to ask for separately. */
-export function inviteText(blob: string, who: string, repo = ORIGIN): string {
+/** The text the joiner receives, by mail, DM or anything else. It carries everything they
+ *  have to do, in order, with the string already inside: nothing to ask for separately. */
+export function inviteText(blob: string, who: string, o: { repo?: string; group?: string } = {}): string {
+  const repo = o.repo ?? ORIGIN;
   const handle = who.toLowerCase().replace(/\s+/g, "");
   return [
     `${who} invites you to spoochie: a tunnel between your Claude Code session and theirs.`,
+    ...(o.group ? [`You are also invited to the group ${o.group}: once you are in, everyone in it is in your contacts.`] : []),
     `Nobody writes on your machine and no tunnel opens unless you accept.`,
-    `The string below only carries ${who}'s public keys and your Slack id. There is no password inside.`,
+    `The string below only carries ${who}'s public keys and relays. There is no password inside.`,
     ``,
     `You do not need to install anything first:`,
     `1. In Claude Code:  /plugin marketplace add ${repo}`,
