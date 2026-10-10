@@ -437,7 +437,7 @@ async function main() {
     const { applyInvite } = await import("./join.ts");
     const { userId } = applyInvite(c, invite, { user: flag(rest, "user"), name: flag(rest, "name", "nombre"), username: userInfo().username });
     const { myKeys } = await import("./signing.ts");
-    myKeys(c);
+    const signing = myKeys(c);
     const N = await import("./nostr.ts");
     const nk = N.myKeys(c);
     Cfg.save(c);
@@ -451,7 +451,10 @@ async function main() {
     if (invite.i?.np) {
       const b = new N.NostrBridge(nk.sk, nk.pk, N.myRelays(c), { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} },
         process.env.SPOOCHIE_NOSTR_DIR ? N.filePool(process.env.SPOOCHIE_NOSTR_DIR) : undefined);
-      const ok = await b.hello(invite.i.np, invite.i.r ?? [], c.human ?? userInfo().username, userId, invite.k);
+      const ok = await b.hello(invite.i.np, invite.i.r ?? [], c.human ?? userInfo().username, userId, invite.k, signing.pub);
+      // Without `spk` the admin has no signing key to list for me, and I stay a direct
+      // contact outside the group (rosters.ts). Probe on 2026-10-10: the hello carried only
+      // name, relays and nonce.
       b.close();
       console.log(ok ? `Sent your key to ${invite.i.name} over Nostr.` : `Could not send your key over Nostr (no network to the relays); paste the invite again once you have network. It stays good for 30 days.`);
     }
