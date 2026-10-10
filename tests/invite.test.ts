@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanString, inviteMailto, readInvite } from "../src/join.ts";
+import { cleanString, inviteMailto, readInvite, printedCode } from "../src/join.ts";
 import { newKeys } from "../src/signing.ts";
 import * as G from "../src/groups.ts";
 
@@ -121,4 +121,59 @@ test("only an admin can invite into a group, and a group you are not in is named
   const r2 = cli(h, ["invite", "--group", "otro"]);
   expect(r2.code).toBe(1);
   expect(r2.err).toContain("you are not in a group called otro");
+});
+
+/**
+ * The verification code (0.10). The line alone was a bearer credential for 30 days:
+ * whoever read the mail or the chat first joined as the invited person. The code is
+ * printed apart, on stderr, and goes in neither the line, the text nor the mail.
+ */
+const stored = (h: string) => Object.values(config(h).invitaciones as Record<string, { code: string }>)[0].code;
+const spaced = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
+
+test("invite prints the code apart from the text to send, and the text does not carry it", () => {
+  const h = home();
+  const r = cli(h, ["invite", "--name", "Bea"]);
+  expect(r.code).toBe(0);
+  const code = stored(h);
+  expect(code).toMatch(/^\d{6}$/);
+  expect(printedCode(r.err)).toBe(code);
+  expect(r.err).toContain("never in the same message as the line");
+  for (const s of [r.out, Buffer.from(cleanString(r.out)!, "base64url").toString("utf8")]) {
+    expect(s).not.toContain(code);
+    expect(s).not.toContain(spaced(code));
+  }
+  expect(readInvite(cleanString(r.out)!)?.c).toBe(1);
+});
+
+test("with --mail the code is not in the mail", () => {
+  const h = home();
+  const r = cli(h, ["invite", "--name", "Bea", "--mail", "bea@example.com"]);
+  expect(r.code).toBe(0);
+  const code = stored(h);
+  const url = r.out.split("\n").find(l => l.startsWith("mailto:"))!;
+  const body = new URLSearchParams(url.slice(url.indexOf("?") + 1)).get("body")!;
+  expect(body).toContain("/spoochie:join ");
+  expect(body).not.toContain(code);
+  expect(body).not.toContain(spaced(code));
+  expect(url).not.toContain(code);
+  expect(printedCode(r.err)).toBe(code);
+});
+
+test("join stops before writing anything when a coded invite comes without --code", () => {
+  const edu = home({ human: "Edu" });
+  const line = cleanString(cli(edu, ["invite", "--name", "Bea"]).out)!;
+  const bea = home({ human: "Bea" });
+  const before = readFileSync(join(bea, "config.json"), "utf8");
+  const r = cli(bea, ["join", line]);
+  expect(r.code).toBe(3);
+  expect(r.err).toContain("This invite needs its verification code");
+  expect(r.err).toContain("--code 123456");
+  // Nothing written: no contact for Edu, no Nostr key born.
+  expect(readFileSync(join(bea, "config.json"), "utf8")).toBe(before);
+  // A code that is not six digits is said, not sent.
+  const bad = cli(bea, ["join", line, "--code", "12345"]);
+  expect(bad.code).toBe(2);
+  expect(bad.err).toContain("6 digits");
+  expect(readFileSync(join(bea, "config.json"), "utf8")).toBe(before);
 });

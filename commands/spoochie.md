@@ -45,6 +45,11 @@ the steps and a one-time line: give it to your user to send by any channel. With
 presses send, not you. `--to U0..` has your user's own Slack bot DM it, only if they
 have one set up.
 
+`invite` also prints a 6-digit verification code, apart from the text. Show it to your
+user and tell them to give it by another channel (in person, a call, a different chat).
+Never put it in the mail, the DM or the same message as the line: whoever reads that
+message first could join in the invited person's place.
+
 ## Groups
 
 A group makes everyone in it a contact of everyone else, so people who never invited

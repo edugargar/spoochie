@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { newKeys } from "../src/signing.ts";
-import { cleanString, readInvite, createInvite, inviteData } from "../src/join.ts";
+import { cleanString, readInvite, createInvite, inviteData, codeArg, codeLine, printedCode } from "../src/join.ts";
 
 // An invite is worth the inviter's public keys, not any secret.
 const ME = { id: "U0EDU001", name: "Edu", np: "a".repeat(64) };
@@ -113,7 +113,7 @@ test("an old invite with a token inside is read, but the token is dropped and re
 test("the nonce survives the whole trip: recorded on invite, carried in the string, and redeemed", async () => {
   const { newInvite, redeemInvite } = await import("../src/keys.ts");
   const c: any = {};
-  const k = newInvite(c, { id: "U_SAM", name: "Sam" }, 1000);
+  const { k } = newInvite(c, { id: "U_SAM", name: "Sam" }, 1000);
 
   const blob = createInvite(inviteData({
     team: "Equipo", dest: { id: "U_SAM", name: "Sam" },
@@ -192,4 +192,39 @@ test("an inviter without Slack keeps their whole nostr: id", () => {
 
 test("the invite text no longer asks for a Slack id", () => {
   expect(inviteText(createInvite({ i: ME }), "Edu")).not.toContain("Slack");
+});
+
+/**
+ * The verification code (0.10). The line used to be enough to join as the invited person,
+ * so whoever read it first got in. The code never travels with it.
+ */
+// That the real code is in neither the line, the printed text nor the mail is checked on
+// the CLI's own output, in invite.test.ts: only there is the code known.
+test("the line says a code is needed, and the text tells the joiner it comes apart", () => {
+  const b = createInvite({ n: "Bea", i: ME, k: "k".repeat(22), c: 1 });
+  expect(readInvite(b)?.c).toBe(1);
+  // An invite from before 0.10 asks for nothing.
+  expect(readInvite(blob)?.c).toBeUndefined();
+  expect(inviteText(b, "Edu", { group: "equipo" })).toContain("asks for a 6-digit code. Edu tells it to you separately");
+});
+
+test("the code is read however the joiner types it", () => {
+  expect(codeArg(["eyJ", "--code", "123456"])).toBe("123456");
+  expect(codeArg(["eyJ", "--code", "123-456"])).toBe("123456");
+  // Unquoted, the shell splits it in two words.
+  expect(codeArg(["eyJ", "--code", "123", "456", "--name", "Bea"])).toBe("123456");
+  expect(codeArg(["eyJ", "--code=123 456"])).toBe("123456");
+  expect(codeArg(["eyJ"])).toBeUndefined();
+  expect(codeArg(["eyJ", "--code"])).toBeNull();
+  expect(codeArg(["eyJ", "--code", "12345"])).toBeNull();
+  expect(codeArg(["eyJ", "--code", "abcdef"])).toBeNull();
+  // The next word is the invite, not more digits.
+  expect(codeArg(["--code", "123", "eyJhbGciOiJIUzI1NiJ9"])).toBeNull();
+});
+
+test("what invite prints for the code is what the real test reads back", () => {
+  expect(printedCode(`some text\n\n${codeLine("Bea", "048213")}\nTell it to Bea...`)).toBe("048213");
+  expect(printedCode(codeLine(undefined, "999000"))).toBe("999000");
+  expect(printedCode("Verification code for Bea: 12 3456")).toBeNull();
+  expect(printedCode("no code here: 123 456")).toBeNull();
 });

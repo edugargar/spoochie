@@ -930,8 +930,11 @@ function startNostr() {
       // Someone I invited is in. Only with my invite's nonce, and it's bound
       // to what I recorded when inviting, not to what the hello says (keys.ts).
       const c = Cfg.load();
-      const d = helloByNostr(c, { from, name, k: env.k, relays: env.relays });
+      const d = helloByNostr(c, { from, name, k: env.k, relays: env.relays, code: env.code });
       if (!d.ok) {
+        // A wrong code is counted on the invite (3 and it is gone): without this save the
+        // count lived only in this copy and a guesser had unlimited tries.
+        if (d.changed) Cfg.save(c);
         log("nostr", "hello REJECTED from", name, from.slice(0, 12), d.motivo);
         warnStranger(from, { kind: "hola", fromName: name, slack: env.slack, motivo: d.motivo });
         return;
