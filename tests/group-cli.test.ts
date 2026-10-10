@@ -116,6 +116,13 @@ test("the last admin cannot step down, and nobody outside the group can be named
   expect((await cli(h, ["group", "remove", "otro", "@bea"])).err).toContain("you are not in a group called otro");
 });
 
+test("contacts says which groups each contact came through", async () => {
+  const { h } = await withBea();
+  const r = await cli(h, ["contacts"]);
+  expect(r.code).toBe(0);
+  expect(r.out.split("\n").find(l => l.startsWith("@bea"))).toEndWith("groups: equipo");
+});
+
 test("leaving as the only admin asks first; then the group and the contacts it brought go", async () => {
   const { h, gid } = await withBea();
   const ask = await cli(h, ["group", "leave", "equipo"]);

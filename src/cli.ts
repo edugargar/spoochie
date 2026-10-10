@@ -711,6 +711,7 @@ async function main() {
         : `${levelOf} is back to normal trust.`);
       return;
     }
+    const groupsOf = (ids?: string[]) => (ids ?? []).map(g => c.grupos?.[g]?.name).filter(Boolean).join(",");
     for (const [k, x] of Object.entries(c.contacts ?? {})) {
       const extra = [
         // When they were last heard from. It does not say whether they are here now, it
@@ -718,6 +719,9 @@ async function main() {
         x.visto ? `seen ${Trust.ago(x.visto)}` : null,
         x.nivel === "alto" ? "trust:high" : null,
         x.auto?.length ? `auto-accepted: ${x.auto.join(",")}` : null,
+        // How you know them: a group they came through. A group no longer held here shows
+        // nothing rather than an id nobody can type.
+        groupsOf(x.grupos) ? `groups: ${groupsOf(x.grupos)}` : null,
       ].filter(Boolean).join("  ");
       console.log(`@${k.padEnd(14)} ${x.name.padEnd(16)} ${x.id.padEnd(12)} signature:${x.pk ? "pinned" : "no    "}  nostr:${x.npub ? `${x.npub.slice(0, 12)}... (${(x.relays ?? []).length} relays)` : "no key"}${extra ? "  " + extra : ""}`);
     }
