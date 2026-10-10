@@ -585,7 +585,7 @@ async function main() {
     const me = { np: nk.pk, pk: keys.pub, priv: keys.priv, name: c.human ?? userInfo().username, r: N.myRelays(c) };
     const [sub, gname, who] = rest;
     const usage = () => {
-      console.error("usage:  spoochie group create <name> | list | remove <name> @person | admin <name> @person [--off] | leave <name>");
+      console.error("usage:  spoochie group create <name> | list | remove <name> @person | admin <name> @person [--off] | owner <name> @person | leave <name>");
       process.exit(2);
     };
     const groupOf = (n: string | undefined) => {
@@ -617,7 +617,7 @@ async function main() {
       const r = G.create(c, gname!, me);
       if (!r.ok) { console.error(r.error); process.exit(1); return; }
       Cfg.save(c);
-      console.log(`Group ${r.roster.name} created, with you as its admin.`);
+      console.log(`Group ${r.roster.name} created, with you as its owner: only you can remove or demote an admin.`);
       console.log(`Bring people in:  spoochie invite --group ${r.roster.name} --name Sam [--mail sam@example.com]`);
       return;
     }
@@ -626,7 +626,7 @@ async function main() {
       for (const g of groups) {
         console.log(`${g.name}  v${g.v}  ${g.members.length} member${g.members.length === 1 ? "" : "s"}`);
         for (const m of g.members) {
-          const tags = [m.np === me.np ? "you" : null, g.admins.includes(m.np) ? "admin" : null].filter(Boolean).join(", ");
+          const tags = [m.np === me.np ? "you" : null, g.admins.includes(m.np) ? "admin" : null, g.owner === m.np ? "owner" : null].filter(Boolean).join(", ");
           console.log(`  ${m.name}${tags ? ` (${tags})` : ""}`);
         }
       }
@@ -651,12 +651,28 @@ async function main() {
       await send(r.roster, r.before);
       return;
     }
+    if (sub === "owner") {
+      const g = groupOf(gname);
+      const m = personIn(g, who);
+      const r = G.change(c, g.id, me, G.setOwner(m.np));
+      if (!r.ok) { console.error(r.error); process.exit(1); return; }
+      Cfg.save(c);
+      console.log(`${m.name} now owns ${g.name} (v${r.roster.v}). You stay an admin, one ${m.name} can demote.`);
+      await send(r.roster, r.before);
+      return;
+    }
     if (sub === "leave") {
       const g = groupOf(gname);
       // A group whose only admin left can never change again: nobody can add or remove.
       if (g.admins.length === 1 && g.admins[0] === me.np && g.members.length > 1 && !has(rest, "yes")) {
         console.error(`You are the only admin of ${g.name}: after you leave, nobody can add or remove anyone.`);
         console.error(`Name another one first (spoochie group admin ${g.name} @person), or leave anyway:  spoochie group leave ${g.name} --yes`);
+        process.exit(1); return;
+      }
+      // The list keeps naming me owner after I leave, and nobody else can demote an admin.
+      if (g.owner === me.np && g.members.length > 1 && !has(rest, "yes")) {
+        console.error(`You own ${g.name}: after you leave, nobody can remove or demote an admin.`);
+        console.error(`Hand it to another admin first (spoochie group owner ${g.name} @person), or leave anyway:  spoochie group leave ${g.name} --yes`);
         process.exit(1); return;
       }
       const gone = G.leave(c, g.id, me.np);
