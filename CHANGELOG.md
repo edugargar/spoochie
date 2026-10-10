@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0 (2026-10-10)
+
+- New: groups. Until now contacts were pairwise, so a newcomer knew only whoever invited them, and a team where one person invited everyone could only talk to that person. A group is a member list signed by an admin; joining one makes every member your contact. `spoochie group create|list|remove|admin|leave`, and `spoochie invite --group <name>`. A machine accepts a new list only from an admin of the one it holds (or the admin its invite named), with a higher version, signed with that admin's pinned key. Being in a group makes someone a contact and nothing more: every spoochie still needs the receiver's yes. Lists travel sealed over Nostr as a new envelope kind, `grupo`; protocol stays 1, and an older receiver drops it. At most 100 members, because 200 with three relays each measured 131,585 bytes, over nos.lol's 128 KB per event.
+- New: invites need no Slack. `spoochie invite --mail ana@example.com` (or `--to` with an address) opens your mail client with the invite ready; without it the line is printed to send by any channel. `--to U…` still DMs through your own bot if you have one.
+- New: `spoochie slack webhook <url>`, your own Slack notices from your own incoming webhook. The opener's bot no longer DMs the recipient of a spoochie over Nostr: nobody's token notifies anybody else.
+- The join hello carries the joiner's ed25519 public key (`spk`), so the admin can list it. A joiner older than 0.10 stays a direct contact, outside the group.
+- Fixed: a Nostr-only inviter's id was cut to 64 characters in the invite, so joiners stored a broken contact id.
+- Fixed: the notice showed "Open in Slack" for a spoochie over Nostr, with no Slack thread to open.
+- The real test now goes through a group: Edu creates it and invites Ana and Bea, who never invite each other. Measured on 2026-10-10 with public relays: they were contacts 14 s after the joins, and Bea's answer reached Ana's Claude 2 s after landing in her inbox.
+
 ## 0.9.11 (2026-10-02)
 
 - Everything is in English now: file names, code, comments, CLI output, the notice and its buttons ("Not now", "Open in Slack", "Let it in"), the skills Claude reads, and the docs. The old Spanish subcommands, flags and environment variables still work (`confiar`, `--vincular`, `SPOOCHIE_VENTANA=fondo`...). What a 0.9.10 peer or an existing install reads did not change; CONTRIBUTING lists it.
