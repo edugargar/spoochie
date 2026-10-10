@@ -161,7 +161,8 @@ const USAGE = `spoochie - a tunnel between Claude Code sessions of different peo
   spoochie group create <name>                 a group: everyone in it is in everyone's contacts
   spoochie group list                          your groups, their members and admins
   spoochie group remove <name> @sam            admins only; the new list goes to every member
-  spoochie group admin <name> @sam [--off]     admins only; the last admin cannot step down
+  spoochie group admin <name> @sam [--off]     admins add admins; only the owner removes one
+  spoochie group owner <name> @sam             the owner hands the group to another admin
   spoochie group leave <name>                  drops the group here, and the contacts it brought
   spoochie --version
       aside: incoming spoochies are handled by a Claude of their own; your session only sees the notice

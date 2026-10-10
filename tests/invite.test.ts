@@ -95,7 +95,7 @@ function withGroup(admin: boolean) {
   if (!admin) {
     // Bea is the only admin: Ana is a plain member of a list Bea signed.
     const bea = newKeys(), beaNp = "b".repeat(64);
-    roster = G.signRoster({ id: roster.id, name: "equipo", v: 2, admins: [beaNp], members: [...roster.members, { np: beaNp, pk: bea.pub, name: "Bea" }], by: beaNp }, bea.priv);
+    roster = G.signRoster({ id: roster.id, name: "equipo", v: 2, owner: beaNp, admins: [beaNp], members: [...roster.members, { np: beaNp, pk: bea.pub, name: "Bea" }], by: beaNp }, bea.priv);
   }
   saved.grupos = { [roster.id]: roster };
   writeFileSync(join(h, "config.json"), JSON.stringify(saved), { mode: 0o600 });
