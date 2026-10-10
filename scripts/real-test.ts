@@ -12,6 +12,9 @@
  *   - Ana runs with Bun on the source; Bea with the compiled binary, like someone without
  *     Bun, and her launchd PATH doesn't include bun's directory;
  *   - real public Nostr relays;
+ *   - a third person, Edu, who only runs a daemon: he creates a group and invites Ana and
+ *     Bea into it. Ana and Bea never invite each other; they meet through the group's
+ *     signed list, which is the whole point of 0.10;
  *   - joining via `/spoochie:join` inside a real Claude in a Terminal window;
  *   - Ana asks her Claude in plain language to ask Bea something;
  *   - the notice shows up on screen and the accept button is clicked with the mouse (CGEvent);
@@ -34,7 +37,7 @@ import { join, resolve } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const LAB = mkdtempSync("/tmp/sp-real-");
-const HOME_A = join(LAB, "home-ana"), HOME_B = join(LAB, "home-bea");
+const HOME_A = join(LAB, "home-ana"), HOME_B = join(LAB, "home-bea"), HOME_E = join(LAB, "home-edu");
 const REPO_A = join(LAB, "repo-ana"), REPO_B = join(LAB, "repo-bea");
 const RECEIVED = join(LAB, "ana-received.txt");
 const NUMBER = String(1000 + Math.floor(Math.random() * 9000));
@@ -178,7 +181,7 @@ function repo(dir: string, files: Record<string, string>) {
 function cleanUp() {
   if (KEEP) { console.log(`\n--keep: everything is still alive in ${LAB}`); return; }
   for (const n of windows) { const p = json(join(LAB, `${n}.pid`)); if (p) try { process.kill(p) } catch {} }
-  for (const h of [HOME_A, HOME_B]) {
+  for (const h of [HOME_A, HOME_B, HOME_E]) {
     const lock = join(h, "daemon.pid");
     if (existsSync(lock)) try { process.kill(Number(readFileSync(lock, "utf8").trim())) } catch {}
   }
@@ -224,8 +227,8 @@ async function main() {
   // 1. Two repos. The answer is only in Bea's.
   repo(REPO_A, { "src/client.ts": "import { MAX_RETRIES } from './config';\nexport const retry = (n: number) => n < MAX_RETRIES;\n" });
   repo(REPO_B, { "src/config.ts": `// How many times a call is retried before giving up.\nexport const MAX_RETRIES = ${NUMBER};\n` });
-  mkdirSync(HOME_A, { recursive: true, mode: 0o700 }); mkdirSync(HOME_B, { recursive: true, mode: 0o700 });
-  writeFileSync(join(HOME_A, "config.json"), JSON.stringify({ human: "Ana" }), { mode: 0o600 });
+  for (const h of [HOME_A, HOME_B, HOME_E]) mkdirSync(h, { recursive: true, mode: 0o700 });
+  writeFileSync(join(HOME_E, "config.json"), JSON.stringify({ human: "Edu" }), { mode: 0o600 });
 
   // 2. Bea has no Bun: she uses the compiled binary, as the release hook downloads it.
   //    It is compiled from this tree, with the same command as the release workflow.
@@ -241,24 +244,38 @@ async function main() {
   if (!existsSync(binB)) throw new Error("no binary");
 
   // 3. The daemons, with launchd's environment. Before the sessions: the hook finds them alive.
-  const pathA = startDaemon(HOME_A), pathB = startDaemon(HOME_B, binB);
-  const alive = await until(() => existsSync(join(HOME_A, "daemon.sock")) && existsSync(join(HOME_B, "daemon.sock")), 20_000, 300);
-  step(Boolean(alive), "both daemons start with the plist's PATH", `Ana ${pathA} · Bea ${pathB}`);
+  const pathA = startDaemon(HOME_A), pathB = startDaemon(HOME_B, binB), pathE = startDaemon(HOME_E);
+  const alive = await until(() => [HOME_A, HOME_B, HOME_E].every(h => existsSync(join(h, "daemon.sock"))), 20_000, 300);
+  step(Boolean(alive), "the three daemons start with the plist's PATH", `Ana ${pathA} · Bea ${pathB} · Edu ${pathE}`);
   if (!alive) throw new Error("no daemons");
 
-  // 3. Ana invites Bea, without Slack: the line you send by hand.
-  const inv = spawnSync(join(ROOT, "bin", "spoochie"), ["invite", "--name", "Bea"], { encoding: "utf8", env: { ...process.env, SPOOCHIE_HOME: HOME_A } });
-  const blob = inv.stdout.match(/eyJ[A-Za-z0-9_\-=+/]+/)?.[0];
-  step(Boolean(blob), "Ana gets an invite", inv.status === 0 ? "" : inv.stderr.trim());
-  if (!blob) throw new Error("no invite");
+  // 3. Edu creates a group and invites both, without Slack: the lines you send by hand.
+  const cli = (home: string, ...a: string[]) => spawnSync(join(ROOT, "bin", "spoochie"), a, { encoding: "utf8", env: { ...process.env, SPOOCHIE_HOME: home } });
+  const made = cli(HOME_E, "group", "create", "equipo");
+  step(made.status === 0, "Edu creates the group equipo", made.status === 0 ? "" : made.stderr.trim());
+  const invite = (name: string) => {
+    const r = cli(HOME_E, "invite", "--group", "equipo", "--name", name);
+    return r.stdout.match(/eyJ[A-Za-z0-9_\-=+/]+/)?.[0] ?? null;
+  };
+  const blobA = invite("Ana"), blobB = invite("Bea");
+  step(Boolean(blobA && blobB), "Edu gets one group invite for Ana and one for Bea");
+  if (!blobA || !blobB) throw new Error("no invite");
 
-  // 4. Bea opens Claude and pastes the invite, as the README says.
-  claudeWindow("bea", HOME_B, REPO_B, `/spoochie:join ${blob}`);
-  const contact = await until(() => Object.values(json(join(HOME_A, "config.json"))?.contacts ?? {}).find((c: any) => c.name === "Bea" && c.npub), 180_000, 2000) as any;
-  step(Boolean(contact), "Bea's key reaches Ana through the relays", contact ? `npub ${contact.npub.slice(0, 12)}...` : "Ana doesn't have Bea with an npub");
+  // 4. Ana joins from the CLI; Bea opens Claude and pastes hers, as the README says.
+  const joinA = cli(HOME_A, "join", blobA);
+  step(joinA.status === 0, "Ana joins from the CLI", joinA.status === 0 ? "" : joinA.stderr.trim());
+  claudeWindow("bea", HOME_B, REPO_B, `/spoochie:join ${blobB}`);
+  const contactOf = (home: string, name: string) => Object.values(json(join(home, "config.json"))?.contacts ?? {}).find((c: any) => c.name === name && c.npub && c.pk) as any;
+  const met = await until(() => contactOf(HOME_A, "Bea") && contactOf(HOME_B, "Ana"), 240_000, 2000);
+  const a2b = contactOf(HOME_A, "Bea"), b2a = contactOf(HOME_B, "Ana");
+  step(Boolean(met), "Ana and Bea become contacts through Edu's signed list, without inviting each other",
+    met ? `Ana has Bea via ${a2b.grupos?.length ?? 0} group(s), Bea has Ana via ${b2a.grupos?.length ?? 0}` : `Ana ${a2b ? "has" : "lacks"} Bea, Bea ${b2a ? "has" : "lacks"} Ana; Edu's log: ${log(HOME_E).match(/.*(added to|outside the group|roster).*/g)?.slice(-2).join(" | ") ?? "nothing"}`);
   const sessionB = await until(() => existsSync(join(HOME_B, "sessions")) && readdirSync(join(HOME_B, "sessions")).length > 0, 60_000);
   step(Boolean(sessionB), "Bea's session gets registered");
-  if (!contact) throw new Error("no join");
+  if (!met) throw new Error("no group");
+  const groups = cli(HOME_A, "group", "list");
+  writeFileSync(join(LAB, "ana-group-list.txt"), groups.stdout);
+  console.log(groups.stdout.trim().split("\n").map(l => "        " + l).join("\n"));
 
   // 5. Ana asks her Claude, in plain language, to ask Bea.
   claudeWindow("ana", HOME_A, REPO_A,
@@ -351,7 +368,7 @@ try { code = await main(); }
 catch (e: any) {
   step(false, "the test stops", e.message);
   screenshot("where-it-stopped", { terminals: ["sp-real-ana", "sp-real-bea", ...threadIds.map(i => `spoochie-${i}`)] });
-  console.log(`\nScreenshots:\n${shots.map(c => "  " + c).join("\n")}\nLogs: ${HOME_A}/daemon.log, ${HOME_B}/daemon.log`);
+  console.log(`\nScreenshots:\n${shots.map(c => "  " + c).join("\n")}\nLogs: ${HOME_A}/daemon.log, ${HOME_B}/daemon.log, ${HOME_E}/daemon.log`);
 }
 finally { cleanUp(); }
 process.exit(code);
