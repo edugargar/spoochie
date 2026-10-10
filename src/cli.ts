@@ -110,6 +110,9 @@ const fileList = (a: string[]) => flag(a, "files")?.split(",").map(f => rpath(f.
 const OLD_COMMANDS: Record<string, string> = {
   portero: "gatekeeper", centinela: "sentinel", rotar: "rotate", olvidar: "forget",
   llavero: "keychain", auditoria: "audit", confiar: "trust",
+  // New in 0.10 and never Spanish, but config.json stores groups as `grupos`, so it is
+  // the name someone who reads the config will try.
+  grupo: "group",
 };
 /** Flag values that are still stored in Spanish in config.json. */
 const THREADS_VALUES: Record<string, "grupo" | "canal" | "dm"> = { group: "grupo", channel: "canal", dm: "dm", grupo: "grupo", canal: "canal" };
@@ -155,6 +158,11 @@ const USAGE = `spoochie - a tunnel between Claude Code sessions of different peo
   spoochie contacts --level <name> high|normal   high trust: no "off the subject" notices
   spoochie contacts --bind <name|U0..> --npub <key>   their Nostr key by hand, when their join never arrived
   spoochie trust @sam --repo <repo> [--remove]  their spoochies about that repo come in without a dialog
+  spoochie group create <name>                 a group: everyone in it is in everyone's contacts
+  spoochie group list                          your groups, their members and admins
+  spoochie group remove <name> @sam            admins only; the new list goes to every member
+  spoochie group admin <name> @sam [--off]     admins only; the last admin cannot step down
+  spoochie group leave <name>                  drops the group here, and the contacts it brought
   spoochie --version
       aside: incoming spoochies are handled by a Claude of their own; your session only sees the notice
   spoochie take <id> --here | accept <id> --here   THIS session answers, without an aside Claude
@@ -554,6 +562,105 @@ async function main() {
     console.log(status.join("\n"));
     console.log(`\nspoochie keychain on   moves them to the macOS keychain`);
     console.log(`spoochie keychain off  puts them back in config.json`);
+    return;
+  }
+
+  // Groups (groups.ts): how people who never invited each other become contacts. Every
+  // change is made and signed here, then handed to the daemon to send, because the
+  // daemon is what holds the relays open. None of these starts the daemon: a list that
+  // cannot go out now goes out with the daemon's daily resend.
+  if (cmd === "group") {
+    const G = await import("./groups.ts");
+    const c = Cfg.load();
+    const { myKeys } = await import("./signing.ts");
+    const N = await import("./nostr.ts");
+    const keys = myKeys(c), nk = N.myKeys(c);
+    const me = { np: nk.pk, pk: keys.pub, priv: keys.priv, name: c.human ?? userInfo().username, r: N.myRelays(c) };
+    const [sub, gname, who] = rest;
+    const usage = () => {
+      console.error("usage:  spoochie group create <name> | list | remove <name> @person | admin <name> @person [--off] | leave <name>");
+      process.exit(2);
+    };
+    const groupOf = (n: string | undefined) => {
+      const g = n ? G.byName(c, n) : null;
+      if (!g) { console.error(`you are not in a group called ${G.groupKey(n ?? "") || "that"} (spoochie group list)`); process.exit(1); }
+      return g!;
+    };
+    // @person is a contact (every member is one) or, failing that, a member's name.
+    const personIn = (g: import("./groups.ts").Roster, n: string | undefined) => {
+      const k = Cfg.contactKey((n ?? "").replace(/^@/, ""));
+      const np = (Cfg.contact(c, k) as { npub?: string } | null)?.npub ?? g.members.find(m => Cfg.contactKey(m.name) === k)?.np;
+      const m = g.members.find(x => x.np === np);
+      if (!k || !m) { console.error(`nobody called @${k || "?"} is in ${g.name}`); process.exit(1); }
+      return m!;
+    };
+    const send = async (after: import("./groups.ts").Roster, before: import("./groups.ts").Roster) => {
+      const to = G.recipients(after, before, me.np).map(m => ({ np: m.np, r: m.r }));
+      if (!to.length) return;
+      const later = `it goes out when the daemon is running, which resends each group's list to every member once a day.`;
+      if (!existsSync(DAEMON_SOCK)) { console.log(`The daemon is not running: ${later}`); return; }
+      const r = await rpc({ op: "group-send", gid: after.id, to }, 15_000).catch(() => null);
+      if (!r?.ok) console.log(`The daemon did not take the list (${r?.error ?? "no answer"}): ${later}`);
+      else if (r.sent < to.length) console.log(`Sent to ${r.sent} of ${to.length}; the rest get it with the daily resend.`);
+      else console.log(`Sent the new list to ${r.sent} ${r.sent === 1 ? "person" : "people"}.`);
+    };
+
+    if (sub === "create") {
+      if (!gname) usage();
+      const r = G.create(c, gname!, me);
+      if (!r.ok) { console.error(r.error); process.exit(1); return; }
+      Cfg.save(c);
+      console.log(`Group ${r.roster.name} created, with you as its admin.`);
+      console.log(`Bring people in:  spoochie invite --group ${r.roster.name} --name Sam [--mail sam@example.com]`);
+      return;
+    }
+    if (sub === "list" || !sub) {
+      const groups = Object.values(c.grupos ?? {});
+      for (const g of groups) {
+        console.log(`${g.name}  v${g.v}  ${g.members.length} member${g.members.length === 1 ? "" : "s"}`);
+        for (const m of g.members) {
+          const tags = [m.np === me.np ? "you" : null, g.admins.includes(m.np) ? "admin" : null].filter(Boolean).join(", ");
+          console.log(`  ${m.name}${tags ? ` (${tags})` : ""}`);
+        }
+      }
+      for (const p of Object.values(c.grupoPendiente ?? {})) {
+        const admin = (Cfg.contactByNpub(c, p.admin)?.name) ?? `${p.admin.slice(0, 8)}...`;
+        console.log(`${p.name}  waiting for its member list from ${admin}`);
+      }
+      if (!groups.length && !Object.keys(c.grupoPendiente ?? {}).length) console.log("(no groups. Make one with  spoochie group create <name>)");
+      return;
+    }
+    if (sub === "remove" || sub === "admin") {
+      const g = groupOf(gname);
+      const m = personIn(g, who);
+      if (sub === "remove" && m.np === me.np) { console.error(`to leave ${g.name} yourself:  spoochie group leave ${g.name}`); process.exit(1); return; }
+      const off = has(rest, "off");
+      const r = G.change(c, g.id, me, sub === "remove" ? G.removeMember(m.np) : G.setAdmin(m.np, !off));
+      if (!r.ok) { console.error(r.error); process.exit(1); return; }
+      Cfg.save(c);
+      console.log(sub === "remove"
+        ? `${m.name} is out of ${g.name} (v${r.roster.v}).`
+        : `${m.name} is ${off ? "no longer an" : "now an"} admin of ${g.name} (v${r.roster.v}).`);
+      await send(r.roster, r.before);
+      return;
+    }
+    if (sub === "leave") {
+      const g = groupOf(gname);
+      // A group whose only admin left can never change again: nobody can add or remove.
+      if (g.admins.length === 1 && g.admins[0] === me.np && g.members.length > 1 && !has(rest, "yes")) {
+        console.error(`You are the only admin of ${g.name}: after you leave, nobody can add or remove anyone.`);
+        console.error(`Name another one first (spoochie group admin ${g.name} @person), or leave anyway:  spoochie group leave ${g.name} --yes`);
+        process.exit(1); return;
+      }
+      const gone = G.leave(c, g.id, me.np);
+      Cfg.save(c);
+      console.log(`You left ${g.name}. Only this machine knows: its admins still list you until one of them removes you.`);
+      console.log(gone.length
+        ? `No longer contacts (you only knew them through ${g.name}): ${gone.join(", ")}.`
+        : `Everyone in it is still a contact: you know them directly or through another group.`);
+      return;
+    }
+    usage();
     return;
   }
 
