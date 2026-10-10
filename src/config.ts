@@ -37,10 +37,22 @@ export type Config = {
      *  say without inventing a probe: it does not say whether they are there now, it says
      *  when they were. */
     visto?: number;
+    /** Made by a direct invite or join (and every contact from before 0.10). A group
+     *  removal never deletes a contact that has this. */
+    directo?: boolean;
+    /** Ids of the groups this contact came through. See groups.ts. */
+    grupos?: string[];
   }>;
+  /** Groups I am in, by id: the last roster I accepted, as signed by an admin (groups.ts). */
+  grupos?: Record<string, import("./groups.ts").Roster>;
+  /** The group named by the invite I joined with, until its first roster arrives. Only
+   *  that admin can send me the first one. */
+  grupoPendiente?: Record<string, { name: string; admin: string; at: number }>;
+  /** Per-person notices outside the Mac. Your own incoming webhook: nobody else's token. */
+  avisos?: { slackWebhook?: string };
   /** Unredeemed invites, by nonce: who was invited and when. A hello over Nostr only gets
    *  in with one of these (keys.ts). They expire after 30 days. */
-  invitaciones?: Record<string, { id?: string; name?: string; at: number }>;
+  invitaciones?: Record<string, { id?: string; name?: string; at: number; grupo?: string }>;
   /** This person's Nostr keys (secp256k1, hex) and relays. Born at join. */
   nostr?: { sk?: string; pk?: string; relays?: string[] };
   /** How spoochies travel with someone who has a Nostr key: "nostr" (default if both
@@ -281,7 +293,13 @@ function keepOthersChanges(c: Config, onDiskText: string) {
   let disk: any, read: any;
   try { disk = JSON.parse(onDiskText); } catch { return; }
   try { read = lastRead ? JSON.parse(lastRead) : {}; } catch { read = {}; }
-  for (const map of ["contacts", "invitaciones"] as const) {
+  // A group another process accepted meanwhile: the higher version wins, whoever saved it.
+  for (const [k, g] of Object.entries(disk?.grupos ?? {}) as [string, { v?: number }][]) {
+    const mine = (c.grupos ??= {})[k];
+    if (k in (read?.grupos ?? {}) && !mine) continue;
+    if (!mine || (g?.v ?? 0) > (mine.v ?? 0)) c.grupos[k] = g as any;
+  }
+  for (const map of ["contacts", "invitaciones", "grupoPendiente"] as const) {
     const theirs = disk?.[map], seen = read?.[map] ?? {};
     if (!theirs || typeof theirs !== "object") continue;
     for (const k of Object.keys(theirs)) {

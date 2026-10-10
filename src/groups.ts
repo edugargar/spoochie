@@ -1,0 +1,236 @@
+/**
+ * Groups: how people who never invited each other come to be contacts.
+ *
+ * Until 0.10 contacts were pairwise, so a newcomer knew only whoever invited them. Edu
+ * invited everyone, and everyone could talk to Edu and nobody else.
+ *
+ * A group is a list of members signed by an admin. Every machine keeps the last list it
+ * accepted, and accepts a new one only from an admin of the list it already holds (or,
+ * the first time, from the admin its invite named), with a higher version, signed with
+ * the ed25519 key already pinned for that admin. There is no server: the list travels
+ * sealed over Nostr like any envelope, and the signature is what makes it the admin's.
+ *
+ * Being in a group makes someone a contact. Nothing more: every spoochie still needs the
+ * receiver's yes, and `auto <repo>` is still per person and per repo (trust.ts).
+ */
+import { createPrivateKey, createPublicKey, randomBytes, sign, verify } from "node:crypto";
+import * as Cfg from "./config.ts";
+
+export type Member = { np: string; pk: string; name: string; r?: string[] };
+export type Roster = {
+  id: string; name: string; v: number;
+  admins: string[]; members: Member[];
+  by: string; sig: string;
+};
+
+export const MAX_MEMBERS = 200;
+const HEX = /^[0-9a-f]{64}$/;
+const B64 = /^[A-Za-z0-9+/=]{20,200}$/;
+
+const cleanName = (s: unknown) => typeof s === "string"
+  ? s.replace(/[\u0000-\u001f\u007f\u2028\u2029\[\]`@]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60)
+  : "";
+
+/** A group's name is typed after `group`, so it is kept to what a shell takes without quotes. */
+export const groupKey = (n: string) => n.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40);
+
+function signedBytes(r: Omit<Roster, "sig">): Buffer {
+  const members = [...r.members].sort((a, b) => a.np.localeCompare(b.np)).map(m => [m.np, m.pk, m.name, m.r ?? []]);
+  return Buffer.from(JSON.stringify(["spoochie-group", 1, r.id, r.name, r.v, [...r.admins].sort(), members, r.by]));
+}
+
+export function signRoster(r: Omit<Roster, "sig">, priv: string): Roster {
+  const norm = { ...r, admins: [...r.admins].sort(), members: [...r.members].sort((a, b) => a.np.localeCompare(b.np)) };
+  const key = createPrivateKey({ key: Buffer.from(priv, "base64"), type: "pkcs8", format: "der" });
+  return { ...norm, sig: sign(null, signedBytes(norm), key).toString("base64") };
+}
+
+export function checkRoster(r: Roster, pub: string): boolean {
+  try {
+    const key = createPublicKey({ key: Buffer.from(pub, "base64"), type: "spki", format: "der" });
+    return verify(null, signedBytes(r), key, Buffer.from(r.sig, "base64"));
+  } catch { return false; }
+}
+
+/** The shape, before anything is believed. A roster is someone else's text until it verifies. */
+export function parseRoster(text: string): Roster | null {
+  let j: any;
+  try { j = JSON.parse(text); } catch { return null; }
+  if (!j || typeof j !== "object") return null;
+  if (typeof j.id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(j.id)) return null;
+  if (!Number.isInteger(j.v) || j.v < 1) return null;
+  if (!Array.isArray(j.admins) || !j.admins.length || !j.admins.every((a: unknown) => typeof a === "string" && HEX.test(a))) return null;
+  if (!Array.isArray(j.members) || j.members.length > MAX_MEMBERS) return null;
+  if (typeof j.by !== "string" || !HEX.test(j.by) || typeof j.sig !== "string") return null;
+  const members: Member[] = [];
+  for (const m of j.members) {
+    if (!m || !HEX.test(m.np) || typeof m.pk !== "string" || !B64.test(m.pk)) return null;
+    const name = cleanName(m.name);
+    if (!name || name !== m.name) return null;
+    const r = Array.isArray(m.r) ? m.r : [];
+    if (r.length > 8 || !r.every((u: unknown) => typeof u === "string" && /^wss:\/\/[^\s]{1,200}$/.test(u))) return null;
+    members.push({ np: m.np, pk: m.pk, name, ...(r.length ? { r } : {}) });
+  }
+  const name = groupKey(typeof j.name === "string" ? j.name : "");
+  if (!name || name !== j.name) return null;
+  // Admins are members; a list where they are not was not made by this code.
+  if (!j.admins.every((a: string) => members.some(m => m.np === a))) return null;
+  return { id: j.id, name, v: j.v, admins: j.admins, members, by: j.by, sig: j.sig };
+}
+
+export type Verdict = { ok: true; roster: Roster; removed: boolean } | { ok: false; reason: string };
+
+/**
+ * Whether to accept a roster that arrived sealed by Nostr key `from`. Does not write.
+ * The rules, in order, are the spec's (docs/superpowers/specs/2026-10-10-groups-and-invites-design.md).
+ */
+export function judge(c: Cfg.Config, r: Roster, from: string, me: string): Verdict {
+  if (r.by !== from) return { ok: false, reason: "the seal and the signature name different people" };
+  const current = c.grupos?.[r.id];
+  const pending = c.grupoPendiente?.[r.id];
+  if (current) {
+    if (!current.admins.includes(from)) return { ok: false, reason: `not an admin of ${current.name}` };
+  } else if (pending?.admin !== from) {
+    return { ok: false, reason: "a group I was not invited to, or not by this admin" };
+  }
+  const pinned = (Cfg.contactByNpub(c, from) as { pk?: string } | null)?.pk;
+  if (!pinned) return { ok: false, reason: "no signing key pinned for that admin" };
+  if (!r.members.some(m => m.np === from && m.pk === pinned)) return { ok: false, reason: "the admin's key in the list is not the one I pinned" };
+  if (!checkRoster(r, pinned)) return { ok: false, reason: "the signature does not check out" };
+  if (current) {
+    if (r.v < current.v) return { ok: false, reason: `older version (${r.v} < ${current.v})` };
+    // Two admins editing at once produce two lists with the same number. Both machines
+    // must end on the same one, so the larger signature wins everywhere.
+    if (r.v === current.v && r.sig <= current.sig) return { ok: false, reason: "already have this version" };
+  }
+  return { ok: true, roster: r, removed: !r.members.some(m => m.np === me) };
+}
+
+/**
+ * Makes the contacts match the groups. Members become contacts; someone who left every
+ * group I share with them stops being one, unless I met them directly.
+ */
+export function syncContacts(c: Cfg.Config, before: Roster | undefined, after: Roster | null, me: string): { added: string[]; removed: string[]; conflicts: string[] } {
+  const gid = (after ?? before)!.id;
+  const out = { added: [] as string[], removed: [] as string[], conflicts: [] as string[] };
+  const keep = new Set<string>();
+  for (const m of after?.members ?? []) {
+    if (m.np === me) continue;
+    keep.add(m.np);
+    const prev = Cfg.contactByNpub(c, m.np) as (NonNullable<Cfg.Config["contacts"]>[string]) | null;
+    if (prev?.pk && prev.pk !== m.pk) { out.conflicts.push(prev.name); continue; }
+    if (!prev) {
+      Cfg.addContact(c, { id: `nostr:${m.np}`, name: m.name, pk: m.pk, npub: m.np, relays: m.r });
+      out.added.push(m.name);
+    } else {
+      Cfg.addContact(c, { id: prev.id, name: prev.name, pk: m.pk, npub: m.np, relays: m.r?.length ? m.r : prev.relays });
+    }
+    const x = Cfg.contactByNpub(c, m.np) as NonNullable<Cfg.Config["contacts"]>[string];
+    // A contact that existed before any group knew it was met directly: a removal must
+    // not take it away.
+    if (prev && !prev.grupos && prev.directo === undefined) x.directo = true;
+    x.grupos = [...new Set([...(x.grupos ?? []), gid])];
+  }
+  for (const m of before?.members ?? []) {
+    if (m.np === me || keep.has(m.np)) continue;
+    const x = Cfg.contactByNpub(c, m.np) as NonNullable<Cfg.Config["contacts"]>[string] | null;
+    if (!x) continue;
+    x.grupos = (x.grupos ?? []).filter(g => g !== gid);
+    if (!x.grupos.length && !x.directo) {
+      for (const [k, v] of Object.entries(c.contacts ?? {})) if (v === x) delete c.contacts![k];
+      out.removed.push(x.name);
+    }
+  }
+  return out;
+}
+
+/** Accepts a roster: judge, then store and sync. Returns what changed, or why not. */
+export function accept(c: Cfg.Config, r: Roster, from: string, me: string): Verdict & { changes?: ReturnType<typeof syncContacts> } {
+  const v = judge(c, r, from, me);
+  if (!v.ok) return v;
+  const before = c.grupos?.[r.id];
+  delete c.grupoPendiente?.[r.id];
+  if (v.removed) {
+    const changes = syncContacts(c, before, null, me);
+    delete c.grupos?.[r.id];
+    return { ...v, changes };
+  }
+  const changes = syncContacts(c, before, r, me);
+  c.grupos = { ...(c.grupos ?? {}), [r.id]: r };
+  return { ...v, changes };
+}
+
+export function byName(c: Cfg.Config, name: string): Roster | null {
+  const k = groupKey(name);
+  return Object.values(c.grupos ?? {}).find(g => g.name === k) ?? null;
+}
+
+type Me = { np: string; pk: string; priv: string; name: string; r?: string[] };
+
+export function create(c: Cfg.Config, name: string, me: Me): { ok: true; roster: Roster } | { ok: false; error: string } {
+  const k = groupKey(name);
+  if (!k) return { ok: false, error: "a group name is letters, digits, - and _" };
+  if (byName(c, k)) return { ok: false, error: `you are already in a group called ${k}` };
+  const roster = signRoster({ id: randomBytes(16).toString("base64url"), name: k, v: 1, admins: [me.np], members: [self(me)], by: me.np }, me.priv);
+  c.grupos = { ...(c.grupos ?? {}), [roster.id]: roster };
+  return { ok: true, roster };
+}
+
+const self = (me: Me): Member => ({ np: me.np, pk: me.pk, name: cleanName(me.name) || "someone", ...(me.r?.length ? { r: me.r } : {}) });
+
+/**
+ * An admin's change: returns the next version, signed, and stores it. The caller sends it
+ * to every member of the new list and of the old one (a removed member learns it too).
+ */
+export function change(c: Cfg.Config, gid: string, me: Me, edit: (g: { admins: string[]; members: Member[] }) => string | null): { ok: true; roster: Roster; before: Roster } | { ok: false; error: string } {
+  const before = c.grupos?.[gid];
+  if (!before) return { ok: false, error: "you are not in that group" };
+  if (!before.admins.includes(me.np)) return { ok: false, error: `only an admin of ${before.name} can change it` };
+  const draft = { admins: [...before.admins], members: before.members.map(m => m.np === me.np ? self(me) : { ...m }) };
+  const err = edit(draft);
+  if (err) return { ok: false, error: err };
+  if (!draft.admins.length) return { ok: false, error: "a group needs at least one admin" };
+  if (draft.members.length > MAX_MEMBERS) return { ok: false, error: `a group holds at most ${MAX_MEMBERS} people` };
+  draft.admins = draft.admins.filter(a => draft.members.some(m => m.np === a));
+  if (!draft.admins.length) return { ok: false, error: "a group needs at least one admin" };
+  const roster = signRoster({ id: gid, name: before.name, v: before.v + 1, admins: draft.admins, members: draft.members, by: me.np }, me.priv);
+  syncContacts(c, before, roster, me.np);
+  c.grupos![gid] = roster;
+  return { ok: true, roster, before };
+}
+
+export const addMember = (m: Member) => (g: { members: Member[] }) => {
+  g.members = [...g.members.filter(x => x.np !== m.np), { ...m, name: cleanName(m.name) || "someone" }];
+  return null;
+};
+
+export const removeMember = (np: string) => (g: { admins: string[]; members: Member[] }) => {
+  if (!g.members.some(m => m.np === np)) return "that person is not in the group";
+  g.members = g.members.filter(m => m.np !== np);
+  g.admins = g.admins.filter(a => a !== np);
+  return null;
+};
+
+export const setAdmin = (np: string, on: boolean) => (g: { admins: string[]; members: Member[] }) => {
+  if (!g.members.some(m => m.np === np)) return "that person is not in the group";
+  g.admins = on ? [...new Set([...g.admins, np])] : g.admins.filter(a => a !== np);
+  return null;
+};
+
+/** Leaving is local: the group and the contacts it brought go. The admins learn it when
+ *  they remove you, or not at all; a list I no longer hold cannot be pushed back on me
+ *  without a fresh invite, because only `grupoPendiente` or a held list let one in. */
+export function leave(c: Cfg.Config, gid: string, me: string): string[] {
+  const before = c.grupos?.[gid];
+  if (!before) return [];
+  const { removed } = syncContacts(c, before, null, me);
+  delete c.grupos![gid];
+  return removed;
+}
+
+/** Everyone a roster must reach: the members of the new list and of the old one, but me. */
+export function recipients(after: Roster, before: Roster | undefined, me: string): Member[] {
+  const all = new Map<string, Member>();
+  for (const m of [...(before?.members ?? []), ...after.members]) if (m.np !== me) all.set(m.np, m);
+  return [...all.values()];
+}
