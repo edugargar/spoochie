@@ -126,9 +126,11 @@ export function windowScript(t: T.Thread, icon: string | null): string {
     icon: icon ?? "",
     pos: requestedPosition(),
     click: requestedClick(),
+    // "Open in Slack" only when the thread lives there. Over Nostr there is none, and the
+    // button opened an empty app_redirect (real test 2026-10-10, three people, no Slack).
     buttons: [
       { title: BUTTONS.decline, tag: 1, key: "" },
-      { title: BUTTONS.slack, tag: 2, key: "" },
+      ...(t.slack ? [{ title: BUTTONS.slack, tag: 2, key: "" }] : []),
       { title: BUTTONS.accept, tag: 3, key: "\r" },
     ],
     width: WIDTH,

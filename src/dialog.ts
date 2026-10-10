@@ -93,7 +93,7 @@ export function interpret(output: string, code: number | null): Answer {
 export function osascriptScript(t: T.Thread, waitSec = 3600): string {
   const icon = existsSync(poochie) ? ` with icon POSIX file "${esc(poochie)}"` : "";
   return `display dialog "${esc(dialogText(t))}" with title "spoochie"${icon}`
-    + ` buttons {"${BUTTONS.decline}", "${BUTTONS.slack}", "${BUTTONS.accept}"}`
+    + ` buttons {"${BUTTONS.decline}", ${t.slack ? `"${BUTTONS.slack}", ` : ""}"${BUTTONS.accept}"}`
     + ` default button "${BUTTONS.accept}" cancel button "${BUTTONS.decline}" giving up after ${waitSec}`;
 }
 
