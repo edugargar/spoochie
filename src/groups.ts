@@ -23,7 +23,10 @@ export type Roster = {
   by: string; sig: string;
 };
 
-export const MAX_MEMBERS = 200;
+/** A roster travels as one Nostr event. Measured: 200 members with 3 relays each wrap to
+ *  131,585 bytes, over nos.lol's 128 KB limit, and 8 relays each hit it at 120. At 100
+ *  with 8 relays each it stays under. */
+export const MAX_MEMBERS = 100;
 const HEX = /^[0-9a-f]{64}$/;
 const B64 = /^[A-Za-z0-9+/=]{20,200}$/;
 

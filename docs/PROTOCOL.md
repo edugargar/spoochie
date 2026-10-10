@@ -185,7 +185,7 @@ A receiver accepts a roster only when all of these hold:
    is not pinned is not good enough.
 4. `v` is higher than the one held. With equal `v` and different content, the larger
    `sig` wins, so two admins editing at once converge.
-5. At most 200 members, names one line of 60, relays `wss://` URLs, 8 per member.
+5. At most 100 members, names one line of 60, relays `wss://` URLs, 8 per member.
 
 A `grupo` from a key not in the contacts is dropped without an answer. A receiver older
 than 0.10 finds no thread with that id and drops it too, which is right: it cannot use a

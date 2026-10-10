@@ -78,7 +78,7 @@ A roster `R` arrives, sealed over Nostr by key `from`. It is accepted when all h
    not pinned is not good enough.
 4. `R.v > current.v`. Equal version with different content: the one with the
    lexicographically larger `sig` wins, so two admins editing at once converge.
-5. Shape limits: at most 200 members, names one line of 60, relays wss URLs, 8 per member.
+5. Shape limits: at most 100 members (measured: 200 with 3 relays each is a 131,585-byte wrap, over nos.lol's 128 KB), names one line of 60, relays wss URLs, 8 per member.
 
 On accept, contacts are synced (below) and the roster replaces the old one.
 
@@ -111,7 +111,7 @@ If I am not in the new roster, I was removed: the group is deleted and the same 
   `--to <email>` now means `--mail`.
 
 `spoochie join <line>`: as today, plus `grupoPendiente = { id, name, admin: <np> }` when
-the line carries `g`. The hello is unchanged.
+the line carries `g`. The hello gains `spk`, the joiner's ed25519 public key: without it the admin has no signing key to list. A joiner older than 0.10 sends none and stays a direct contact, outside the group.
 
 When an admin's daemon accepts a hello whose nonce carried a group, it adds the newcomer
 to that roster, bumps `v`, signs, and sends the roster to **every** member, the newcomer
@@ -142,7 +142,7 @@ spoochie group leave <name>                 # local: deletes the group and sweep
 
 ## Slack as a per-person notifier
 
-`config.slack.webhook`: an incoming webhook URL of your own. Set with
+`config.avisos.slackWebhook`: an incoming webhook URL of your own. Set with
 `spoochie slack webhook <url>`. When an incoming spoochie reaches the notice step
 (the same point that raises the macOS notice), the daemon also posts one line there:
 who, subject, and "answer in the notice on your Mac". No subject when the guardian held it.
