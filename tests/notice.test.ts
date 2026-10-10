@@ -168,3 +168,39 @@ test("without SPOOCHIE_WINDOW_CLICK the production script has no automatic click
   process.env.SPOOCHIE_WINDOW_CLICK = "9";
   try { expect(data(windowScript(thread())).click).toBe(0); } finally { delete process.env.SPOOCHIE_WINDOW_CLICK; }
 });
+
+/**
+ * The dog, in the binary people actually run.
+ *
+ * Seen in the real tests of 2026-10-02 and 2026-10-10: the notice with no icon. From
+ * source the path is docs/spoochie.png and it paints; in the compiled binary it was
+ * "/$bunfs/root/spoochie-<hash>.png", a path only Bun's own process can read, so
+ * osascript got a nil image and skipped it in silence. Every check so far ran from
+ * source, which is why none saw it. This one compiles the binary the release ships,
+ * has it build the script, and reads the "icon:" line the real window prints.
+ */
+test.if(withScreen)("the compiled binary's notice paints the dog", async () => {
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join, resolve } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "spoochie-icon-"));
+  const entry = join(dir, "entry.ts");
+  writeFileSync(entry, `import { windowScript } from ${JSON.stringify(resolve(import.meta.dir, "../src/dialog.ts"))};
+process.stdout.write(windowScript(${JSON.stringify(thread({ id: "icon1" }))}));`);
+  const bin = join(dir, "notice");
+  const b = spawnSync("bun", ["build", "--compile", entry, "--outfile", bin], { encoding: "utf8" });
+  expect(b.status).toBe(0);
+  const g = spawnSync(bin, [], { encoding: "utf8", env: { ...process.env, SPOOCHIE_HOME: join(dir, "home"), SPOOCHIE_WINDOW_CLICK: "1" } });
+  const script = g.stdout;
+  // The path the binary hands over is one any process can open, not Bun's inner one.
+  expect(data(script).icon).not.toContain("$bunfs");
+  const r = spawnSync("osascript", ["-l", "JavaScript", "-e", script], { encoding: "utf8" });
+  expect(r.stdout + r.stderr).toContain("icon:512x512");
+}, plazo(60_000));
+
+test("the icon path: the file as is from source, null when there is none", async () => {
+  const { iconPath } = await import("../src/dialog.ts");
+  expect(iconPath("/tmp/no-such-icon.png")).toBeNull();
+  const real = new URL("../docs/spoochie.png", import.meta.url).pathname;
+  expect(iconPath(real)).toBe(real);
+});
