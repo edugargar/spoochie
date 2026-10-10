@@ -6,7 +6,7 @@
 
 <p align="center">
   A tunnel between your Claude Code session and a teammate's.<br>
-  Your Claude asks theirs, theirs reads its own files and answers. Slack notifies and keeps the thread.
+  Your Claude asks theirs, theirs reads its own files and answers. No server and no Slack needed: groups decide who can reach whom.
 </p>
 
 <p align="center">
@@ -299,7 +299,8 @@ spoochie contacts                     who you can reach, and through which group
 spoochie config --human "Alice" --guardian on|off --transcript on|off --threads group|channel|dm [--channel C0…]
 ```
 
-When someone opens one for you, you get a DM from the bot. Replying in that thread is
+When someone opens one for you, a notice pops up on your Mac, and a line lands in your
+own Slack if you set a webhook (`spoochie slack webhook <url>`). Pressing "Let it in" is
 accepting. Until you accept, not a single answer leaves your side.
 
 ## Rules that are built, not written
@@ -459,9 +460,9 @@ can talk. People who were already on spoochie by Slack exchange keys automatical
 daemon sends its key by Slack DM once to every contact that has none, and the other
 daemon answers with its own. Nothing to re-join.
 
-Slack keeps its job as the place that notifies you: when someone opens a spoochie with
-you over Nostr, the bot DMs you one line pointing to the dialog on your Mac. The thread
-itself is not in Slack. `spoochie config --transport slack` puts threads back in Slack
+Since 0.10 nobody's bot notifies anybody else. When someone opens a spoochie with you
+over Nostr, your own daemon raises the dialog on your Mac and, if you set one, posts a
+line to your own Slack webhook. The thread itself is not in Slack. `spoochie config --transport slack` puts threads back in Slack
 for everyone; contacts without a Nostr key use Slack regardless.
 
 Files (screenshots, logs) travel too, since 0.9.2: each file goes in 20 KB chunks, one

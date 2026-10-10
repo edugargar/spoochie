@@ -56,7 +56,7 @@ export type Config = {
   /** This person's Nostr keys (secp256k1, hex) and relays. Born at join. */
   nostr?: { sk?: string; pk?: string; relays?: string[] };
   /** How spoochies travel with someone who has a Nostr key: "nostr" (default if both
-   *  have one) or "slack". Slack still sends DM notices in both cases. */
+   *  have one) or "slack". Over Nostr, Slack notices come only from your own webhook (`avisos`). */
   transporte?: "nostr" | "slack";
   /** The ed25519 key envelopes are signed with. Born at join. */
   keys?: { pub: string; priv: string };
