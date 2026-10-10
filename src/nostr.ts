@@ -29,6 +29,7 @@ import { PROTOCOL, readVersion } from "./protocol.ts";
 import { ROOT, ensureDirs, writeAtomic } from "./paths.ts";
 import { MAX_BYTES, SPOOL } from "./files.ts";
 import { VERSION } from "./version.ts";
+import type { Roster } from "./groups.ts";
 
 export const DEFAULT_RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"];
 const RUMOR = 14, SEAL = 13, WRAP = 1059, DELETION = 5;
@@ -56,7 +57,7 @@ export const myRelays = (c: Cfg.Config) => c.nostr?.relays?.length ? c.nostr.rel
 export type Envelope = {
   v: number;
   id: string;
-  kind: "invite" | "msg" | "accept" | "close" | "notice" | "hola" | "file";
+  kind: "invite" | "msg" | "accept" | "close" | "notice" | "hola" | "file" | "grupo";
   app?: string;
   subject?: string;
   fromName?: string;
@@ -67,6 +68,10 @@ export type Envelope = {
   relays?: string[];
   /** In the join hello: the nonce of the invite being redeemed (keys.ts). */
   k?: string;
+  /** In the join hello: my ed25519 signing key (SPKI, base64). A group roster lists each
+   *  member's, and before 0.10 the hello did not carry it, so the admin who let me in had
+   *  nothing to put next to my name. */
+  spk?: string;
   /** A file chunk: which file, which chunk out of how many, and its name. */
   file?: { fid: string; n: number; total: number; name: string; size: number };
 };
@@ -189,6 +194,8 @@ export type Callbacks = {
   onHello: (from: string, envelope: Envelope, name: string) => Promise<void>;
   /** An envelope from a key that is not in the contacts. See strangers.ts. */
   onStranger?: (from: string, envelope: Envelope) => Promise<void>;
+  /** A group roster from a contact, as text. The daemon parses and judges it (groups.ts). */
+  onRoster?: (from: string, text: string) => Promise<void>;
   log: (...a: unknown[]) => void;
 };
 
@@ -293,6 +300,10 @@ export class NostrBridge {
     // version is checked afterwards, because the "update" notice gets posted and anyone
     // who can encrypt to my key could trigger it.
     if (!contact) {
+      // A roster from a stranger is not a stranger trying to talk to me: the admin who let
+      // me in is a contact before any roster can come (join adds them). No notice and no
+      // answer, only the log line.
+      if (a.envelope.kind === "grupo") { this.cb.log("nostr", "group list from a key not in the contacts; dropped", a.from.slice(0, 12)); return; }
       this.cb.log("nostr", "envelope from a key not in the contacts; ignored", a.from.slice(0, 12), a.envelope.kind);
       if (a.envelope.kind === "invite") await this.answerStranger(a, c);
       await this.cb.onStranger?.(a.from, a.envelope);
@@ -311,6 +322,7 @@ export class NostrBridge {
     }
     Cfg.touchContact({ npub: a.from });
     if (a.envelope.kind === "invite") { await this.materialize(a, contact); return; }
+    if (a.envelope.kind === "grupo") { await this.cb.onRoster?.(a.from, a.text); return; }
     if (a.envelope.kind === "file") { await this.chunk(a); return; }
     const t = T.load(a.envelope.id);
     if (!t || t.transporte !== "nostr" || t.nostr?.otro !== a.from) return;
@@ -499,10 +511,27 @@ export class NostrBridge {
    * 14-09, a real join's hello ended up on one relay out of three. A relay that does not
    * answer does not hang the join: after `publishWaitMs` it stops waiting.
    */
-  async hello(toPk: string, relays: string[], name: string, slackId?: string, k?: string): Promise<boolean> {
-    const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: "hola", kind: "hola", fromName: name, slack: slackId, relays: this.relays, k }, `${name} is on spoochie now`);
+  async hello(toPk: string, relays: string[], name: string, slackId?: string, k?: string, spk?: string): Promise<boolean> {
+    const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: "hola", kind: "hola", fromName: name, slack: slackId, relays: this.relays, k, ...(spk ? { spk } : {}) }, `${name} is on spoochie now`);
+    return this.publishAll([...relays, ...this.relays], wrap);
+  }
+
+  /**
+   * A group roster for one member (groups.ts). The envelope id is the group's: a receiver
+   * older than 0.10 looks for a thread with that id, finds none and drops it, which is
+   * right, since it could not use a group anyway.
+   *
+   * Waits for every relay, like `hello`: the CLI sends a change and exits.
+   */
+  async sendRoster(toPk: string, relays: string[], roster: Roster): Promise<boolean> {
+    const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: roster.id, kind: "grupo" }, JSON.stringify(roster));
+    return this.publishAll([...relays, ...this.relays], wrap);
+  }
+
+  /** Publishes to every relay and waits for all of them, up to `publishWaitMs`. True if one took it. */
+  private async publishAll(relays: string[], wrap: Event): Promise<boolean> {
     let accepted = 0;
-    const all = this.pool.publish([...new Set([...relays, ...this.relays])], wrap).map(p => p.then(() => { accepted++; }, () => {}));
+    const all = this.pool.publish([...new Set(relays)], wrap).map(p => p.then(() => { accepted++; }, () => {}));
     await Promise.race([Promise.all(all), new Promise(r => setTimeout(r, this.publishWaitMs).unref?.())]);
     return accepted > 0;
   }

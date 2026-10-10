@@ -29,7 +29,7 @@ sees it delivered.
 {
   "v": 1,                       // protocol version
   "id": "k7f",                  // thread id; [A-Za-z0-9_-], validated on receipt
-  "kind": "invite",             // invite | msg | accept | close | notice | hola | rota | file
+  "kind": "invite",             // invite | msg | accept | close | notice | hola | rota | file | grupo
   "from": "U0EDU001",           // sender: Slack user id, or "nostr:<pubkey>"
   "to": "U0SAM001",             // recipient; empty on a "hola"
   "ts": 1789012345,             // seconds since epoch, set by the signer
@@ -140,11 +140,64 @@ notice, which the guardian never reads.
   put one in.
 - `kind: "hola"` announces a Nostr key. Over Nostr it is only accepted with the nonce of
   an invitation you issued, bound to what you wrote when inviting. Over Slack it must be
-  signed with the ed25519 key already pinned for that id.
+  signed with the ed25519 key already pinned for that id. Since 0.10 a hola over Nostr
+  also carries `spk`, the sender's ed25519 public key (base64 SPKI), so an admin who let
+  them into a group has a key to list next to their name. A hola without it still joins,
+  as a direct contact and out of the group.
 - `kind: "rota"` announces a **new** ed25519 key, signed with the old one; the signed
   text is the new public key. A contact with no pinned key cannot rotate.
 - A key already in your contacts is never replaced by a hola. Only by a rotation, or by
   hand (`spoochie contacts --forget-key`).
+
+## Groups
+
+A group is a member list signed by one of its admins. Joining one makes every member
+your contact, and nothing else: each spoochie still needs the receiver's yes.
+
+`kind: "grupo"` carries a roster, over Nostr only. The envelope `id` is the group id and
+the text is the roster as JSON:
+
+```jsonc
+{
+  "id": "q3V…",                 // 16 random bytes, base64url
+  "name": "equipo",             // lowercase letters, digits, - and _
+  "v": 7,                       // bumped by every change
+  "admins": ["<nostr hex pk>"], // always members too
+  "members": [{ "np": "<nostr hex pk>", "pk": "<ed25519 SPKI base64>", "name": "Bea", "r": ["wss://…"] }],
+  "by": "<nostr hex pk of the admin who signed>",
+  "sig": "<ed25519 signature, base64>"
+}
+```
+
+The signature is the `by` admin's ed25519 key over
+
+```
+JSON.stringify(["spoochie-group", 1, id, name, v, admins.sorted,
+                members.sortedBy(np).map(m => [m.np, m.pk, m.name, m.r ?? []]), by])
+```
+
+A receiver accepts a roster only when all of these hold:
+
+1. `by` is the Nostr key that sealed it.
+2. `by` is an admin of the roster it already holds for that id, or, holding none, the
+   admin named by the invite it joined with.
+3. `sig` verifies with the ed25519 key pinned in its contacts for `by`. A key that
+   is not pinned is not good enough.
+4. `v` is higher than the one held. With equal `v` and different content, the larger
+   `sig` wins, so two admins editing at once converge.
+5. At most 200 members, names one line of 60, relays `wss://` URLs, 8 per member.
+
+A `grupo` from a key not in the contacts is dropped without an answer. A receiver older
+than 0.10 finds no thread with that id and drops it too, which is right: it cannot use a
+group. So the protocol version stays 1.
+
+An admin sends the roster to every member of the old and the new list after each change,
+and resends the current one to each member at most once a day, for anyone who was
+offline longer than the relays keep an envelope.
+
+Size, measured: a roster of 100 members with three relays each is 28 KB of JSON and a
+66 KB wrap. nos.lol takes 128 KB per event, which a roster passes at about 200 members
+with three relays each.
 
 ## Transports
 
