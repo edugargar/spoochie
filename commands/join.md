@@ -20,12 +20,16 @@ $ARGUMENTS
    invite again. Only if, after restarting, the hook says it could not download the
    binary is Bun the alternative (`curl -fsSL https://bun.sh/install | bash`).
 2. `spoochie join <what they pasted, whole, as is>`. The command cleans up whatever is
-   extra on its own (the leading "spoochie join", Slack's quotes, the plugin slash). Their
-   Slack id usually comes inside the invite. If `join` says it got no Slack id, ask them
-   for it (Slack profile, "Copy member ID", it starts with U) and repeat with
-   `--user <U0..>`.
-3. `join` already runs the selftest at the end. If everything comes out `ok`, tell them
-   they are in and that the first time someone opens a spoochie to them they will get a
-   DM from the bot in Slack: replying in that thread accepts it. If anything comes out
-   `FAIL`, show them that line as is.
-4. Do not run `spoochie accept`, and do not change permissions or configuration. Only the join.
+   extra on its own (the leading "spoochie join", mail or chat quotes, the plugin slash).
+   The invite may have come by mail, chat or anything else; none of it needs Slack. Do
+   not ask for a Slack id: `--user <U0..>` is optional and only adds Slack DMs from
+   other people's bots.
+3. If the invite was into a group, `join` says so: the group's member list arrives from
+   its admin a little later, and then everyone in it is in their contacts
+   (`spoochie group list` shows it once it is there). Nothing to do meanwhile.
+4. `join` already runs the selftest at the end. If everything comes out `ok`, tell them
+   they are in and that the first time someone opens a spoochie to them a notice shows
+   on their Mac; accepting there opens it. If they want the notice in Slack too, they can
+   run `spoochie slack webhook <their own incoming webhook URL>`, no token needed. If
+   anything comes out `FAIL`, show them that line as is.
+5. Do not run `spoochie accept`, and do not change permissions or configuration. Only the join.

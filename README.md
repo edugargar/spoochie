@@ -66,48 +66,73 @@ machine, and no tunnel opens until the receiving person says yes.
 ## Install
 
 One command on the inviter's side, and on the newcomer's side two commands in Claude
-Code, a restart, and one paste. No terminal, no Slack login, no tokens to copy, no Slack
-permissions to ask for, nothing to install first: if [Bun](https://bun.sh) isn't there,
-the first session start fetches a self-contained binary from this repo's releases.
+Code, a restart, and one paste. No terminal, no Slack, no tokens to copy, nothing to
+install first: if [Bun](https://bun.sh) isn't there, the first session start fetches a
+self-contained binary from this repo's releases. Anyone already in can invite.
 
 The inviter runs:
 
 ```
-spoochie invite --to sam@example.com          # or --to U01234567 --name Sam
+spoochie invite --name Sam --mail sam@example.com
 ```
 
-The bot sends the newcomer a DM with everything inside: the two plugin commands, the
-restart, and the line to paste. That line already says who it's for and who sent it, so
-the newcomer never has to be looked up in Slack and `@edu` resolves locally afterwards.
+Their own mail client opens with the invite ready: the two plugin commands, the
+restart, and the line to paste. They press send. Without `--mail`, `spoochie invite
+--name Sam` prints the same text to send by chat, a note, anything. Whoever has a Slack
+bot of their own can still use `--to U01234567` to have it DM the newcomer.
 
-The newcomer follows the DM:
+The newcomer follows the mail:
 
 ```
 /plugin marketplace add edugargar/spoochie
 /plugin install spoochie@edugargar
 ```
 
-restarts Claude Code, and pastes the last line of the DM:
+restarts Claude Code, and pastes the last line:
 
 ```
-/spoochie:join eyJiIjoi...
+/spoochie:join eyJuIjoi...
 ```
 
-Pasting the whole DM works too; the invitation cleans itself out of whatever surrounds
-it. At the end it runs `spoochie selftest` and prints `All good` or which step failed.
+Pasting the whole mail works too; the invitation cleans itself out of whatever surrounds
+it. Their key reaches the inviter over Nostr, so `@sam` and `@edu` work from then on. At
+the end it runs `spoochie selftest` and prints `All good` or which step failed.
 
-`spoochie invite` with no `--to` prints the line for you to send by hand.
+### Groups
 
-What the invitation carries: the inviter's public keys and relays, the newcomer's Slack
-id and name, and the team name. It is base64 JSON, not encrypted, and anyone can open
-it, so there is no secret inside, and there is no flag that puts one there. The
-newcomer's daemon talks over Nostr, and the DM that tells them someone opened a
-spoochie comes from the opener's bot. Until 0.9.8 `--con-slack` put the bot token back
-in the string for a newcomer who had to reach contacts still on the Slack transport
-(pre-0.9); that flag is gone. Handing a team-wide credential to a newcomer over a DM
-so they can talk to someone who has not updated is the wrong trade: those contacts
-update instead. A pre-0.9.9 invitation that still carries a token is read, the token is
-dropped, and `join` tells the newcomer to have it rotated.
+Contacts are pairwise: you can talk to whoever invited you and whoever you invited. A
+group widens that. Everyone in it is a contact of everyone else, so Kim can open a
+spoochie with Bea even though Edu invited both.
+
+```
+spoochie group create team
+spoochie invite --group team --name Bea --mail bea@example.com
+spoochie group list
+spoochie group remove team @bea        # admins only
+spoochie group admin team @kim [--off]
+spoochie group leave team
+```
+
+The member list is signed by an admin and travels over Nostr like any message; each
+machine only takes a newer list from an admin it already knows. The creator is the
+first admin and can name others. Being in a group makes someone a contact and nothing
+more: each spoochie still needs the receiver's yes.
+
+### Slack notices, if you want them
+
+`spoochie slack webhook https://hooks.slack.com/services/...` with an incoming webhook
+of your own. When a spoochie reaches you, your daemon posts a line there as well as the
+macOS notice. No bot and no token: nobody uses anyone else's credential.
+
+What the invitation carries: the inviter's public keys and relays, a one-time nonce, the
+newcomer's name, and the group's id and name if there is one. It is base64 JSON, not
+encrypted, and anyone can open it, so there is no secret inside, and there is no flag
+that puts one there. Until 0.9.8 `--con-slack` put the bot token in the string for a
+newcomer who had to reach contacts still on the Slack transport (pre-0.9); that flag is
+gone. Handing a team-wide credential to a newcomer so they can talk to someone who has
+not updated is the wrong trade: those contacts update instead. A pre-0.9.9 invitation
+that still carries a token is read, the token is dropped, and `join` tells the newcomer
+to have it rotated.
 
 ## How it works
 
@@ -268,6 +293,9 @@ spoochie branch <id> <branch>
 spoochie close <id> --reason "..."
 spoochie list | show <id> | transcript <id>
 spoochie search "<text>"              across every spoochie on this machine
+spoochie invite [--name Sam] [--mail sam@example.com] [--group <name>]
+spoochie group create|list|remove|admin|leave ...
+spoochie contacts                     who you can reach, and through which group
 spoochie config --human "Alice" --guardian on|off --transcript on|off --threads group|channel|dm [--channel C0…]
 ```
 

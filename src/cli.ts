@@ -131,7 +131,7 @@ const USAGE = `spoochie - a tunnel between Claude Code sessions of different peo
       several targets: N 1:1 tunnels sharing a group id, not a many-person channel
       --follow  continues an earlier spoochie: inherits the subject and says which one it follows.
                 What was said there was erased on close and does not come back.
-      target: a local session name, or @person for another machine (via Slack)
+      target: a local session name, or @person from your contacts for another machine
   spoochie take <id>                         keep a spoochie when you have several sessions
   spoochie accept <id>                       RUN BY THE RECEIVING HUMAN, not their Claude
   spoochie say <id> "<text>" [--files a,b]
