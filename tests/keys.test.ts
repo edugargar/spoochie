@@ -70,3 +70,11 @@ test("a hello over Slack only gets in signed with the already pinned key, or fro
   expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_X, verdict: "ok" })).toMatchObject({ ok: false });
   expect((Cfg.contactById(c, "U_BEA") as any).npub).toBe(K_BEA);
 });
+
+test("an invite for a group hands the group to whoever redeems it, and marks the contact as met directly", () => {
+  const c = cfg();
+  const k = newInvite(c, { name: "Ana", grupo: "G1234567" });
+  const d = helloByNostr(c, { from: K_BEA, name: "Ana", k });
+  expect(d).toMatchObject({ ok: true, name: "Ana", grupo: "G1234567" });
+  expect((Cfg.contactByNpub(c, K_BEA) as any).directo).toBe(true);
+});

@@ -25,21 +25,21 @@ import type { Verdict } from "./signing.ts";
 export const INVITE_EXPIRES_MS = 30 * 24 * 3600 * 1000;
 
 /** Records a pending invite and returns its nonce, which goes inside the invite string. */
-export function newInvite(c: Cfg.Config, dest: { id?: string; name?: string }, now = Date.now()): string {
+export function newInvite(c: Cfg.Config, dest: { id?: string; name?: string; grupo?: string }, now = Date.now()): string {
   const k = randomBytes(16).toString("base64url");
   prune(c, now);
-  c.invitaciones = { ...(c.invitaciones ?? {}), [k]: { id: dest.id, name: dest.name, at: now } };
+  c.invitaciones = { ...(c.invitaciones ?? {}), [k]: { id: dest.id, name: dest.name, at: now, ...(dest.grupo ? { grupo: dest.grupo } : {}) } };
   return k;
 }
 
 /** Redeems a nonce: returns what was recorded when inviting and deletes it. Null if it is not valid. */
-export function redeemInvite(c: Cfg.Config, k: string | undefined, now = Date.now()): { id?: string; name?: string } | null {
+export function redeemInvite(c: Cfg.Config, k: string | undefined, now = Date.now()): { id?: string; name?: string; grupo?: string } | null {
   if (!k || !c.invitaciones?.[k]) return null;
   prune(c, now);
   const inv = c.invitaciones?.[k];
   if (!inv) return null;
   delete c.invitaciones![k];
-  return { id: inv.id, name: inv.name };
+  return { id: inv.id, name: inv.name, ...(inv.grupo ? { grupo: inv.grupo } : {}) };
 }
 
 function prune(c: Cfg.Config, now: number) {
@@ -59,7 +59,8 @@ export function bindKey(c: Cfg.Config, p: { id: string; name: string; npub: stri
   return same ? "igual" : "nueva";
 }
 
-export type Decision = { ok: true; id: string; name: string; vinculo: Binding } | { ok: false; motivo: string };
+/** `grupo`: the invite that let this hello in was for that group (groups.ts); the daemon adds them to it. */
+export type Decision = { ok: true; id: string; name: string; vinculo: Binding; grupo?: string } | { ok: false; motivo: string };
 
 /** A hello arriving over Nostr: `from` is the key that signed the seal (that part is trustworthy). */
 export function helloByNostr(c: Cfg.Config, x: { from: string; name: string; k?: string; relays?: string[] }, now = Date.now()): Decision {
@@ -70,7 +71,9 @@ export function helloByNostr(c: Cfg.Config, x: { from: string; name: string; k?:
   const name = inv?.name ?? known?.name ?? x.name;
   const binding = bindKey(c, { id, name, npub: x.from, relays: x.relays });
   if (binding === "conflicto") return { ok: false, motivo: `${name} already has another key; not replacing it` };
-  return { ok: true, id, name, vinculo: binding };
+  // Whoever came in through an invite was met directly: a group removal does not take them away.
+  if (inv) (Cfg.contactByNpub(c, x.from) as { directo?: boolean } | null ?? {} as { directo?: boolean }).directo = true;
+  return { ok: true, id, name, vinculo: binding, ...(inv?.grupo ? { grupo: inv.grupo } : {}) };
 }
 
 /** A hello arriving over Slack: `from` is the Slack id the envelope claims, and it only counts if signed. */
