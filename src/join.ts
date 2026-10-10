@@ -120,3 +120,18 @@ export function inviteText(blob: string, who: string, o: { repo?: string; group?
     `Your Claude will tell you when you are in. To try it, ask: "open a spoochie with @${handle} and ask them what this is".`,
   ].join("\n");
 }
+
+/** An address the mail client can take as is. Anything with `?`, `&` or spaces would let
+ *  the address rewrite the subject or the body of the mailto it goes into. */
+export const looksLikeMail = (s: string) => /^[^\s@?&#%<>"]+@[^\s@?&#%<>".]+(\.[^\s@?&#%<>".]+)+$/.test(s);
+
+/**
+ * The mailto: that opens the invite in the inviter's own mail client. No mail service and
+ * no credential: the person sees the mail and presses send. Lines go as CRLF, which is
+ * what RFC 6068 asks for inside a body.
+ */
+export function inviteMailto(to: string, who: string, text: string): string | null {
+  if (!looksLikeMail(to)) return null;
+  const q = (s: string) => encodeURIComponent(s.replace(/\r?\n/g, "\r\n"));
+  return `mailto:${to}?subject=${q(`${who} invited you to spoochie`)}&body=${q(text)}`;
+}

@@ -76,6 +76,13 @@ function git(cwd: string, args: string[]): string | undefined {
   catch { return undefined; }
 }
 
+/** Hands a URL to the system's opener (a mailto: lands in the mail client). With
+ *  SPOOCHIE_OPEN_CMD set, that command gets it instead, so a test sees the URL and no
+ *  mail window opens. */
+function openUrl(url: string) {
+  execFileSync(process.env.SPOOCHIE_OPEN_CMD ?? "open", [url], { stdio: ["ignore", "inherit", "pipe"] });
+}
+
 /** The fixed, small envelope: branch, SHA, touched files. Nothing else automatic:
  *  attaching too much is handy until the day a .env slips into the envelope. */
 function autoContext(cwd: string) {
@@ -152,9 +159,12 @@ const USAGE = `spoochie - a tunnel between Claude Code sessions of different peo
       aside: incoming spoochies are handled by a Claude of their own; your session only sees the notice
   spoochie take <id> --here | accept <id> --here   THIS session answers, without an aside Claude
 
-  Joining someone else, in one paste:
-  spoochie invite --to <U0..|email> [--name Sam]   the bot DMs them the invite, with the steps
-  spoochie invite                        or prints the line for you to send yourself
+  Bringing someone in, in one paste:
+  spoochie invite [--name Sam] [--group <name>]   prints the invite to send by any channel
+  spoochie invite --mail sam@example.com [--name Sam] [--group <name>]
+                                         opens it in your mail client, ready to send
+  spoochie invite --to <U0..> [--name Sam]   your own Slack bot DMs it, if you have one
+      --group  admins only: once they join, everyone in the group is in their contacts
   spoochie join <string> [--user <U0..>] run by whoever is joining
       (paste the whole line, it cleans itself up; the string carries no token)
 
@@ -284,14 +294,13 @@ async function main() {
 
   // ── Joining in a single paste ─────────────────────────────────────────────
   //
-  // The long road (installing the app yourself, pulling two tokens from a Slack screen
-  // that needs admin access) is not needed: the user token was only there to look people
-  // up, and the bot does that if the app has users:read. So the only thing to hand
-  // someone is the bot token, which belongs to the app, not to them.
+  // Until 0.10 the easy road was `invite --to U…`: the bot DMed the newcomer. Only Edu
+  // held the bot token, so only Edu could invite anyone. The invite is a line with no
+  // secret in it, so it can go by any channel: printed to send yourself, or opened in
+  // your own mail client with --mail. The Slack DM stays for whoever has a bot.
   if (cmd === "invite") {
     const c = Cfg.load();
-    const bot = Cfg.slackBotToken(c);
-    const { createInvite, inviteText, inviteData } = await import("./join.ts");
+    const { createInvite, inviteText, inviteData, inviteMailto } = await import("./join.ts");
     const { myKeys } = await import("./signing.ts");
     const N = await import("./nostr.ts");
     const nk = N.myKeys(c);
@@ -302,68 +311,90 @@ async function main() {
     // after the reload it came in within 1 s.
     if (existsSync(DAEMON_SOCK)) await rpc({ op: "slack-reload" }).catch(() => {});
     const self = { id: c.slack?.userId ?? `nostr:${nk.pk}`, name: c.human ?? userInfo().username, pk: myKeys(c).pub, np: nk.pk, r: N.myRelays(c) };
-    // Without Slack: a Nostr-only invite, to send any way you like. There is no DM to
-    // send; it gets printed and that is it.
-    if (!bot || !c.slack?.userId) {
-      const { newInvite } = await import("./keys.ts");
-      const k = newInvite(c, { name: flag(rest, "name") });
-      Cfg.save(c);
-      const blob = createInvite({ n: flag(rest, "name"), i: self, k });
-      console.log(inviteText(blob, self.name));
-      console.log(`\n(No Slack: send them this any way you like. When they paste it, their key will reach you over Nostr and you can write to @${Cfg.contactKey(flag(rest, "name") ?? "name")}.)`);
-      return;
-    }
-    const { whoIs } = await import("./slack.ts");
-    const team = await whoIs(bot);
-    if (!team) { console.error("the bot token you have is not valid (auth.test)"); process.exit(1); return; }
-    const api = (m: string, body: unknown) => fetch(`https://slack.com/api/${m}`, {
-      method: "POST", headers: { authorization: `Bearer ${bot}`, "content-type": "application/json" }, body: JSON.stringify(body),
-    }).then(r => r.json());
-
-    // With --to, the bot DMs them the invite with the steps inside. That way there is
-    // nothing to copy, and since the invite already says who it is for, the join does
-    // not have to look itself up in Slack (that needs users:read, a scope that may be missing).
+    const name = flag(rest, "name", "nombre");
     const to = flag(rest, "to");
-    if (to) {
+    // `--to ana@example.com` used to ask Slack who that was. Now an address means mail.
+    const mail = flag(rest, "mail") ?? (to?.includes("@") ? to : undefined);
+
+    // Into a group: only an admin can, because only an admin's daemon can add the newcomer
+    // to the list and sign it when their hello arrives.
+    let group: { id: string; name: string } | undefined;
+    const groupName = flag(rest, "group", "grupo");
+    if (groupName) {
+      const G = await import("./groups.ts");
+      const g = G.byName(c, groupName);
+      if (!g) { console.error(`you are not in a group called ${G.groupKey(groupName)} (spoochie group list)`); process.exit(1); return; }
+      if (!g.admins.includes(nk.pk)) {
+        const admins = g.members.filter(m => g.admins.includes(m.np)).map(m => m.name).join(", ");
+        console.error(`only an admin of ${g.name} can invite to it. Ask ${admins}, or one of them can make you admin.`);
+        process.exit(1); return;
+      }
+      group = { id: g.id, name: g.name };
+    }
+
+    const bot = Cfg.slackBotToken(c);
+    if (to && !mail && (!bot || !c.slack?.userId)) {
+      console.error(`--to ${to} sends the invite through your own Slack bot, and there is none set up here.`);
+      console.error(`Leave --to out and send the line yourself, or use --mail <their address>.`);
+      process.exit(1); return;
+    }
+
+    // With --to <Slack id>, your bot DMs them the invite with the steps inside.
+    if (to && !mail && bot) {
+      const { whoIs } = await import("./slack.ts");
+      const team = await whoIs(bot);
+      if (!team) { console.error("the bot token you have is not valid (auth.test)"); process.exit(1); return; }
+      const api = (m: string, body: unknown) => fetch(`https://slack.com/api/${m}`, {
+        method: "POST", headers: { authorization: `Bearer ${bot}`, "content-type": "application/json" }, body: JSON.stringify(body),
+      }).then(r => r.json());
       let dest: { id: string; name: string } | null = Cfg.contact(c, to);
       if (!dest && /^[UW][A-Z0-9]{6,}$/.test(to)) {
         // Without users:read the name cannot come from Slack; the inviter supplies it with --name.
         const r = await api("users.info", { user: to });
-        const name = flag(rest, "name") ?? (r.ok ? (r.user?.profile?.real_name ?? r.user?.name) : undefined);
-        if (!name) { console.error(`the app cannot read ${to}'s name; tell me yourself:  spoochie invite --to ${to} --name Sam`); process.exit(1); return; }
-        dest = { id: to, name };
-      }
-      if (!dest && to.includes("@")) {
-        const r = await api("users.lookupByEmail", { email: to });
-        if (r.ok) dest = { id: r.user.id, name: r.user.profile?.real_name ?? r.user.name };
-        else if (r.error === "missing_scope") console.error(`the app cannot look people up by email (the bot is missing users:read.email).`);
+        const real = name ?? (r.ok ? (r.user?.profile?.real_name ?? r.user?.name) : undefined);
+        if (!real) { console.error(`the app cannot read ${to}'s name; tell me yourself:  spoochie invite --to ${to} --name Sam`); process.exit(1); return; }
+        dest = { id: to, name: real };
       }
       if (!dest) {
-        console.error(`I don't know who to send it to: pass their Slack id, --to U01234567 (it is on their profile, "Copy member ID").`);
+        console.error(`I don't know who to send it to: pass their Slack id, --to U01234567 (it is on their profile, "Copy member ID"), or --mail <their address>.`);
         process.exit(1); return;
       }
       const { newInvite } = await import("./keys.ts");
-      const k = newInvite(c, dest);
+      const k = newInvite(c, { ...dest, grupo: group?.id });
       Cfg.save(c);
-      const blob = createInvite(inviteData({ team: team.team, dest, yo: self, k }));
+      const blob = createInvite({ ...inviteData({ team: team.team, dest, yo: self, k }), ...(group ? { g: group } : {}) });
       const im = await api("conversations.open", { users: dest.id });
       if (!im.ok) { console.error(`cannot open the DM with ${dest.name}: ${im.error}`); process.exit(1); return; }
-      const post = await api("chat.postMessage", { channel: im.channel.id, text: inviteText(blob, self.name) });
+      const post = await api("chat.postMessage", { channel: im.channel.id, text: inviteText(blob, self.name, { group: group?.name }) });
       if (!post.ok) { console.error(`could not send the DM: ${post.error}`); process.exit(1); return; }
       Cfg.addContact(c, dest); Cfg.save(c);
-      console.log(`Sent to ${dest.name} by the bot's DM, with the steps inside. You can now write to @${Cfg.contactKey(dest.name)}.`);
+      console.log(`Sent to ${dest.name} by your bot's DM, with the steps inside. You can now write to @${Cfg.contactKey(dest.name)}.`);
       return;
     }
 
+    // Any other channel. The newcomer's id is `nostr:<their key>`, which their hello
+    // brings; the name is the one you give here.
     const { newInvite } = await import("./keys.ts");
-    const k = newInvite(c, { name: flag(rest, "name") });
+    const k = newInvite(c, { name, grupo: group?.id });
     Cfg.save(c);
-    const blob = createInvite({ t: team.team, i: self, k });
-    console.log(`Send this to whoever you want to bring in. It is one line:\n`);
-    console.log(`  /spoochie:join ${blob}\n`);
-    console.log(`It carries your public keys and nothing else: no password, no token.`);
-    console.log(`Since the string carries no token, the newcomer has to say who they are in Slack: they add --user <their Slack id>.`);
-    console.log(`Easier: spoochie invite --to <their id>, and the bot DMs them the invite already filled in.`);
+    const blob = createInvite({ n: name, i: self, k, ...(group ? { g: group } : {}) });
+    const text = inviteText(blob, self.name, { group: group?.name });
+    const handle = name ? `@${Cfg.contactKey(name)}` : "them by the name their join brings";
+    if (mail) {
+      const url = inviteMailto(mail, self.name, text);
+      if (!url) { console.error(`${mail} does not look like a mail address`); process.exit(2); return; }
+      try { openUrl(url); }
+      catch (e) {
+        console.error(`could not open your mail client (${(e as Error).message}). Send this yourself:\n`);
+        console.log(text);
+        process.exit(1); return;
+      }
+      console.log(`Your mail client has the invite to ${mail} ready: check it and press send.`);
+      console.log(`When they paste it, their key reaches you over Nostr and you can write to ${handle}.`);
+      return;
+    }
+    console.log(text);
+    console.log(`\n(Send this any way you like: mail, chat, a note. It has no password inside. When they paste it, their key reaches you over Nostr and you can write to ${handle}.)`);
     return;
   }
 
