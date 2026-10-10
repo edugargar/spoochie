@@ -176,6 +176,10 @@ const USAGE = `spoochie - a tunnel between Claude Code sessions of different peo
   spoochie join <string> [--user <U0..>] run by whoever is joining
       (paste the whole line, it cleans itself up; the string carries no token)
 
+  Slack notices of your own, no token needed:
+  spoochie slack webhook https://hooks.slack.com/...   your daemon posts there when a spoochie reaches you
+  spoochie slack webhook --off
+
   Joining by hand, if you prefer the tokens one by one:
   spoochie slack setup --token xoxp-... --bot-token xoxb-...
   spoochie slack setup --token-file <path.json>     |   spoochie slack off
@@ -755,6 +759,26 @@ async function main() {
   if (cmd === "slack") {
     const c = Cfg.load();
     if (rest[0] === "off") { delete c.slack; Cfg.save(c); console.log("Slack turned off"); }
+    // Your own incoming webhook: your daemon posts a line there when a spoochie reaches
+    // you. No token, no bot, nobody else's credential; Slack gives one per person from
+    // the "Incoming Webhooks" app.
+    else if (rest[0] === "webhook") {
+      if (has(rest, "off")) {
+        delete c.avisos?.slackWebhook;
+        Cfg.save(c);
+        console.log("No more Slack notices from your daemon. The macOS notice stays.");
+        return;
+      }
+      const url = rest[1];
+      if (!url || !/^https:\/\/hooks\.slack\.com\/[^\s]+$/.test(url)) {
+        console.error("usage:  spoochie slack webhook https://hooks.slack.com/services/...   |   spoochie slack webhook --off");
+        console.error("It is the URL of an incoming webhook of your own (Slack: Apps > Incoming Webhooks > Add to Slack, pick your DM or a channel).");
+        process.exit(2); return;
+      }
+      c.avisos = { ...c.avisos, slackWebhook: url };
+      Cfg.save(c);
+      console.log(`When a spoochie reaches you, your daemon posts a line there too: who, the subject, and to answer in the notice on your Mac.`);
+    }
     else if (rest[0] === "setup") {
       const tokenFile = flag(rest, "token-file");
       const tokenKey = flag(rest, "token-key") ?? "userToken";
