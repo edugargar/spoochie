@@ -1082,7 +1082,17 @@ async function tick() {
     log("spool-orphan", id, "deleted: 4 h with no thread to claim it");
   }
   if (slack) { try { await slack.poll(); } catch (e) { log("slack-poll-error", String(e)); } }
+  // The daily roster resend. The file says who is due; looking every ten minutes is
+  // enough for a one-a-day clock and keeps the tick from reading it every 4 s.
+  if (nostr && now - lastResendCheck > RESEND_CHECK_MS) {
+    lastResendCheck = now;
+    try { await Rosters.resendDue(sendRoster, log, now); } catch (e) { log("group", "resend failed", String(e)); }
+  }
 }
+
+const RESEND_CHECK_MS = 10 * 60_000;
+/** Starts so the first check comes one minute after the daemon does, not at once. */
+let lastResendCheck = Date.now() - RESEND_CHECK_MS + 60_000;
 
 
 /**
