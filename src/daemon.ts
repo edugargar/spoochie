@@ -297,8 +297,9 @@ async function handle(req: Req): Promise<any> {
       if (remote && viaNostr && nostr) {
         const ok = await nostr.openThread(t, viaNostr.pk, viaNostr.relays);
         if (!ok) return { ok: false, error: "couldn't publish the invite on any Nostr relay" };
-        // Slack notifies the person, if we know them through Slack: the thread doesn't live there.
-        if (slack && to.slackUser) void slack.noticeDm(to.slackUser, `${cfg.human ?? me.name} opened a spoochie with you over Nostr: "${t.subject}". The notice pops up on your Mac; the conversation is encrypted and doesn't go through Slack.`);
+        // No Slack DM to the recipient from here any more. It went through the opener's
+        // bot, so whoever had no bot notified nobody, and only one person had one. The
+        // recipient's own daemon posts to their own webhook now (webhook.ts).
       } else if (remote && slack) {
         const th = await slack.openThread(t);
         if (!th) return { ok: false, error: "couldn't open the thread in Slack" };
