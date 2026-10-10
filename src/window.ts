@@ -226,14 +226,20 @@ for (var i = 0; i < rows.length; i++) {
   y -= h + f.space;
 }
 
+// A path osascript cannot open gives a nil image and no dog, and that went unseen
+// through two real tests. The line says what got painted, for the daemon log and the
+// tests: "icon:512x512" or "icon:none".
+var painted = "none";
 if (D.icon) {
   var img = $.NSImage.alloc.initWithContentsOfFile(D.icon);
   if (!img.isNil()) {
     var iv = $.NSImageView.alloc.initWithFrame($.NSMakeRect(W - PAD - 44, height - PAD - 46, 44, 44));
     iv.image = img; iv.imageScaling = $.NSImageScaleProportionallyUpOrDown;
     bg.addSubview(iv);
+    painted = img.size.width + "x" + img.size.height;
   }
 }
+console.log("icon:" + painted);
 
 var x2 = W - PAD;
 var BTS = {};
