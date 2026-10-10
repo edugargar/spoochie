@@ -155,7 +155,7 @@ export async function check(): Promise<Check[]> {
   if (existsSync(OUTBOX_FILE)) {
     try {
       const n = (JSON.parse(readFileSync(OUTBOX_FILE, "utf8")) as { msgs: unknown[] }[]).reduce((a, d) => a + d.msgs.length, 0);
-      if (n) out.push({ ok: "warn", what: "outbox", detail: `${n} message(s) waiting to go out to Slack; the daemon retries every minute` });
+      if (n) out.push({ ok: "warn", what: "outbox", detail: `${n} message(s) waiting to go out; the daemon retries every minute` });
     } catch {}
   }
 

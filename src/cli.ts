@@ -892,8 +892,11 @@ async function main() {
       if (text.length > MAX_MESSAGE) { console.error(`the message is over ${MAX_MESSAGE} characters (${text.length}). Cut it yourself or send a patch.`); process.exit(2); }
       const r = await rpc({ op: "say", sessionId: me.sessionId, id, text, files: fileList(rest), author: has(args(rest, 2), "human") ? "human" : "claude" });
       out(r);
-      if (r?.delivered === "publicado") console.log("Posted in the Slack thread. The other side's answer will reach you here as one more turn; there is nothing to do.");
-      else if (r?.delivered === "encolado") console.log("Queued: it goes out to Slack in a few seconds. If it failed, I would tell you right here. Don't treat it as stuck.");
+      // Over Nostr there is no Slack thread: the aside of a Nostr spoochie read "go out to
+      // Slack" and told its person the message had gone somewhere it never goes.
+      const where = r?.transporte === "nostr" ? "over Nostr" : "to Slack";
+      if (r?.delivered === "publicado") console.log(`Sent ${where === "to Slack" ? "in the Slack thread" : "over Nostr, encrypted"}. The other side's answer will reach you here as one more turn; there is nothing to do.`);
+      else if (r?.delivered === "encolado") console.log(`Queued: it goes out ${where} in a few seconds. If it failed, I would tell you right here. Don't treat it as stuck.`);
       else if (r?.delivered === "retenido") console.log("Held by the other side's guardian until their person releases it.");
       break;
     }

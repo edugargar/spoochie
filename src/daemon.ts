@@ -397,7 +397,7 @@ async function handle(req: Req): Promise<any> {
           if (ok) await bridge(tt)?.thinkingOn(tt, peer.human ?? peer.name);
           if (!ok) {
             const me = sessById(T.mySide(tt, req.sessionId).sessionId);
-            if (me) await send(me, `[spoochie ${tt.id}] your message did NOT go out to Slack. Don't assume they've read it.`);
+            if (me) await send(me, `[spoochie ${tt.id}] your message did NOT go out ${tt.transporte === "nostr" ? "over Nostr" : "to Slack"}. Don't assume they've read it.`);
           }
         });
         const result = await Promise.race([sent, new Promise<null>(r => setTimeout(() => r(null), 8_000))]);
@@ -405,7 +405,7 @@ async function handle(req: Req): Promise<any> {
       }
       await refreshTranscript(t);
       log("say", t.id, req.sessionId, m.kind, m.offTopic?.verdict ?? "-", delivered ? "delivered" : "FAILED");
-      return { ok: true, id: t.id, state: t.state, delivered, offTopic: m.offTopic, transcript: t.transcriptUrl };
+      return { ok: true, id: t.id, state: t.state, delivered, offTopic: m.offTopic, transcript: t.transcriptUrl, transporte: t.transporte === "nostr" ? "nostr" : "slack" };
     }
 
     /**
