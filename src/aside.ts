@@ -99,6 +99,16 @@ export function asideSettings(cli = cliCommand()): Record<string, unknown> {
       Stop: [
         { hooks: [{ type: "command", command: `${cli} sentinel` }] },
       ],
+      // The aside starts with `--setting-sources ""` (see `asideFlags`), so the person's
+      // plugins do not load, spoochie's included. These two were its SessionStart and
+      // SessionEnd: the window registers its inbox and closing it closes the spoochie.
+      // Here they run with the daemon's own executable, never an older installed plugin.
+      SessionStart: [
+        { hooks: [{ type: "command", command: `${cli} register` }] },
+      ],
+      SessionEnd: [
+        { hooks: [{ type: "command", command: `${cli} unregister` }] },
+      ],
     },
   };
 }
@@ -134,6 +144,13 @@ export function asideFlags(id: string, cli = cliCommand()): string[] {
     "--allowedTools", allowedTools(cli).join(","),
     "--disallowedTools", FORBIDDEN_TOOLS.join(","),
     "--settings", JSON.stringify(asideSettings(cli)),
+    // None of the person's own settings: no user, project or local hooks, plugins or
+    // permissions. Their Stop hook `node ~/.claude/hooks/no-parar.mjs` ran in every aside
+    // turn and failed with "/bin/sh: node: command not found" (status 127), because the
+    // LaunchAgent PATH has no node. Their UserPromptSubmit hooks also got the other
+    // person's messages. `--settings` above still applies: measured on Claude Code
+    // 2.1.296, only the sentinel ran at Stop. The watcher does the same (guardian.ts).
+    "--setting-sources", "",
   ];
 }
 
@@ -252,20 +269,18 @@ const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
  *  not go through the shell profile and `claude` would not be on its PATH. */
 export function windowScript(t: T.Thread, cwd: string, sessionId: string): string {
   const claude = Bun.which("claude") ?? "claude";
-  // A daemon running from a development checkout (not from the installed or compiled
-  // plugin) lends its own plugin to the window, so the hook that registers it is the
-  // same version as the daemon waiting for it.
-  const dev = !import.meta.path.includes("$bunfs") && !HERE.includes("/plugins/cache/") ? join(HERE, "..") : null;
+  // No `--plugin-dir`: the hook that registers the window comes in `asideSettings`, with
+  // the daemon's own executable, so it is always the same version as the daemon. Lending
+  // the plugin as well would register the window twice.
   return [
     `#!/bin/sh`,
     `# spoochie ${t.id}: ${t.subject.replace(/\n/g, " ")}`,
     `export PATH=${sq(process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin")}`,
     `export SPOOCHIE_ASIDE=${sq(t.id)}`,
     `export SPOOCHIE_ASIDE_SESSION=${sq(sessionId)}`,
-    // The window's SessionStart hook belongs to whatever plugin version Claude Code has
-    // installed, which can be older than this daemon. Up to 0.9.10 it read only these
-    // names; without them it registered the window as an ordinary session and the aside
-    // never got its first turn (seen in the real test of this change).
+    // The names up to 0.9.10. The window's SessionStart hook used to come from whatever
+    // plugin version was installed, which could be older than this daemon. Now it is
+    // the daemon's own (`asideSettings`), so these are only a leftover.
     `export SPOOCHIE_APARTE=${sq(t.id)}`,
     `export SPOOCHIE_APARTE_SESION=${sq(sessionId)}`,
     process.env.SPOOCHIE_HOME ? `export SPOOCHIE_HOME=${sq(process.env.SPOOCHIE_HOME)}` : `unset SPOOCHIE_HOME`,
@@ -273,7 +288,7 @@ export function windowScript(t: T.Thread, cwd: string, sessionId: string): strin
     `printf '\\033]0;spoochie ${t.id}\\007'`,
     `echo ${sq(`spoochie ${t.id} · ${t.subject}`)}`,
     `echo ${sq(`Aside Claude: read-only + spoochie say. You can type to it here. Closing the window closes the spoochie.`)}`,
-    `exec ${sq(claude)} ${asideFlags(t.id).map(sq).join(" ")}${dev ? ` --plugin-dir ${sq(dev)}` : ""}`,
+    `exec ${sq(claude)} ${asideFlags(t.id).map(sq).join(" ")}`,
     ``,
   ].join("\n");
 }
