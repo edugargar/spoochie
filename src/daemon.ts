@@ -33,6 +33,7 @@ import { SlackBridge } from "./slack.ts";
 import { NostrBridge, filePool, pkOf, DEFAULT_RELAYS } from "./nostr.ts";
 import { repoMatches } from "./match.ts";
 import * as Rosters from "./rosters.ts";
+import * as Webhook from "./webhook.ts";
 
 /** With a fixed 20s tick, every hop through the tunnel ate up to 20s of waiting and a
  *  6-message conversation piled up two minutes of nothing. While a spoochie is open it
@@ -689,6 +690,10 @@ async function assign(t: T.Thread): Promise<string | null> {
     await onSlackAccept(t, "by permanent consent");
     return pick.sessionId;
   }
+  // Your own Slack, if you set a webhook (webhook.ts). Only over Nostr: a spoochie on the
+  // legacy Slack transport already lives in a Slack thread that notifies you.
+  const hook = Cfg.load().avisos?.slackWebhook;
+  if (hook && t.transporte === "nostr") void Webhook.post(hook, Webhook.noticeText(t, Dlg.noticeMode()), log).then(ok => { if (ok) log("webhook", t.id, "notice posted to Slack"); });
   if (Dlg.noticeMode() === "dialog") {
     queueNotice(t, pick);
     log("assign", t.id, "-> dialog, repo of", pick.name);
