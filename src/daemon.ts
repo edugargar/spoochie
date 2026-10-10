@@ -32,6 +32,7 @@ import { join } from "node:path";
 import { SlackBridge } from "./slack.ts";
 import { NostrBridge, filePool, pkOf, DEFAULT_RELAYS } from "./nostr.ts";
 import { repoMatches } from "./match.ts";
+import * as Rosters from "./rosters.ts";
 
 /** With a fixed 20s tick, every hop through the tunnel ate up to 20s of waiting and a
  *  6-message conversation piled up two minutes of nothing. While a spoochie is open it
@@ -566,6 +567,21 @@ async function handle(req: Req): Promise<any> {
       return { ok: true, id: t.id, url: req.url };
     }
 
+    /** The CLI changed a group (create, remove, admin) and the daemon sends the roster it
+     *  saved. `to` comes from the CLI because a removed member is no longer in the roster
+     *  and may no longer be a contact either: their relays travel in the request. */
+    case "group-send": {
+      if (!nostr) return { ok: false, error: "Nostr is not set up on this machine: run `spoochie join <invite>`" };
+      const g = Cfg.load().grupos?.[String(req.gid)];
+      if (!g) return { ok: false, error: "you are not in that group" };
+      if (!Array.isArray(req.to)) return { ok: false, error: "who to send it to is missing" };
+      const to = req.to
+        .filter((x: any) => x && typeof x.np === "string" && /^[0-9a-f]{64}$/.test(x.np))
+        .map((x: any) => ({ np: x.np as string, r: Array.isArray(x.r) ? (x.r as unknown[]).filter((u): u is string => typeof u === "string" && /^wss:\/\/[^\s]{1,200}$/.test(u)).slice(0, 8) : undefined }));
+      const sent = await Rosters.sendTo(g, to, sendRoster, log);
+      return { ok: true, sent };
+    }
+
     case "slack-reload": {
       slack = SlackBridge.fromConfig(onSlackMessage, onSlackAccept, onRemoteAccept, (t, o) => release(t, o, "from Slack").then(() => {}), onRemoteClose);
       hookRotation();
@@ -896,6 +912,9 @@ function warnStranger(from: string, x: { kind: string; fromName?: string; slack?
   Dlg.notify("spoochie", `${name ? `Someone claiming to be ${name}` : "Someone"} ${what}. See spoochie doctor.`);
 }
 
+/** Through whichever bridge is current: `slack-reload` replaces it. */
+const sendRoster: Rosters.Send = (pk, relays, roster) => nostr ? nostr.sendRoster(pk, relays, roster) : Promise.resolve(false);
+
 function startNostr() {
   nostr?.close();
   nostr = NostrBridge.fromConfig({
@@ -911,9 +930,16 @@ function startNostr() {
         warnStranger(from, { kind: "hola", fromName: name, slack: env.slack, motivo: d.motivo });
         return;
       }
+      // An invite for a group: the newcomer goes into the roster here, before the save,
+      // so the contact and the group are written together.
+      const admitted = Rosters.admitFromHello(c, d, from, env, log);
       Cfg.save(c);
       log("nostr", "hello from", d.name, from.slice(0, 12), d.vinculo);
+      if (admitted && nostr) await Rosters.sendTo(admitted.roster, admitted.to, sendRoster, log);
     },
+    // Nothing about contacts is cached in this daemon: every path reads the config when
+    // it needs it, so the contacts a roster brings are usable from the next envelope on.
+    onRoster: async (from, text) => { Rosters.receive(text, from, log); },
   }, process.env.SPOOCHIE_NOSTR_DIR ? filePool(process.env.SPOOCHIE_NOSTR_DIR) : undefined);
   nostr?.listen();
   if (slack) {
