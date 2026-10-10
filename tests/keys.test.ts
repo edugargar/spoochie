@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import * as Cfg from "../src/config.ts";
-import { newInvite, newCode, redeemInvite, bindKey, helloByNostr, helloBySlack, INVITE_EXPIRES_MS } from "../src/keys.ts";
+import { newInvite, newCode, redeemInvite, bindKey, helloByNostr, helloBySlack, INVITE_EXPIRES_MS, GROUP_INVITE_EXPIRES_MS } from "../src/keys.ts";
 
 const cfg = (): Cfg.Config => ({ guardian: false, transcript: false } as any);
 const K_SAM = "a".repeat(64), K_X = "f".repeat(64), K_BEA = "b".repeat(64);
@@ -145,4 +145,25 @@ test("an invite recorded before 0.10, with no code, still lets its hello in as b
   const c = cfg();
   c.invitaciones = { kkkkkkkkkkkkkkkkkkkkkk: { name: "Ana", at: Date.now() } };
   expect(helloByNostr(c, { from: K_BEA, name: "Ana", k: "kkkkkkkkkkkkkkkkkkkkkk" })).toMatchObject({ ok: true, name: "Ana" });
+});
+
+/** A group invite lets a key into every member's contacts, so it lives 72 hours, not 30 days. */
+test("a group invite expires after 72 hours, a direct one after 30 days", () => {
+  expect(GROUP_INVITE_EXPIRES_MS).toBe(72 * 3600 * 1000);
+  const c = cfg();
+  const t0 = 1_000_000;
+  const g = newInvite(c, { name: "Ana", grupo: "G1234567" }, t0);
+  const d = newInvite(c, { name: "Bea" }, t0);
+  // Just inside 72 hours both are alive.
+  const inside = t0 + GROUP_INVITE_EXPIRES_MS;
+  expect(helloByNostr(c, { from: K_SAM, name: "Ana", k: g.k, code: g.code }, inside)).toMatchObject({ ok: true, grupo: "G1234567" });
+  const g2 = newInvite(c, { name: "Ana2", grupo: "G1234567" }, t0);
+  // One millisecond past 72 hours: the group one is gone, the direct one is not.
+  const after = t0 + GROUP_INVITE_EXPIRES_MS + 1;
+  expect(helloByNostr(c, { from: K_X, name: "Ana2", k: g2.k, code: g2.code }, after)).toMatchObject({ ok: false });
+  expect(c.invitaciones?.[g2.k]).toBeUndefined();
+  expect(c.invitaciones?.[d.k]).toBeDefined();
+  expect(helloByNostr(c, { from: K_BEA, name: "Bea", k: d.k, code: d.code }, t0 + INVITE_EXPIRES_MS)).toMatchObject({ ok: true, name: "Bea" });
+  const d2 = newInvite(c, { name: "Cris" }, t0);
+  expect(redeemInvite(c, d2.k, t0 + INVITE_EXPIRES_MS + 1)).toBeNull();
 });

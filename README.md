@@ -90,7 +90,9 @@ Verification code for Sam: 482 913
 
 Tell it to Sam another way: in person, on a call, in a different chat. Not in the same
 mail or message as the line. Without it the line gets nobody in, so whoever reads a
-forwarded mail first cannot join as Sam. Three wrong codes delete the invite.
+forwarded mail first cannot join as Sam. Three wrong codes delete the invite. An invite
+lasts 30 days, or 72 hours if it is into a group, and both the text and the inviter's
+output say which.
 
 The newcomer follows the mail:
 

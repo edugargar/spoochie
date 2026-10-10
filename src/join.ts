@@ -108,7 +108,7 @@ export function readInvite(blob: string): Invite | null {
 
 /** The text the joiner receives, by mail, DM or anything else. It carries everything they
  *  have to do, in order, with the string already inside: nothing to ask for separately. */
-export function inviteText(blob: string, who: string, o: { repo?: string; group?: string } = {}): string {
+export function inviteText(blob: string, who: string, o: { repo?: string; group?: string; expires?: string } = {}): string {
   const repo = o.repo ?? ORIGIN;
   const handle = who.toLowerCase().replace(/\s+/g, "");
   return [
@@ -124,6 +124,7 @@ export function inviteText(blob: string, who: string, o: { repo?: string; group?
     `4. Paste this into Claude Code, all of it:`,
     `/spoochie:join ${blob}`,
     `5. Your Claude asks for a 6-digit code. ${who} tells it to you separately (in person, by voice or in another chat); it is not in this message on purpose.`,
+    ...(o.expires ? [`This invite is good for ${o.expires}. After that, ask ${who} for a new one.`] : []),
     ``,
     `Your Claude will tell you when you are in. To try it, ask: "open a spoochie with @${handle} and ask them what this is".`,
   ].join("\n");

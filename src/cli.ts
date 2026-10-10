@@ -316,10 +316,10 @@ async function main() {
     // The code goes to stderr, apart from the text to send: `spoochie invite | pbcopy`
     // copies the line without it. A line alone let whoever read it first join as the
     // invited person (keys.ts), so the code must reach them by a different channel.
-    const tellCode = (who: string | undefined, code: string) => {
+    const tellCode = (who: string | undefined, code: string, expires: string) => {
       console.error(`\n${codeLine(who, code)}`);
       console.error(`Tell it to ${who ?? "them"} by another channel (in person, a call, a different chat), never in the same message as the line.`);
-      console.error(`Their join asks for it. Three wrong codes delete the invite.`);
+      console.error(`Their join asks for it. Three wrong codes delete the invite, and it expires in ${expires}.`);
     };
     const { myKeys } = await import("./signing.ts");
     const N = await import("./nostr.ts");
@@ -379,27 +379,27 @@ async function main() {
         console.error(`I don't know who to send it to: pass their Slack id, --to U01234567 (it is on their profile, "Copy member ID"), or --mail <their address>.`);
         process.exit(1); return;
       }
-      const { newInvite } = await import("./keys.ts");
+      const { newInvite, inviteLifetimeText } = await import("./keys.ts");
       const { k, code } = newInvite(c, { ...dest, grupo: group?.id });
       Cfg.save(c);
       const blob = createInvite({ ...inviteData({ team: team.team, dest, yo: self, k }), ...(group ? { g: group } : {}), c: 1 });
       const im = await api("conversations.open", { users: dest.id });
       if (!im.ok) { console.error(`cannot open the DM with ${dest.name}: ${im.error}`); process.exit(1); return; }
-      const post = await api("chat.postMessage", { channel: im.channel.id, text: inviteText(blob, self.name, { group: group?.name }) });
+      const post = await api("chat.postMessage", { channel: im.channel.id, text: inviteText(blob, self.name, { group: group?.name, expires: inviteLifetimeText(group?.id) }) });
       if (!post.ok) { console.error(`could not send the DM: ${post.error}`); process.exit(1); return; }
       Cfg.addContact(c, dest); Cfg.save(c);
       console.log(`Sent to ${dest.name} by your bot's DM, with the steps inside. You can now write to @${Cfg.contactKey(dest.name)}.`);
-      tellCode(dest.name, code);
+      tellCode(dest.name, code, inviteLifetimeText(group?.id));
       return;
     }
 
     // Any other channel. The newcomer's id is `nostr:<their key>`, which their hello
     // brings; the name is the one you give here.
-    const { newInvite } = await import("./keys.ts");
+    const { newInvite, inviteLifetimeText } = await import("./keys.ts");
     const { k, code } = newInvite(c, { name, grupo: group?.id });
     Cfg.save(c);
     const blob = createInvite({ n: name, i: self, k, ...(group ? { g: group } : {}), c: 1 });
-    const text = inviteText(blob, self.name, { group: group?.name });
+    const text = inviteText(blob, self.name, { group: group?.name, expires: inviteLifetimeText(group?.id) });
     const handle = name ? `@${Cfg.contactKey(name)}` : "them by the name their join brings";
     if (mail) {
       const url = inviteMailto(mail, self.name, text);
@@ -408,17 +408,17 @@ async function main() {
       catch (e) {
         console.error(`could not open your mail client (${(e as Error).message}). Send this yourself:\n`);
         console.log(text);
-        tellCode(name, code);
+        tellCode(name, code, inviteLifetimeText(group?.id));
         process.exit(1); return;
       }
       console.log(`Your mail client has the invite to ${mail} ready: check it and press send.`);
       console.log(`When they paste it, their key reaches you over Nostr and you can write to ${handle}.`);
-      tellCode(name, code);
+      tellCode(name, code, inviteLifetimeText(group?.id));
       return;
     }
     console.log(text);
     console.log(`\n(Send this any way you like: mail, chat, a note. It has no password inside. When they paste it, their key reaches you over Nostr and you can write to ${handle}.)`);
-    tellCode(name, code);
+    tellCode(name, code, inviteLifetimeText(group?.id));
     return;
   }
 
@@ -484,7 +484,7 @@ async function main() {
       // A wrong code is refused on the inviter's side and nothing comes back over Nostr to
       // say so, so the way out is said here, while the person is still looking.
       if (ok && code) console.log(`Sent your key and the code to ${invite.i.name} over Nostr. If ${invite.i.name} says it never arrived, the code was probably wrong: run this join again with the right one (an invite takes 3 wrong codes, then it is gone).`);
-      else console.log(ok ? `Sent your key to ${invite.i.name} over Nostr.` :`Could not send your key over Nostr (no network to the relays); paste the invite again once you have network. It stays good for 30 days.`);
+      else console.log(ok ? `Sent your key to ${invite.i.name} over Nostr.` :`Could not send your key over Nostr (no network to the relays); paste the invite again once you have network. It stays good until the invite expires (30 days, 72 hours for a group).`);
     }
     try { const { installLaunchd } = await import("./startup.ts"); installLaunchd(); } catch {}
     await ensureDaemon();

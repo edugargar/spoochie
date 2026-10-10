@@ -139,7 +139,9 @@ notice, which the guardian never reads.
   id and name, a team name, and a single-use nonce. Never a secret; there is no flag to
   put one in. Since 0.10 it also carries `"c": 1`: the inviter holds a 6-digit
   verification code for it, said to the newcomer by another channel and never written in
-  the invitation, and `join` refuses to run without it.
+  the invitation, and `join` refuses to run without it. An unredeemed invitation expires
+  after 30 days, or after 72 hours if it carries a group, because redeeming that one puts
+  a key in every member's contacts.
 - `kind: "hola"` announces a Nostr key. Over Nostr it is only accepted with the nonce of
   an invitation you issued, bound to what you wrote when inviting. Over Slack it must be
   signed with the ed25519 key already pinned for that id. Since 0.10 a hola over Nostr

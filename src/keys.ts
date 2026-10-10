@@ -25,6 +25,14 @@ import * as Cfg from "./config.ts";
 import type { Verdict } from "./signing.ts";
 
 export const INVITE_EXPIRES_MS = 30 * 24 * 3600 * 1000;
+/** A group invite lets a key into every member's contacts, not only the inviter's, so it
+ *  lives 72 hours: long enough to say the code and paste the line, short enough that a
+ *  line forgotten in a mailbox stops being a way into the whole group. */
+export const GROUP_INVITE_EXPIRES_MS = 72 * 3600 * 1000;
+
+/** How long a pending invite lives, and the same said for a person. */
+export const inviteLifetime = (grupo?: string) => grupo ? GROUP_INVITE_EXPIRES_MS : INVITE_EXPIRES_MS;
+export const inviteLifetimeText = (grupo?: string) => grupo ? "72 hours" : "30 days";
 
 /** What `invitaciones` holds per nonce, plus the verification code (0.10) and how many
  *  wrong codes it has taken. Typed here because config.ts declares the older shape. */
@@ -86,7 +94,7 @@ export function redeemInvite(c: Cfg.Config, k: string | undefined, now = Date.no
 }
 
 function prune(c: Cfg.Config, now: number) {
-  for (const [k, v] of Object.entries(c.invitaciones ?? {})) if (now - v.at > INVITE_EXPIRES_MS) delete c.invitaciones![k];
+  for (const [k, v] of Object.entries(c.invitaciones ?? {})) if (now - v.at > inviteLifetime(v.grupo)) delete c.invitaciones![k];
 }
 
 export type Binding = "nueva" | "igual" | "conflicto";

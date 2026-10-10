@@ -110,6 +110,9 @@ test("an admin's invite into a group carries the group, and the nonce records it
   expect(inv?.g).toEqual({ id: gid, name: "equipo" });
   expect(config(h).invitaciones[inv!.k!].grupo).toBe(gid);
   expect(r.out).toContain("the group equipo");
+  // A group invite lets a key into every member's contacts: 72 hours, said on both sides.
+  expect(r.out).toContain("This invite is good for 72 hours.");
+  expect(r.err).toContain("it expires in 72 hours");
 });
 
 test("only an admin can invite into a group, and a group you are not in is named as such", () => {
@@ -144,6 +147,9 @@ test("invite prints the code apart from the text to send, and the text does not 
     expect(s).not.toContain(spaced(code));
   }
   expect(readInvite(cleanString(r.out)!)?.c).toBe(1);
+  // A direct invite keeps 30 days.
+  expect(r.out).toContain("This invite is good for 30 days.");
+  expect(r.err).toContain("it expires in 30 days");
 });
 
 test("with --mail the code is not in the mail", () => {
