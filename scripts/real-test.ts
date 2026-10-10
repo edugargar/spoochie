@@ -34,6 +34,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, appendFileSync, chmodSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { printedCode } from "../src/join.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const LAB = mkdtempSync("/tmp/sp-real-");
@@ -253,18 +254,23 @@ async function main() {
   const cli = (home: string, ...a: string[]) => spawnSync(join(ROOT, "bin", "spoochie"), a, { encoding: "utf8", env: { ...process.env, SPOOCHIE_HOME: home } });
   const made = cli(HOME_E, "group", "create", "equipo");
   step(made.status === 0, "Edu creates the group equipo", made.status === 0 ? "" : made.stderr.trim());
+  // Since 0.10 each invite has a verification code, printed apart on stderr and never in
+  // the line: a person says it to the other by voice. Here it is read back with the same
+  // parse join.ts tests against the printed format.
   const invite = (name: string) => {
     const r = cli(HOME_E, "invite", "--group", "equipo", "--name", name);
-    return r.stdout.match(/eyJ[A-Za-z0-9_\-=+/]+/)?.[0] ?? null;
+    return { blob: r.stdout.match(/eyJ[A-Za-z0-9_\-=+/]+/)?.[0] ?? null, code: printedCode(r.stderr) };
   };
-  const blobA = invite("Ana"), blobB = invite("Bea");
-  step(Boolean(blobA && blobB), "Edu gets one group invite for Ana and one for Bea");
-  if (!blobA || !blobB) throw new Error("no invite");
+  const { blob: blobA, code: codeA } = invite("Ana"), { blob: blobB, code: codeB } = invite("Bea");
+  step(Boolean(blobA && blobB && codeA && codeB), "Edu gets one group invite for Ana and one for Bea, each with its code apart",
+    codeA && codeB ? "" : "no code on invite's stderr");
+  if (!blobA || !blobB || !codeA || !codeB) throw new Error("no invite");
 
-  // 4. Ana joins from the CLI; Bea opens Claude and pastes hers, as the README says.
-  const joinA = cli(HOME_A, "join", blobA);
-  step(joinA.status === 0, "Ana joins from the CLI", joinA.status === 0 ? "" : joinA.stderr.trim());
-  claudeWindow("bea", HOME_B, REPO_B, `/spoochie:join ${blobB}`);
+  // 4. Ana joins from the CLI; Bea opens Claude and pastes hers, as the README says, and
+  //    then says the code Edu told her, which commands/join.md passes as --code.
+  const joinA = cli(HOME_A, "join", blobA, "--code", codeA);
+  step(joinA.status === 0, "Ana joins from the CLI with her code", joinA.status === 0 ? "" : joinA.stderr.trim());
+  claudeWindow("bea", HOME_B, REPO_B, `/spoochie:join ${blobB} The verification code Edu told me is ${codeB.slice(0, 3)} ${codeB.slice(3)}.`);
   const contactOf = (home: string, name: string) => Object.values(json(join(home, "config.json"))?.contacts ?? {}).find((c: any) => c.name === name && c.npub && c.pk) as any;
   const met = await until(() => contactOf(HOME_A, "Bea") && contactOf(HOME_B, "Ana"), 240_000, 2000);
   const a2b = contactOf(HOME_A, "Bea"), b2a = contactOf(HOME_B, "Ana");
