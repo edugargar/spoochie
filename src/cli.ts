@@ -420,26 +420,20 @@ async function main() {
       console.error(`Tell whoever sent it: that credential travelled through a DM and has to be rotated in the Slack app.`);
     }
 
-    // Your Slack id: the one the inviter put in, or the one you pass. Without a token
-    // there is nothing to ask Slack, so it is no longer looked up by email.
-    const userId = flag(rest, "user") ?? invite.u;
-
     const c = Cfg.load();
-    // The Slack id works without a token: it goes in the hello so whoever writes to me
-    // notifies me by DM with their bot, and so Slack stays the place where I find out.
-    if (userId && !c.slack?.botToken) c.slack = { ...c.slack, userId };
-    // The name: the one from --name, the one the inviter put in, and failing that the
-    // system user (which in the first real test showed up as the machine's user all over the thread).
-    if (!c.human || c.human === userInfo().username) c.human = flag(rest, "name", "nombre") ?? invite.n ?? c.human ?? userInfo().username;
-    if (invite.i) Cfg.addContact(c, { id: invite.i.id, name: invite.i.name, pk: invite.i.pk, npub: invite.i.np, relays: invite.i.r });
+    // Contact, name, optional Slack id and the pending group: join.ts, so a test can see it.
+    const { applyInvite } = await import("./join.ts");
+    const { userId } = applyInvite(c, invite, { user: flag(rest, "user"), name: flag(rest, "name", "nombre"), username: userInfo().username });
     const { myKeys } = await import("./signing.ts");
     myKeys(c);
     const N = await import("./nostr.ts");
     const nk = N.myKeys(c);
     Cfg.save(c);
     if (invite.i) console.log(`${invite.i.name} invited you: you can now write to @${Cfg.contactKey(invite.i.name)}.`);
-    if (userId) console.log(`Done${invite.t ? ` in ${invite.t}` : ""}, as ${userId}. Slack notices come from the bot of whoever writes to you.`);
-    else console.log(`Done. You did not tell me your Slack id, so there will be no DM notices: pass it with --user U01234567 and paste the invite again.`);
+    if (invite.g) console.log(`You are joining the group ${invite.g.name}. Its member list arrives from ${invite.i?.name ?? "the admin"} once your key reaches them; then everyone in it is in your contacts.`);
+    // A Slack id is optional now. Said only when there is one, so nobody reads its
+    // absence as a missing step.
+    console.log(userId ? `Done${invite.t ? ` in ${invite.t}` : ""}, as ${userId} in Slack.` : `Done.`);
     console.log(`Your Nostr key: ${N.npub(nk.pk)} (relays: ${N.myRelays(c).join(", ")}).`);
     // The hello: the inviter gets my key over Nostr and can open encrypted spoochies to me.
     if (invite.i?.np) {
@@ -447,7 +441,7 @@ async function main() {
         process.env.SPOOCHIE_NOSTR_DIR ? N.filePool(process.env.SPOOCHIE_NOSTR_DIR) : undefined);
       const ok = await b.hello(invite.i.np, invite.i.r ?? [], c.human ?? userInfo().username, userId, invite.k);
       b.close();
-      console.log(ok ? `Sent your key to ${invite.i.name} over Nostr.` : `Could not send your key over Nostr (no network to the relays); ${invite.i.name} will have to add you with --npub.`);
+      console.log(ok ? `Sent your key to ${invite.i.name} over Nostr.` : `Could not send your key over Nostr (no network to the relays); paste the invite again once you have network. It stays good for 30 days.`);
     }
     try { const { installLaunchd } = await import("./startup.ts"); installLaunchd(); } catch {}
     await ensureDaemon();

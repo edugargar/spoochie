@@ -159,6 +159,32 @@ test("a group that does not fit the shape is dropped, not trimmed into another",
   expect(readInvite(createInvite({ i: ME }))?.g).toBeUndefined();
 });
 
+test("joining with a group leaves it pending on the inviter, who becomes a direct contact", async () => {
+  const { applyInvite } = await import("../src/join.ts");
+  const c: Cfg.Config = { guardian: true, transcript: false };
+  const inv = readInvite(createInvite({ n: "Bea", i: { id: `nostr:${"a".repeat(64)}`, name: "Edu", np: "a".repeat(64) }, g: { id: "q3V0abcdEFGH", name: "equipo" } }))!;
+  const r = applyInvite(c, inv, { username: "bea-mac", now: 5000 });
+  // Only that admin can send the first list (groups.ts: judge).
+  expect(c.grupoPendiente).toEqual({ q3V0abcdEFGH: { name: "equipo", admin: "a".repeat(64), at: 5000 } });
+  const edu = Cfg.contactByNpub(c, "a".repeat(64)) as any;
+  expect(edu.id).toBe(`nostr:${"a".repeat(64)}`);
+  expect(edu.directo).toBe(true);
+  expect(c.human).toBe("Bea");
+  // No Slack id anywhere, and none needed.
+  expect(r.userId).toBeUndefined();
+  expect(c.slack).toBeUndefined();
+});
+
+test("joining without a group leaves nothing pending, and a Slack id is kept only when given", async () => {
+  const { applyInvite } = await import("../src/join.ts");
+  const c: Cfg.Config = { guardian: true, transcript: false };
+  const inv = readInvite(createInvite({ i: ME }))!;
+  expect(applyInvite(c, inv, { user: "U0BEA001", username: "bea" }).userId).toBe("U0BEA001");
+  expect(c.grupoPendiente).toBeUndefined();
+  expect(c.slack?.userId).toBe("U0BEA001");
+  expect((Cfg.contactById(c, "U0EDU001") as any).directo).toBe(true);
+});
+
 test("an inviter without Slack keeps their whole nostr: id", () => {
   const id = `nostr:${"c".repeat(64)}`;
   expect(readInvite(createInvite({ i: { id, name: "Edu", np: "c".repeat(64) } }))?.i?.id).toBe(id);

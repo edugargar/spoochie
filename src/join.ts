@@ -1,5 +1,6 @@
 import { ORIGIN } from "./origin.ts";
 import { groupKey } from "./groups.ts";
+import * as Cfg from "./config.ts";
 
 /** What travels in the invite. `u` is who it is for (so the join does not have to look
  *  itself up in Slack, which needs a scope the app may not have) and `i` is the inviter,
@@ -134,4 +135,32 @@ export function inviteMailto(to: string, who: string, text: string): string | nu
   if (!looksLikeMail(to)) return null;
   const q = (s: string) => encodeURIComponent(s.replace(/\r?\n/g, "\r\n"));
   return `mailto:${to}?subject=${q(`${who} invited you to spoochie`)}&body=${q(text)}`;
+}
+
+/**
+ * What joining writes in the joiner's config, before any network. Kept apart from the
+ * CLI so a test can check it without a daemon or relays.
+ *
+ * - The inviter becomes a contact with `directo: true`: they were met through an invite,
+ *   so leaving a group shared with them never takes them away (groups.ts).
+ * - An invite into a group leaves `grupoPendiente`: the first list for that group is only
+ *   believed from the admin the invite named, signed with the key pinned just now.
+ */
+export function applyInvite(c: Cfg.Config, inv: Invite, o: { user?: string; name?: string; username: string; now?: number }): { userId?: string } {
+  // A Slack id is optional: without it there are no Slack DMs from other people's bots,
+  // and that is all. Your own notices go through your own webhook (`spoochie slack webhook`).
+  const userId = o.user ?? inv.u;
+  if (userId && !c.slack?.botToken) c.slack = { ...c.slack, userId } as Cfg.Config["slack"];
+  // The name: the one from --name, the one the inviter put in, and failing that the
+  // system user (which in the first real test showed up as the machine's user all over the thread).
+  if (!c.human || c.human === o.username) c.human = o.name ?? inv.n ?? c.human ?? o.username;
+  if (inv.i) {
+    Cfg.addContact(c, { id: inv.i.id, name: inv.i.name, pk: inv.i.pk, npub: inv.i.np, relays: inv.i.r });
+    const x = Cfg.contactById(c, inv.i.id) as { directo?: boolean } | null;
+    if (x) x.directo = true;
+  }
+  if (inv.g && inv.i?.np) {
+    c.grupoPendiente = { ...(c.grupoPendiente ?? {}), [inv.g.id]: { name: inv.g.name, admin: inv.i.np, at: o.now ?? Date.now() } };
+  }
+  return { userId };
 }
