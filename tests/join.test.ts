@@ -40,7 +40,7 @@ test("what is not an invite does not get through", () => {
   expect(readInvite(Buffer.from(JSON.stringify({ b: "xoxb-" + "z".repeat(40) })).toString("base64url"))).toBeNull();
 });
 
-import { createInvite, inviteText } from "../src/join.ts";
+import { inviteText } from "../src/join.ts";
 import * as Cfg from "../src/config.ts";
 
 test("an addressed invite carries who it is for and who invites, and survives pasting", () => {
