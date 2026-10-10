@@ -141,22 +141,22 @@ sequenceDiagram
     autonumber
     participant CA as Alice's Claude
     participant DA as daemon (Alice's machine)
-    participant S as Slack (DM with the bot)
+    participant R as Nostr relays (public)
     participant DB as daemon (Bob's machine)
     participant CB as Bob's Claude on the side
     participant B as Bob
 
+    Note over DA,DB: Alice and Bob are contacts: one invited the other, or both are in a group
     CA->>DA: spoochie open @bob --subject "the modal breaks"
-    DA->>S: posts the invitation in the group DM (bot + Alice + Bob), and a pointer in Bob's bot DM
-    S-->>B: notification
-    DB->>S: discovers the invitation
-    DB->>B: macOS dialog: "Alice wants to open a spoochie" [Let it in]
-    B->>DB: clicks Let it in (or replies in the Slack thread)
+    DA->>R: invitation, encrypted to Bob's key
+    R-->>DB: delivers it
+    DB->>B: macOS notice "Alice is calling" [Let it in] (and a line in Bob's own Slack webhook, if he set one)
+    B->>DB: clicks Let it in
     DB->>CB: opens a new Terminal window with a read-only Claude, hands it the thread
     CB->>CB: reads its local files
     CB->>DB: spoochie say "it's the container's min-width"
-    DB->>S: reply in the thread
-    DA->>S: picks it up
+    DB->>R: reply, encrypted to Alice's key
+    R-->>DA: delivers it
     DA->>CA: arrives as one more turn
 ```
 
@@ -189,16 +189,16 @@ flowchart LR
         D1 --- T1[HTML transcript]
         D1 --- G1[topic guardian]
     end
-    subgraph SL[Slack]
-        DM[DM bot ↔ person]
+    subgraph NR[Nostr relays]
+        RL[encrypted envelopes, addressed to a key]
     end
     subgraph M2[Bob's machine]
         H2[SessionStart hook] --> R2[(session registry)]
         C2[Claude session] <-->|socket| D2[daemon]
         D2 --- R2
     end
-    D1 <-->|bot token| DM
-    D2 <-->|bot token| DM
+    D1 <-->|NIP-59 gift wrap| RL
+    D2 <-->|NIP-59 gift wrap| RL
 ```
 
 Parts:
@@ -210,8 +210,10 @@ Parts:
   runs under launchd and writes a heartbeat every 20 s that `doctor` measures.
 - **Nostr bridge**: the transport between machines since 0.9: end-to-end encrypted
   private messages through public relays, no server of ours.
-- **Slack bridge**: notifications, and the transport for people without a Nostr key or
-  teams that choose it.
+- **groups**: a member list signed by an admin, which makes everyone in it a contact of
+  everyone else (`src/groups.ts`). It travels over the same relays.
+- **Slack**: optional. Your own incoming webhook for notices, and the legacy transport for
+  peers from before 0.9 or teams that choose it.
 - **guardian**: on the receiving side, Haiku reads every incoming message. Off-topic
   gets a label; a message that asks the receiving Claude to act is held until the
   receiving human releases it.
@@ -476,6 +478,11 @@ talking through a shared directory that stands in for the relays, with the whole
 lifecycle and a check that no plaintext ever touches the "relay".
 
 ## Slack, inside
+
+This section is about the Slack transport, which you only get with
+`spoochie config --transport slack` or with a peer from before 0.9. Since 0.10 the
+normal path needs no Slack at all; a webhook of your own is the only Slack piece most
+people will use.
 
 Two places, two jobs. The **DM between the bot and each person** is the mailbox: it is
 the one channel each machine polls for what arrives. The **thread of each spoochie**
