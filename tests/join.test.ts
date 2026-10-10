@@ -159,6 +159,11 @@ test("a group that does not fit the shape is dropped, not trimmed into another",
   expect(readInvite(createInvite({ i: ME }))?.g).toBeUndefined();
 });
 
+test("an inviter without Slack keeps their whole nostr: id", () => {
+  const id = `nostr:${"c".repeat(64)}`;
+  expect(readInvite(createInvite({ i: { id, name: "Edu", np: "c".repeat(64) } }))?.i?.id).toBe(id);
+});
+
 test("the invite text no longer asks for a Slack id", () => {
   expect(inviteText(createInvite({ i: ME }), "Edu")).not.toContain("Slack");
 });

@@ -79,7 +79,9 @@ export function readInvite(blob: string): Invite | null {
     if (j.i && typeof j.i.id === "string" && typeof j.i.name === "string") {
       // The name ends up in the contacts, in the notices and in the notice headline.
       // Without a limit, the inviter chooses how much of the accepter's screen it takes.
-      inv.i = { id: j.i.id.slice(0, 64), name: j.i.name.trim().slice(0, 60) };
+      // 70, not 64: an inviter without Slack is `nostr:` plus 64 hex characters, and at 64
+      // the joiner stored them under an id with the last 6 cut off, which is nobody's id.
+      inv.i = { id: j.i.id.slice(0, 70), name: j.i.name.trim().slice(0, 60) };
       // The ed25519 key is the base64 of an SPKI: 44 characters. Any string used to get
       // pinned anyway, and from then on every signed envelope from that person came out
       // "mala" without anyone knowing why.
