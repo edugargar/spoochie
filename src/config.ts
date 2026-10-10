@@ -52,7 +52,9 @@ export type Config = {
   avisos?: { slackWebhook?: string };
   /** Unredeemed invites, by nonce: who was invited and when. A hello over Nostr only gets
    *  in with one of these (keys.ts). They expire after 30 days. */
-  invitaciones?: Record<string, { id?: string; name?: string; at: number; grupo?: string }>;
+  invitaciones?: Record<string, { id?: string; name?: string; at: number; grupo?: string;
+    /** The 6-digit code told by another channel, and the wrong tries so far (keys.ts). */
+    code?: string; tries?: number }>;
   /** This person's Nostr keys (secp256k1, hex) and relays. Born at join. */
   nostr?: { sk?: string; pk?: string; relays?: string[] };
   /** How spoochies travel with someone who has a Nostr key: "nostr" (default if both
@@ -301,6 +303,16 @@ function keepOthersChanges(c: Config, onDiskText: string) {
     const mine = (c.grupos ??= {})[k];
     if (k in (read?.grupos ?? {}) && !mine) continue;
     if (!mine || (g?.v ?? 0) > (mine.v ?? 0)) c.grupos[k] = g as any;
+  }
+  // Invites: the daemon counts wrong codes and deletes the invite at the third. A CLI
+  // that read before that and saves after would put the invite back with the old count,
+  // and a guesser would get three more tries each time the person ran a command.
+  const invDisk = disk?.invitaciones ?? {}, invRead = read?.invitaciones ?? {};
+  for (const k of Object.keys(c.invitaciones ?? {})) {
+    const mine = c.invitaciones![k];
+    if (k in invRead && !(k in invDisk) && JSON.stringify(mine) === JSON.stringify(invRead[k])) { delete c.invitaciones![k]; continue; }
+    const tries = Math.max(mine.tries ?? 0, invDisk[k]?.tries ?? 0);
+    if (tries) mine.tries = tries;
   }
   for (const map of ["contacts", "invitaciones", "grupoPendiente"] as const) {
     const theirs = disk?.[map], seen = read?.[map] ?? {};
