@@ -694,7 +694,8 @@ async function assign(t: T.Thread): Promise<string | null> {
   // Your own Slack, if you set a webhook (webhook.ts). Only over Nostr: a spoochie on the
   // legacy Slack transport already lives in a Slack thread that notifies you.
   const hook = Cfg.load().avisos?.slackWebhook;
-  if (hook && t.transporte === "nostr") void Webhook.post(hook, Webhook.noticeText(t, Dlg.noticeMode()), log).then(ok => { if (ok) log("webhook", t.id, "notice posted to Slack"); });
+  // Only a real URL: with the keychain locked the config still says "@llavero".
+  if (hook?.startsWith("https://") && t.transporte === "nostr") void Webhook.post(hook, Webhook.noticeText(t, Dlg.noticeMode()), log).then(ok => { if (ok) log("webhook", t.id, "notice posted to Slack"); });
   if (Dlg.noticeMode() === "dialog") {
     queueNotice(t, pick);
     log("assign", t.id, "-> dialog, repo of", pick.name);

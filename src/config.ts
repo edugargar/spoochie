@@ -150,11 +150,12 @@ export function load(): Config {
  * "@llavero" and have the other side drop the envelopes without knowing why.
  */
 export function fillFromKeychain(c: Config): Config {
-  const needs = c.keys?.priv === L.MARKER || c.nostr?.sk === L.MARKER || c.slack?.botToken === L.MARKER;
+  const needs = c.keys?.priv === L.MARKER || c.nostr?.sk === L.MARKER || c.slack?.botToken === L.MARKER || c.avisos?.slackWebhook === L.MARKER;
   if (!needs) return c;
   if (c.keys?.priv === L.MARKER) { const v = L.read(L.ACCOUNTS.firma); if (v) c.keys = { ...c.keys, priv: v }; }
   if (c.nostr?.sk === L.MARKER) { const v = L.read(L.ACCOUNTS.nostr); if (v) c.nostr = { ...c.nostr, sk: v }; }
   if (c.slack?.botToken === L.MARKER) { const v = L.read(L.ACCOUNTS.bot); if (v) c.slack = { ...c.slack!, botToken: v }; }
+  if (c.avisos?.slackWebhook === L.MARKER) { const v = L.read(L.ACCOUNTS.webhook); if (v) c.avisos = { ...c.avisos, slackWebhook: v }; }
   return c;
 }
 
@@ -164,6 +165,7 @@ export function toKeychain(c: Config): string[] {
   if (c.keys?.priv && c.keys.priv !== L.MARKER && L.store(L.ACCOUNTS.firma, c.keys.priv)) { c.keys.priv = L.MARKER; moved.push("signing key"); }
   if (c.nostr?.sk && c.nostr.sk !== L.MARKER && L.store(L.ACCOUNTS.nostr, c.nostr.sk)) { c.nostr.sk = L.MARKER; moved.push("Nostr key"); }
   if (c.slack?.botToken && c.slack.botToken !== L.MARKER && L.store(L.ACCOUNTS.bot, c.slack.botToken)) { c.slack.botToken = L.MARKER; moved.push("bot token"); }
+  if (c.avisos?.slackWebhook && c.avisos.slackWebhook !== L.MARKER && L.store(L.ACCOUNTS.webhook, c.avisos.slackWebhook)) { c.avisos.slackWebhook = L.MARKER; moved.push("Slack webhook"); }
   return moved;
 }
 
@@ -174,6 +176,7 @@ export function fromKeychain(c: Config): string[] {
     ["firma", v => { c.keys = { ...c.keys!, priv: v }; }],
     ["nostr", v => { c.nostr = { ...c.nostr, sk: v }; }],
     ["bot", v => { c.slack = { ...c.slack!, botToken: v }; }],
+    ["webhook", v => { c.avisos = { ...c.avisos, slackWebhook: v }; }],
   ];
   for (const [account, put] of pairs) {
     const v = L.read(L.ACCOUNTS[account]);
@@ -327,6 +330,7 @@ export function mask(c: Config): Config {
   if (copy.keys?.priv && L.read(L.ACCOUNTS.firma)) copy.keys.priv = L.MARKER;
   if (copy.nostr?.sk && L.read(L.ACCOUNTS.nostr)) copy.nostr.sk = L.MARKER;
   if (copy.slack?.botToken && L.read(L.ACCOUNTS.bot)) copy.slack.botToken = L.MARKER;
+  if (copy.avisos?.slackWebhook && L.read(L.ACCOUNTS.webhook)) copy.avisos.slackWebhook = L.MARKER;
   return copy;
 }
 

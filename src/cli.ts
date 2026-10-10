@@ -768,6 +768,7 @@ async function main() {
     else if (rest[0] === "webhook") {
       if (has(rest, "off")) {
         delete c.avisos?.slackWebhook;
+        { const L = await import("./keychain.ts"); L.remove(L.ACCOUNTS.webhook); }
         Cfg.save(c);
         console.log("No more Slack notices from your daemon. The macOS notice stays.");
         return;
@@ -779,7 +780,13 @@ async function main() {
         process.exit(2); return;
       }
       c.avisos = { ...c.avisos, slackWebhook: url };
+      // To the keychain only if you already keep your keys there (`spoochie keychain on`,
+      // which is opt-in): the URL is a credential, whoever has it posts in your Slack.
+      // Otherwise it sits in config.json at 0600 like the rest, and `keychain on` moves it.
+      const L = await import("./keychain.ts");
+      const kept = L.available() && Boolean(L.read(L.ACCOUNTS.firma)) && L.store(L.ACCOUNTS.webhook, url);
       Cfg.save(c);
+      if (kept) console.log("The webhook URL is in the macOS keychain; config.json keeps a marker.");
       console.log(`When a spoochie reaches you, your daemon posts a line there too: who, the subject, and to answer in the notice on your Mac.`);
     }
     else if (rest[0] === "setup") {

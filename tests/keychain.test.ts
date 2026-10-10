@@ -26,11 +26,24 @@ test("if the keychain does not answer the marker stays, and nothing gets signed 
 
 test("the three secrets that get moved are the three there are", () => {
   const { ACCOUNTS } = require("../src/keychain.ts");
-  expect(Object.keys(ACCOUNTS).sort()).toEqual(["bot", "firma", "nostr"]);
+  expect(Object.keys(ACCOUNTS).sort()).toEqual(["bot", "firma", "nostr", "webhook"]);
   const cfg = readFileSync(new URL("../src/config.ts", import.meta.url), "utf8");
   // The ed25519 private key, the Nostr secret and the bot token. If a fourth secret shows
   // up in the config, this test does not know it: that is why they are named here.
   expect(cfg).toContain("keys?: { pub: string; priv: string }");
   expect(cfg).toContain("nostr?: { sk?: string");
   expect(cfg).toContain("botToken?: string");
+  expect(cfg).toContain("avisos?: { slackWebhook?: string }");
+});
+
+test("the webhook URL goes through the same four places as the other secrets", () => {
+  // Whoever has the URL posts in your Slack as your notices: it is a credential, and it
+  // was the one secret left in plain text in 0.10's first cut.
+  const cfg = readFileSync(new URL("../src/config.ts", import.meta.url), "utf8");
+  for (const [from, to] of [["export function fillFromKeychain", "export function toKeychain"], ["export function toKeychain", "export function fromKeychain"],
+    ["export function fromKeychain", "export function slackToken"], ["export function mask", "export function touchContact"]]) {
+    const f = cfg.slice(cfg.indexOf(from), cfg.indexOf(to));
+    expect(f).toContain("slackWebhook");
+  }
+  expect(cfg.slice(cfg.indexOf("export function mask"), cfg.indexOf("export function touchContact"))).toContain("L.read(L.ACCOUNTS.webhook)");
 });
