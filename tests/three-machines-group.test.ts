@@ -88,10 +88,21 @@ test("three machines: a group invite makes two strangers contacts, and one opens
   expect(contactOf(HOME.kim, BEA.np)).toBeUndefined();
   expect((await rpc(HOME.kim, { op: "open", sessionId: "kim", to: "@bea", subject: "x", body: "x" })).ok).toBe(false);
 
-  // Both hellos at once, as `join` sends them: name, relays, the nonce and the signing key.
+  // Someone who read Kim's line first says hello with it and a guessed code. Edu's daemon
+  // refuses it and writes the try down; Kim's nonce is still good.
+  const EVE = person("Eve");
+  const wrong = kKim.code === "000000" ? "000001" : "000000";
+  const eve = new NostrBridge(EVE.sk, EVE.np, RELAYS, { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, filePool(NOSTR));
+  expect(await eve.hello(EDU.np, RELAYS, "Kim", undefined, kKim.k, EVE.pk, wrong)).toBe(true);
+  eve.close();
+  expect(await hasta(() => config(HOME.edu).invitaciones?.[kKim.k]?.tries === 1, 15_000)).toBe(true);
+  expect(contactOf(HOME.edu, EVE.np)).toBeUndefined();
+  expect(readFileSync(join(HOME.edu, "daemon.log"), "utf8")).toContain("wrong verification code for Kim's invite (1 of 3)");
+
+  // Both hellos at once, as `join` sends them: name, relays, the nonce, the signing key and the code.
   for (const [p, k] of [[KIM, kKim], [BEA, kBea]] as const) {
     const b = new NostrBridge(p.sk, p.np, RELAYS, { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, filePool(NOSTR));
-    expect(await b.hello(EDU.np, RELAYS, p.name, undefined, k, p.pk)).toBe(true);
+    expect(await b.hello(EDU.np, RELAYS, p.name, undefined, k.k, p.pk, k.code)).toBe(true);
     b.close();
   }
 
@@ -123,6 +134,9 @@ test("three machines: a group invite makes two strangers contacts, and one opens
   const eduLog = readFileSync(join(HOME.edu, "daemon.log"), "utf8");
   expect(eduLog).toContain("Kim added to equipo");
   expect(eduLog).toContain("Bea added to equipo");
+  // Nor does any verification code, right or guessed.
+  // As a word: six digits can turn up inside a hex key or an epoch by chance.
+  for (const h of Object.values(HOME)) for (const code of [kKim.code, kBea.code, wrong]) expect(readFileSync(join(h, "daemon.log"), "utf8")).not.toMatch(new RegExp(`(?<![0-9A-Za-z])${code}(?![0-9A-Za-z])`));
   // The webhook URL never reaches a log.
   for (const h of Object.values(HOME)) expect(readFileSync(join(h, "daemon.log"), "utf8")).not.toContain(`127.0.0.1:${fakeSlack.port}`);
 }, plazo(60_000));

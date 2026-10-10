@@ -137,13 +137,25 @@ notice, which the guardian never reads.
   (transport). Both are created on join.
 - An invitation is base64url JSON carrying **public** keys, relays, the newcomer's Slack
   id and name, a team name, and a single-use nonce. Never a secret; there is no flag to
-  put one in.
+  put one in. Since 0.10 it also carries `"c": 1`: the inviter holds a 6-digit
+  verification code for it, said to the newcomer by another channel and never written in
+  the invitation, and `join` refuses to run without it. An unredeemed invitation expires
+  after 30 days, or after 72 hours if it carries a group, because redeeming that one puts
+  a key in every member's contacts.
 - `kind: "hola"` announces a Nostr key. Over Nostr it is only accepted with the nonce of
   an invitation you issued, bound to what you wrote when inviting. Over Slack it must be
   signed with the ed25519 key already pinned for that id. Since 0.10 a hola over Nostr
   also carries `spk`, the sender's ed25519 public key (base64 SPKI), so an admin who let
   them into a group has a key to list next to their name. A hola without it still joins,
   as a direct contact and out of the group.
+- Since 0.10 a hola over Nostr carries `code`, the invitation's verification code, as
+  six digits. The hola is gift-wrapped to the inviter's key, so only they read it. When
+  the invitation was issued with a code, the hola must carry the same one (compared in
+  constant time) or it is refused and the nonce stays unspent, so the real newcomer can
+  still join. Each wrong code counts against that invitation; the third deletes it, which
+  leaves a guesser 3 chances in a million. A hola with no `code` at all is refused
+  without counting (a joiner older than 0.10). Invitations recorded before 0.10 have no
+  code and work as before. The code never appears in a log or in `desconocidos.json`.
 - `kind: "rota"` announces a **new** ed25519 key, signed with the old one; the signed
   text is the new public key. A contact with no pinned key cannot rotate.
 - A key already in your contacts is never replaced by a hola. Only by a rotation, or by

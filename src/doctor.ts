@@ -216,7 +216,7 @@ export function audit(c: Cfg.Config, now = Date.now()): Check[] {
     out.push({
       ok: "warn",
       what: "unredeemed invites",
-      detail: `${pending.length} live (${names}): each one lets a key into your contacts until it expires after 30 days`,
+      detail: `${pending.length} live (${names}): each one lets a key into your contacts until it expires (30 days, or 72 hours for a group invite)`,
     });
   }
 

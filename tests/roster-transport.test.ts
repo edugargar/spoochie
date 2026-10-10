@@ -83,4 +83,9 @@ test("the join hello carries the joiner's signing key when given, and leaves the
   await b.hello(edu.pk, ["wss://edu"], "Kim", undefined, "k".repeat(22));
   expect(open(published[0].ev, edu.sk)!.envelope.spk).toBe(spk);
   expect("spk" in open(published[1].ev, edu.sk)!.envelope).toBe(false);
+  // The verification code rides inside the wrap, which only the inviter's key opens.
+  await b.hello(edu.pk, ["wss://edu"], "Kim", undefined, "k".repeat(22), spk, "482913");
+  expect(open(published[2].ev, edu.sk)!.envelope.code).toBe("482913");
+  expect(JSON.stringify(published[2].ev)).not.toContain("482913");
+  expect("code" in open(published[0].ev, edu.sk)!.envelope).toBe(false);
 });

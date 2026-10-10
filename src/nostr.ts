@@ -72,6 +72,10 @@ export type Envelope = {
    *  member's, and before 0.10 the hello did not carry it, so the admin who let me in had
    *  nothing to put next to my name. */
   spk?: string;
+  /** In the join hello, since 0.10: the invite's verification code, which the inviter said
+   *  by another channel and never put in the line. The hello is gift-wrapped to the
+   *  inviter's key, so only they read it (keys.ts). */
+  code?: string;
   /** A file chunk: which file, which chunk out of how many, and its name. */
   file?: { fid: string; n: number; total: number; name: string; size: number };
 };
@@ -511,8 +515,8 @@ export class NostrBridge {
    * 14-09, a real join's hello ended up on one relay out of three. A relay that does not
    * answer does not hang the join: after `publishWaitMs` it stops waiting.
    */
-  async hello(toPk: string, relays: string[], name: string, slackId?: string, k?: string, spk?: string): Promise<boolean> {
-    const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: "hola", kind: "hola", fromName: name, slack: slackId, relays: this.relays, k, ...(spk ? { spk } : {}) }, `${name} is on spoochie now`);
+  async hello(toPk: string, relays: string[], name: string, slackId?: string, k?: string, spk?: string, code?: string): Promise<boolean> {
+    const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: "hola", kind: "hola", fromName: name, slack: slackId, relays: this.relays, k, ...(spk ? { spk } : {}), ...(code ? { code } : {}) }, `${name} is on spoochie now`);
     return this.publishAll([...relays, ...this.relays], wrap);
   }
 

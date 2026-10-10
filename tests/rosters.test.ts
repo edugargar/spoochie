@@ -27,8 +27,8 @@ test("an admin's daemon puts an invited newcomer in the roster with the key thei
   const gid = made.roster.id;
 
   // Kim comes in with a group invite and his key: he is in v2, and the roster goes to him.
-  const kA = newInvite(c, { name: "Kim", grupo: gid });
-  const dA = helloByNostr(c, { from: kim.np, name: "Kim", k: kA, relays: ["wss://kim"] });
+  const { k: kA, code: cA } = newInvite(c, { name: "Kim", grupo: gid });
+  const dA = helloByNostr(c, { from: kim.np, name: "Kim", k: kA, code: cA, relays: ["wss://kim"] });
   const a = R.admitFromHello(c, dA, kim.np, { spk: kim.pk, relays: ["wss://kim"] }, log)!;
   expect(a.roster.v).toBe(2);
   expect(a.roster.members.find(m => m.np === kim.np)).toEqual({ np: kim.np, pk: kim.pk, name: "Kim", r: ["wss://kim"] });
@@ -38,17 +38,17 @@ test("an admin's daemon puts an invited newcomer in the roster with the key thei
   expect(Cfg.contactByNpub(c, kim.np)).toMatchObject({ pk: kim.pk, directo: true, grupos: [gid] });
 
   // Bea joins with an older spoochie that sends no key: a contact, not a member.
-  const kB = newInvite(c, { name: "Bea", grupo: gid });
-  const dB = helloByNostr(c, { from: bea.np, name: "Bea", k: kB });
+  const { k: kB, code: cB } = newInvite(c, { name: "Bea", grupo: gid });
+  const dB = helloByNostr(c, { from: bea.np, name: "Bea", k: kB, code: cB });
   expect(R.admitFromHello(c, dB, bea.np, {}, log)).toBeNull();
   expect(said("sent no signing key")).toBe(true);
   expect(c.grupos![gid].v).toBe(2);
   expect(Cfg.contactByNpub(c, bea.np)).toBeTruthy();
 
   // A plain invite with no group touches no group.
-  const kX = newInvite(c, { name: "Xavi" });
+  const { k: kX, code: cX } = newInvite(c, { name: "Xavi" });
   const xavi = person("Xavi");
-  expect(R.admitFromHello(c, helloByNostr(c, { from: xavi.np, name: "Xavi", k: kX }), xavi.np, { spk: xavi.pk }, log)).toBeNull();
+  expect(R.admitFromHello(c, helloByNostr(c, { from: xavi.np, name: "Xavi", k: kX, code: cX }), xavi.np, { spk: xavi.pk }, log)).toBeNull();
   expect(c.grupos![gid].members.length).toBe(2);
 });
 
@@ -58,7 +58,7 @@ test("an invite for a group I no longer administer adds a contact and no member"
   const made = G.create(c, "equipo", edu);
   if (!made.ok) throw new Error(made.error);
   const gid = made.roster.id;
-  const k = newInvite(c, { name: "Kim", grupo: gid });
+  const { k, code } = newInvite(c, { name: "Kim", grupo: gid });
   // Meanwhile Edu handed the group to Ana and stepped down.
   G.change(c, gid, edu, G.addMember({ np: ana.np, pk: ana.pk, name: "Ana" }));
   // The owner hands the group over before stepping down; demoting himself first is refused.
@@ -66,7 +66,7 @@ test("an invite for a group I no longer administer adds a contact and no member"
     const r = G.change(c, gid, edu, edit);
     if (!r.ok) throw new Error(r.error);
   }
-  const d = helloByNostr(c, { from: kim.np, name: "Kim", k });
+  const d = helloByNostr(c, { from: kim.np, name: "Kim", k, code });
   expect(d.ok).toBe(true);
   expect(R.admitFromHello(c, d, kim.np, { spk: kim.pk }, log)).toBeNull();
   expect(said("no longer administer")).toBe(true);

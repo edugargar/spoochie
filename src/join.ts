@@ -1,6 +1,7 @@
 import { ORIGIN } from "./origin.ts";
 import { groupKey } from "./groups.ts";
 import * as Cfg from "./config.ts";
+import { normalCode } from "./keys.ts";
 
 /** What travels in the invite. `u` is who it is for (so the join does not have to look
  *  itself up in Slack, which needs a scope the app may not have) and `i` is the inviter,
@@ -19,6 +20,10 @@ export type Invite = {
   /** The group the newcomer is invited into (groups.ts). Only a name and an id: the list
    *  of members comes later, signed by the admin, and the joiner believes nothing until then. */
   g?: { id: string; name: string };
+  /** 1: the inviter (0.10+) holds a verification code for this invite and will refuse a
+   *  hello without it. The code itself never travels here: whoever reads the line first
+   *  must not be able to join as the invited person (keys.ts). */
+  c?: 1;
 };
 
 /**
@@ -96,13 +101,14 @@ export function readInvite(blob: string): Invite | null {
     if (j.g && typeof j.g.id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(j.g.id) && typeof j.g.name === "string" && j.g.name && groupKey(j.g.name) === j.g.name) {
       inv.g = { id: j.g.id, name: j.g.name };
     }
+    if (j.c === 1) inv.c = 1;
     return inv;
   } catch { return null; }
 }
 
 /** The text the joiner receives, by mail, DM or anything else. It carries everything they
  *  have to do, in order, with the string already inside: nothing to ask for separately. */
-export function inviteText(blob: string, who: string, o: { repo?: string; group?: string } = {}): string {
+export function inviteText(blob: string, who: string, o: { repo?: string; group?: string; expires?: string } = {}): string {
   const repo = o.repo ?? ORIGIN;
   const handle = who.toLowerCase().replace(/\s+/g, "");
   return [
@@ -117,9 +123,33 @@ export function inviteText(blob: string, who: string, o: { repo?: string; group?
     `3. Restart Claude Code (the first time takes a few seconds: it downloads what it needs).`,
     `4. Paste this into Claude Code, all of it:`,
     `/spoochie:join ${blob}`,
+    `5. Your Claude asks for a 6-digit code. ${who} tells it to you separately (in person, by voice or in another chat); it is not in this message on purpose.`,
+    ...(o.expires ? [`This invite is good for ${o.expires}. After that, ask ${who} for a new one.`] : []),
     ``,
     `Your Claude will tell you when you are in. To try it, ask: "open a spoochie with @${handle} and ask them what this is".`,
   ].join("\n");
+}
+
+/**
+ * The verification code as the joiner gives it: `--code 123456`, `--code 123-456`,
+ * `--code=123456`, or `--code 123 456` unquoted, which the shell splits into two words.
+ * Undefined: no `--code` at all. Null: there was one and it is not six digits.
+ */
+export function codeArg(args: string[]): string | null | undefined {
+  const i = args.findIndex(a => a === "--code" || a.startsWith("--code="));
+  if (i < 0) return undefined;
+  let s = args[i].startsWith("--code=") ? args[i].slice("--code=".length) : "";
+  for (let j = i + 1; j < args.length && s.replace(/\D/g, "").length < 6 && /^[\d-]+$/.test(args[j]); j++) s += args[j];
+  return normalCode(s);
+}
+
+/** The line `spoochie invite` prints with the code, and the parse that reads it back
+ *  (scripts/real-test.ts). Kept together so the test cannot drift from the output. */
+export const codeLine = (name: string | undefined, code: string) =>
+  `Verification code${name ? ` for ${name}` : ""}: ${code.slice(0, 3)} ${code.slice(3)}`;
+export function printedCode(out: string): string | null {
+  const m = out.match(/^Verification code[^:\n]*:\s*(\d{3})[ -]?(\d{3})\s*$/m);
+  return m ? m[1] + m[2] : null;
 }
 
 /** An address the mail client can take as is. Anything with `?`, `&` or spaces would let

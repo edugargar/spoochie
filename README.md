@@ -81,6 +81,19 @@ restart, and the line to paste. They press send. Without `--mail`, `spoochie inv
 --name Sam` prints the same text to send by chat, a note, anything. Whoever has a Slack
 bot of their own can still use `--to U01234567` to have it DM the newcomer.
 
+`invite` also prints a 6-digit verification code, apart from the text and never inside
+it:
+
+```
+Verification code for Sam: 482 913
+```
+
+Tell it to Sam another way: in person, on a call, in a different chat. Not in the same
+mail or message as the line. Without it the line gets nobody in, so whoever reads a
+forwarded mail first cannot join as Sam. Three wrong codes delete the invite. An invite
+lasts 30 days, or 72 hours if it is into a group, and both the text and the inviter's
+output say which.
+
 The newcomer follows the mail:
 
 ```
@@ -93,6 +106,10 @@ restarts Claude Code, and pastes the last line:
 ```
 /spoochie:join eyJuIjoi...
 ```
+
+Their Claude asks for the code the inviter told them, or they can say it in the same
+paste (`/spoochie:join eyJuIjoi... the code is 482 913`). From a terminal it is
+`spoochie join eyJuIjoi... --code 482913`.
 
 Pasting the whole mail works too; the invitation cleans itself out of whatever surrounds
 it. Their key reaches the inviter over Nostr, so `@sam` and `@edu` work from then on. At
@@ -125,7 +142,8 @@ of your own. When a spoochie reaches you, your daemon posts a line there as well
 macOS notice. No bot and no token: nobody uses anyone else's credential.
 
 What the invitation carries: the inviter's public keys and relays, a one-time nonce, the
-newcomer's name, and the group's id and name if there is one. It is base64 JSON, not
+newcomer's name, and the group's id and name if there is one. Not the verification code,
+which goes by another channel. It is base64 JSON, not
 encrypted, and anyone can open it, so there is no secret inside, and there is no flag
 that puts one there. Until 0.9.8 `--con-slack` put the bot token in the string for a
 newcomer who had to reach contacts still on the Slack transport (pre-0.9); that flag is
@@ -296,6 +314,8 @@ spoochie close <id> --reason "..."
 spoochie list | show <id> | transcript <id>
 spoochie search "<text>"              across every spoochie on this machine
 spoochie invite [--name Sam] [--mail sam@example.com] [--group <name>]
+                                      prints the line, and its code apart
+spoochie join <line> --code 482913    the code the inviter told you
 spoochie group create|list|remove|admin|leave ...
 spoochie contacts                     who you can reach, and through which group
 spoochie config --human "Alice" --guardian on|off --transcript on|off --threads group|channel|dm [--channel C0…]
