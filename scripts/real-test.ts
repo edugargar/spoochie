@@ -286,13 +286,13 @@ async function main() {
   };
   if (!OLD) {
     // 3. Edu creates a group and invites both, without Slack: the lines you send by hand.
-    const made = cli(HOME_E, "group", "create", "equipo");
-    step(made.status === 0, "Edu creates the group equipo", made.status === 0 ? "" : made.stderr.trim());
+    const made = cli(HOME_E, "group", "create", "team");
+    step(made.status === 0, "Edu creates the group team", made.status === 0 ? "" : made.stderr.trim());
     // Since 0.10 each invite has a verification code, printed apart on stderr and never in
     // the line: a person says it to the other by voice. Here it is read back with the same
     // parse join.ts tests against the printed format.
     const invite = (name: string) => {
-      const r = cli(HOME_E, "invite", "--group", "equipo", "--name", name);
+      const r = cli(HOME_E, "invite", "--group", "team", "--name", name);
       return { blob: r.stdout.match(/eyJ[A-Za-z0-9_\-=+/]+/)?.[0] ?? null, code: printedCode(r.stderr) };
     };
     const { blob: blobA, code: codeA } = invite("Ana"), { blob: blobB, code: codeB } = invite("Bea");
