@@ -1,5 +1,7 @@
 /**
- * Secrets in the macOS keychain instead of a text file.
+ * Secrets in the system keychain instead of a text file: the macOS keychain through
+ * `security`, or on Linux the Secret Service (GNOME Keyring, KWallet) through
+ * `secret-tool` from libsecret. Without either, they stay in config.json at 0600.
  *
  * `config.json` holds the ed25519 private key you sign with, the Nostr secret key that
  * decrypts everything sent to you, and the team's bot token. All three in the clear,
@@ -26,16 +28,32 @@ export const isMarker = (v: unknown) => v === MARKER || v === OLD_MARKER;
 
 const SERVICE = "spoochie";
 
-export function available(): boolean {
-  if (process.platform !== "darwin") return false;
-  // The keychain is one per macOS user, not one per SPOOCHIE_HOME: a test that stored a
-  // secret here wrote into the real person's keychain (0.10 webhook test, 2026-10-10).
-  if (process.env.SPOOCHIE_KEYCHAIN_OFF === "1") return false;
-  try { execFileSync("security", ["-h"], { stdio: "ignore" }); return true; } catch { return false; }
+type Backend = "security" | "secret-tool";
+
+const runs = (cmd: string, args: string[]) => { try { execFileSync(cmd, args, { stdio: "ignore", timeout: 10_000 }); return true; } catch { return false; } };
+
+/** Which keychain this machine has, if any. */
+export function backend(): Backend | null {
+  // The keychain is one per user, not one per SPOOCHIE_HOME: a test that stored a secret
+  // here wrote into the real person's keychain (0.10 webhook test, 2026-10-10).
+  if (process.env.SPOOCHIE_KEYCHAIN_OFF === "1") return null;
+  if (process.platform === "darwin") return runs("security", ["-h"]) ? "security" : null;
+  if (process.platform === "linux") return runs("secret-tool", ["--version"]) ? "secret-tool" : null;
+  return null;
 }
+
+export const available = (): boolean => backend() !== null;
+
+/** Where the secrets go, for messages: "the macOS keychain" or "the Secret Service". */
+export const backendName = (): string => backend() === "secret-tool" ? "the Secret Service (secret-tool)" : "the macOS keychain";
 
 export function store(account: string, secret: string): boolean {
   try {
+    if (backend() === "secret-tool") {
+      // The secret goes in on stdin, never as an argument another process could read in ps.
+      execFileSync("secret-tool", ["store", "--label", `spoochie ${account}`, "service", SERVICE, "account", account], { input: secret, stdio: ["pipe", "ignore", "ignore"], timeout: 10_000 });
+      return read(account) === secret;
+    }
     // -U updates it if it was already there; -w passes it as an argument, which is how `security` does it.
     execFileSync("security", ["add-generic-password", "-U", "-s", SERVICE, "-a", account, "-w", secret], { stdio: "ignore" });
     return true;
@@ -44,12 +62,17 @@ export function store(account: string, secret: string): boolean {
 
 export function read(account: string): string | null {
   try {
-    return execFileSync("security", ["find-generic-password", "-s", SERVICE, "-a", account, "-w"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+    const [cmd, args] = backend() === "secret-tool"
+      ? ["secret-tool", ["lookup", "service", SERVICE, "account", account]] as const
+      : ["security", ["find-generic-password", "-s", SERVICE, "-a", account, "-w"]] as const;
+    return execFileSync(cmd, [...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000 }).trim() || null;
   } catch { return null; }
 }
 
 export function remove(account: string): boolean {
-  try { execFileSync("security", ["delete-generic-password", "-s", SERVICE, "-a", account], { stdio: "ignore" }); return true; } catch { return false; }
+  return backend() === "secret-tool"
+    ? runs("secret-tool", ["clear", "service", SERVICE, "account", account])
+    : runs("security", ["delete-generic-password", "-s", SERVICE, "-a", account]);
 }
 
 /** The secrets to move, with the name they live under in the keychain. The account names
