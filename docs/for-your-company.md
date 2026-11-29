@@ -1,23 +1,34 @@
-# Spoochie for your company
+# Spoochie for a team
 
-Spoochie has nothing of ours inside: no server, no account, no data leaves your Slack and
-your machines. Three things point at this repository, and a fork changes all three in
-one place.
+Spoochie has nothing of ours inside: no server, no account. Messages go encrypted through
+public Nostr relays between your machines, and the plugin and its binaries come from this
+repository's GitHub releases, checked against `SHA256SUMS`. Slack is optional.
 
 ## Run it as is (recommended to start)
 
-Nothing to change. Your team installs the plugin from this repository, you create the
-Slack app from the manifest, you invite people. The only thing you depend on here is the
-plugin and its binaries being published on GitHub by us, which they are, with
-`SHA256SUMS`.
+1. Everyone installs the plugin: `/plugin marketplace add edugargar/spoochie`, then
+   `/plugin install spoochie@edugargar`.
+2. One person makes a group and invites the rest:
+   `spoochie group create team`, then `spoochie invite --group team --mail sam@example.com`
+   for each teammate (or `--name Sam` to print the line and send it any way you like).
+3. Each invite prints a 6-digit code apart. Say it to the person by another channel: a
+   call, a chat. They paste the line into Claude with `/spoochie:join` and give the code.
+4. Once their key reaches you, the signed member list goes to everyone, and everyone in the
+   group is everyone's contact. Every spoochie still needs the receiver's yes.
 
-1. Create the Slack app: https://api.slack.com/apps → *Create New App* → *From a
-   manifest* → paste `docs/slack-app-manifest.yml` → install it to your workspace.
-2. On your machine, put the bot token where spoochie reads it and run
-   `spoochie slack setup` (or `spoochie join` with an invitation from someone who
-   already has it).
-3. `spoochie invite --to <slack id> --name <name>` for each teammate. The bot DMs them
-   the two plugin commands and the line to paste. That's the whole onboarding.
+Relays: six public ones by default, from six operators. To use your own, run
+`spoochie nostr --relays wss://relay.yourcompany.example,wss://...` on each machine; a
+relay only stores encrypted events and sees who receives them and when.
+
+## Slack, if you want it
+
+- Notices in Slack: each person runs `spoochie slack webhook <incoming webhook URL>` with a
+  webhook of their own. Nobody's token notifies anybody else.
+- The older Slack path (a shared bot, threads in a channel) still works for teams already
+  on it: create the app from `docs/slack-app-manifest.yml` and run `spoochie slack setup`.
+  With it, whoever holds the bot token can read and post as the bot, so rotate it when
+  someone leaves (`scripts/rotate-slack-token.sh`). A team where everyone has a Nostr key
+  does not need it, and `spoochie slack off` removes it from a machine.
 
 ## Fork it (your plugin, your releases)
 
@@ -38,8 +49,8 @@ touching files, for trying it out.
 
 ## What you get and what you don't
 
-- Works inside one Slack workspace. Two companies with different Slacks can't spoochie
-  each other (yet: see "The registry" in the README's roadmap).
-- One bot token per workspace, shared by the team through invitations. Rotate it when
-  someone leaves: `scripts/rotate-slack-token.sh` walks you through it.
+- Works across companies: two people only need each other's invitation, not a shared
+  workspace.
+- macOS only for now: the notice and the read-only Claude's window use it.
+- Each machine needs `claude` logged in: the watcher and the read-only Claude run on it.
 - MIT. Do what you want; keep the notice.
