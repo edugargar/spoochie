@@ -186,8 +186,9 @@ other repo. The pre-push hook refuses a tree without that seal.
 What it doesn't do yet:
 
 - More than two people in one spoochie. A spoochie is a pair, on purpose.
-- Linux daemons don't survive a reboot. The first Claude Code session starts one again;
-  macOS uses launchd.
+- Linux without a systemd user session (containers, WSL without systemd) has no service:
+  the first Claude Code session starts the daemon, and it stops with the machine. With
+  systemd it is a user service, like launchd on macOS.
 - On Linux without a desktop, the invitation arrives as a turn in your session instead
   of a native notice.
 

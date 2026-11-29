@@ -30,6 +30,24 @@ jobs:
       # locally: the run that failed took 86 s where it normally takes 48.
       - run: bun test
         env: { SPOOCHIE_TEST_SLOW: "3" }
+      # The Linux keychain against a real Secret Service: a throwaway D-Bus session with an
+      # unlocked GNOME Keyring, so the test never touches a person's keyring.
+      # The systemd user service on a real user manager: install, beat, survive a kill,
+      # uninstall. The runner is thrown away, so installing in its real home is fine.
+      - name: systemd user service, end to end
+        if: runner.os == 'Linux'
+        run: |
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          for i in $(seq 1 40); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 0.5; done
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          systemctl --user show-environment >/dev/null
+          bun scripts/linux-service-check.ts
+      - name: Linux keychain against GNOME Keyring
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libsecret-tools gnome-keyring dbus-x11 >/dev/null
+          dbus-run-session -- sh -c 'echo -n ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && SPOOCHIE_TEST_KEYRING=1 bun test tests/keychain-linux.test.ts'
   # The previous version talking to HEAD, in both directions. spoochie ships as a binary
   # pinned to a plugin version, so two mismatched machines are the NORMAL case during the
   # weeks between a release and people updating. Until now protocol changes were checked

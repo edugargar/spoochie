@@ -146,7 +146,7 @@ const USAGE = `spoochie - a tunnel between Claude Code sessions of different peo
   spoochie selftest                      tests the whole loop here, without needing anyone
   spoochie rotate [--yes]                changes your signing key and tells your contacts
   spoochie forget @sam [--reason "..."]  drops them from your contacts and closes their spoochies
-  spoochie keychain [on|off]             your keys and the token, in the macOS keychain
+  spoochie keychain [on|off]             your keys and the token, in the system keychain
   spoochie audit [--n 50]                who opened, who accepted, what was held and who released it
   spoochie doctor                        checks what has to be right to deliver,
                                          and audits what should no longer be on disk
@@ -252,7 +252,7 @@ async function main() {
     // On macOS the daemon moves to launchd, which keeps it alive and starts it at boot.
     // It is done here, on every session start, because the plugin path changes with
     // every version and the plist has to follow it.
-    try { const { installLaunchd } = await import("./startup.ts"); const r = installLaunchd(); if (r !== "same" && r !== "no") console.error(`spoochie: daemon ${r} in launchd`); } catch {}
+    try { const { installService, serviceName } = await import("./startup.ts"); const r = installService(); if (r !== "same" && r !== "no") console.error(`spoochie: daemon ${r} in ${serviceName()}`); } catch {}
     await ensureDaemon();
     try { await rpc({ op: "claim", sessionId }, 5000); } catch {}
     return;
@@ -489,7 +489,7 @@ async function main() {
       if (ok && code) console.log(`Sent your key and the code to ${invite.i.name} over Nostr. If ${invite.i.name} says it never arrived, the code was probably wrong: run this join again with the right one (an invite takes 3 wrong codes, then it is gone).`);
       else console.log(ok ? `Sent your key to ${invite.i.name} over Nostr.` : `None of the relays ${invite.i.name} reads took your key just now (${(invite.i.r?.length ? invite.i.r : N.fallbackRelays()).map(u => u.replace(/^wss:\/\//, "")).join(", ")}): no network, or those relays are down. Paste the invite again in a few minutes. It stays good until it expires (30 days, 72 hours for a group).`);
     }
-    try { const { installLaunchd } = await import("./startup.ts"); installLaunchd(); } catch {}
+    try { const { installService } = await import("./startup.ts"); installService(); } catch {}
     await ensureDaemon();
     await rpc({ op: "slack-reload" }).catch(() => {});
 
@@ -587,7 +587,7 @@ async function main() {
     const L = await import("./keychain.ts");
     const c = Cfg.load();
     const action = rest[0];
-    if (!L.available()) { console.error("the keychain only exists on macOS (and needs the `security` command)"); process.exit(1); return; }
+    if (!L.available()) { console.error("no system keychain here: macOS needs the `security` command, Linux needs `secret-tool` (libsecret-tools) and a running Secret Service such as GNOME Keyring"); process.exit(1); return; }
     if (action === "on") {
       const moved = Cfg.toKeychain(c);
       Cfg.save(c);
@@ -602,7 +602,7 @@ async function main() {
     }
     const status = Object.entries(L.ACCOUNTS).map(([k, account]) => `${k.padEnd(6)} ${L.read(account) ? "in the keychain" : "in config.json"}`);
     console.log(status.join("\n"));
-    console.log(`\nspoochie keychain on   moves them to the macOS keychain`);
+    console.log(`\nspoochie keychain on   moves them to ${L.backendName()}`);
     console.log(`spoochie keychain off  puts them back in config.json`);
     return;
   }
@@ -837,7 +837,7 @@ async function main() {
       const L = await import("./keychain.ts");
       const kept = L.available() && Boolean(L.read(L.ACCOUNTS.signing)) && L.store(L.ACCOUNTS.webhook, url);
       Cfg.save(c);
-      if (kept) console.log("The webhook URL is in the macOS keychain; config.json keeps a marker.");
+      if (kept) console.log(`The webhook URL is in ${L.backendName()}; config.json keeps a marker.`);
       console.log(`When a spoochie reaches you, your daemon posts a line there too: who, the subject, and to answer in the notice on your Mac.`);
     }
     else if (rest[0] === "setup") {

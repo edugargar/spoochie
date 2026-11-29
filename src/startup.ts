@@ -124,8 +124,16 @@ export function findClaude(dirs: string[] = [
 export function installedAgentPath(): string | null {
   try {
     const m = readFileSync(plistPath(), "utf8").match(/<key>PATH<\/key><string>([^<]*)<\/string>/);
-    return m ? m[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") : null;
-  } catch { return null; }
+    if (m) return m[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  } catch {}
+  try { return pathFromUnit(readFileSync(unitPath(), "utf8")); } catch {}
+  return null;
+}
+
+/** The PATH a systemd unit written by `wantedUnit` gives the daemon. */
+export function pathFromUnit(unit: string): string | null {
+  const m = unit.match(/^Environment="?PATH=([^"\n]*)"?$/m);
+  return m ? m[1].replace(/%%/g, "%").replace(/\$\$/g, "$") : null;
 }
 
 export function wantedPlist(): string {
@@ -250,11 +258,95 @@ export function installLaunchd(): "installed" | "updated" | "same" | "no" {
   return current === null ? "installed" : "updated";
 }
 
-/** Starts the daemon the right way: through launchd if it is there, by hand if not. */
+/**
+ * Linux: the daemon as a systemd user service, the counterpart of the LaunchAgent. Until
+ * 0.10.1 Linux had nothing: the daemon started from the SessionStart hook and died with
+ * the session's machine, so a spoochie sent overnight waited for the next Claude Code
+ * session to arrive. Same rules as launchd: written only when it changes, never
+ * downgraded by an older plugin, nothing installed in a lab (SPOOCHIE_HOME).
+ *
+ * It runs while the person is logged in. To keep it running after logout, which a
+ * server needs, an administrator runs `loginctl enable-linger <user>` once.
+ */
+export const UNIT = "spoochie.service";
+export const unitPath = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "systemd", "user", UNIT);
+const systemctl = (args: string[]) => { try { execFileSync("systemctl", ["--user", ...args], { stdio: "ignore", timeout: 15_000 }); return true; } catch { return false; } };
+
+/** One argument of ExecStart. systemd splits on spaces, unquotes "...", and expands %
+ *  specifiers and $ variables, so those are escaped. */
+export function execArg(a: string): string {
+  const escaped = a.replace(/%/g, "%%").replace(/\$/g, "$$$$");
+  return /^[A-Za-z0-9_/.:+=@,%$-]+$/.test(escaped) ? escaped : `"${escaped.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+export function wantedUnit(cmd = daemonCommand(), claudeDir: string | null = findClaude()): string {
+  const env = (k: string, v: string) => `Environment=${execArg(`${k}=${v}`)}`;
+  return `# Written by spoochie (register / join). Rewritten only when the plugin path changes.
+[Unit]
+Description=spoochie daemon: Claude Code to Claude Code over Nostr
+After=network-online.target
+
+[Service]
+ExecStart=${cmd.map(execArg).join(" ")}
+${env("PATH", agentPath(cmd, undefined, claudeDir))}
+${env("HOME", homedir())}
+Restart=always
+RestartSec=10
+StandardOutput=append:${DAEMON_LOG}
+StandardError=append:${DAEMON_LOG}
+
+[Install]
+WantedBy=default.target
+`;
+}
+
+export function systemdInstalled(): boolean {
+  return process.platform === "linux" && existsSync(unitPath()) && !process.env.SPOOCHIE_HOME;
+}
+
+export function installSystemd(): "installed" | "updated" | "same" | "no" {
+  if (process.platform !== "linux" || process.env.SPOOCHIE_HOME) return "no";
+  // No user manager (a container, WSL without systemd): the hook keeps starting it.
+  if (!systemctl(["show-environment"])) return "no";
+  ensureDirs();
+  const wanted = wantedUnit();
+  const p = unitPath();
+  const current = existsSync(p) ? readFileSync(p, "utf8") : null;
+  if (current === wanted) {
+    if (!daemonBehind()) return "same";
+    stopDaemon();
+    systemctl(["restart", UNIT]);
+    return "updated";
+  }
+  const theirs = current ? versionFromPath(current) : null, mine = versionFromPath(wanted);
+  if (theirs && mine && isNewer(theirs, mine)) return "no";
+  mkdirSync(dirname(p), { recursive: true });
+  writeFileSync(p, wanted, { mode: 0o644 });
+  systemctl(["daemon-reload"]);
+  // A daemon started by the hook holds the lock: the unit's would die at once.
+  stopDaemon();
+  if (!systemctl(["enable", UNIT]) || !systemctl(["restart", UNIT])) {
+    console.error(`spoochie: systemd did not accept ${p}. The daemon still starts from the hook, but it does not survive a reboot. Try: systemctl --user enable --now ${UNIT}`);
+    return "no";
+  }
+  return current === null ? "installed" : "updated";
+}
+
+/** The service for this platform. */
+export function installService(): "installed" | "updated" | "same" | "no" {
+  return process.platform === "darwin" ? installLaunchd() : installSystemd();
+}
+export const serviceInstalled = () => launchdInstalled() || systemdInstalled();
+export const serviceName = () => process.platform === "darwin" ? "launchd" : "systemd";
+
+/** Starts the daemon the right way: through the service if it is there, by hand if not. */
 export function startDaemon() {
   ensureDirs();
   if (launchdInstalled()) {
     if (launchctl(["kickstart", `gui/${uid()}/${LABEL}`])) return;
+  }
+  if (systemdInstalled()) {
+    if (systemctl(["start", UNIT])) return;
   }
   const out = openSync(DAEMON_LOG, "a");
   const [cmd, ...args] = daemonCommand();
