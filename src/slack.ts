@@ -340,8 +340,6 @@ export function discoveryCadence(team: number, floorMs = 5_000): number {
 
 export class SlackBridge {
 
-  private lastDiscovery = 0;
-
   private botUserId: string | null = null;
   private seenHellos = new Set<string>();
   /** The other side closed the spoochie. */

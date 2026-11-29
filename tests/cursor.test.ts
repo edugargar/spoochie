@@ -36,7 +36,7 @@ function bridge(delivered: T.Msg[]) {
 }
 
 test("what was already delivered is not delivered again when the daemon restarts", async () => {
-  const t = thread("cu01");
+  thread("cu01");
   const one: T.Msg[] = [];
   await bridge(one).pollThread(T.load("cu01"));
   expect(one.map(m => m.text)).toEqual(["first", "second"]);
@@ -50,7 +50,7 @@ test("what was already delivered is not delivered again when the daemon restarts
 
 test("the cursor advances message by message, not all at once at the end", async () => {
   // If something blows up halfway one message is lost, which beats reinjecting the whole thread.
-  const t = thread("cu02");
+  thread("cu02");
   const seen: T.Msg[] = [];
   const b: any = new (SlackBridge as any)(
     "u", "b", "U_ME",

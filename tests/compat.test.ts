@@ -1,7 +1,7 @@
 import { expect, test, afterAll } from "bun:test";
 import net from "node:net";
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
-import { mkdtempSync, mkdirSync, existsSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, existsSync, writeFileSync, } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { until, deadline } from "./wait.ts";
@@ -26,7 +26,7 @@ const present = Boolean(OLD && existsSync(join(OLD!, "src", "daemon.ts")));
 
 const BASE = mkdtempSync(join(tmpdir(), "sp-compat-"));
 const NEW_HOME = join(BASE, "newer"), OLD_HOME = join(BASE, "older"), NOSTR = join(BASE, "relays");
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+const _sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 function fakeInbox(name: string) {
   const sock = join(mkdtempSync(join(tmpdir(), `sp-${name}-`)), "s.sock");

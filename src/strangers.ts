@@ -50,7 +50,8 @@ function readAll(): Stranger[] {
 }
 
 const clean = (s: unknown, max: number) => typeof s === "string"
-  ? s.replace(/[\u0000-\u001f\u007f\u2028\u2029\[\]`]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) || undefined
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point; this text ends up in a prompt.
+  ? s.replace(/[\u0000-\u001f\u007f\u2028\u2029[\]`]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) || undefined
   : undefined;
 
 /**

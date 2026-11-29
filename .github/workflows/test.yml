@@ -22,6 +22,9 @@ jobs:
       # Strict types over src, scripts and tests. Until 0.10.1 there was no tsconfig and
       # two types used by slack.ts did not exist anywhere: nothing checked.
       - run: bun run typecheck
+      # Dead code and real mistakes: unused imports and variables, useless escapes,
+      # control characters in a regex without a reason. Policy and why in biome.jsonc.
+      - run: bun run lint
       # The tests that start daemons wait on the clock. A CI runner is a shared, slow
       # machine: without slack, a timing budget failure reads as a logic failure. Measured
       # locally: the run that failed took 86 s where it normally takes 48.

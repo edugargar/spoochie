@@ -2,8 +2,7 @@
 import net from "node:net";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, join, resolve as rpath } from "node:path";
+import { join, resolve as rpath } from "node:path";
 import { userInfo } from "node:os";
 import { DAEMON_SOCK, DAEMON_LOG, ensureDirs, envVar } from "./paths.ts";
 import { register, liveSessions, unregister, type SessionRecord } from "./registry.ts";
@@ -11,7 +10,6 @@ import * as Cfg from "./config.ts";
 import { MAX_MESSAGE, MAX_PATCH, transcriptUrlOf } from "./threads.ts";
 import { TRANSCRIPTS_DIR } from "./transcript.ts";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 
 /**
  * What the opener has to do while it waits. Without being told, the opening Claude made

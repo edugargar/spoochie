@@ -71,6 +71,7 @@ test("whoever opens knows the answer arrives on its own and doesn't wait for it 
   // answer in the inbox for 4 min 28 s, unable to come in as a turn.
   const cli = readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8");
   const open = cli.slice(cli.indexOf('case "open": {'), cli.indexOf('case "take":'));
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the source text of cli.ts, searched literally.
   expect(open).toContain("console.log(`\\n${HOW_TO_WAIT}`)");
   expect(cli).toContain("Now end your turn. The answer will reach you on its own");
   const skill = readFileSync(new URL("../commands/spoochie.md", import.meta.url), "utf8");

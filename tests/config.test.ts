@@ -117,7 +117,7 @@ test("forget still forgets even if another process wrote in between", async () =
   Cfg.save(c);
 
   const d = Cfg.load();
-  delete d.contacts!["forgettable"];
+  delete d.contacts!.forgettable;
   Cfg.save(d);
   expect(Cfg.contactById(Cfg.load(), "U_GONE")).toBeNull();
 });

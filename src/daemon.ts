@@ -29,7 +29,7 @@ import { SPOOL, sweepOrphans } from "./files.ts";
 import { helloDue } from "./hellos.ts";
 import { helloByNostr, helloBySlack } from "./keys.ts";
 import { SlackBridge } from "./slack.ts";
-import { NostrBridge, filePool, pkOf, DEFAULT_RELAYS } from "./nostr.ts";
+import { NostrBridge, filePool, DEFAULT_RELAYS } from "./nostr.ts";
 import { repoMatches } from "./match.ts";
 import * as Rosters from "./rosters.ts";
 import * as Webhook from "./webhook.ts";

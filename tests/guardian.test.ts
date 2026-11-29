@@ -87,6 +87,7 @@ test("the watcher sees the whole message, and what does not fit does not go in",
   // The message goes whole into the prompt: not one slice on the way.
   // Only the prompt line: the comment above quotes the old slice on purpose.
   const prompt = source.slice(source.indexOf("const PROMPT"), source.indexOf("export async function judge"));
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the source text of the prompt, searched literally.
   expect(prompt).toContain("MESSAGE: ${text}");
   expect(prompt).not.toContain(".slice(");
 
