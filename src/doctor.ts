@@ -227,15 +227,15 @@ export function audit(c: Cfg.Config, now = Date.now(), threads: T.Thread[] = T.a
   // key yet, it's almost certainly a join that didn't arrive, and the way out is to link it by hand.
   for (const d of Des.recent(now)) {
     const theirs = d.slack ? Cfg.contactById(c, d.slack) as { id: string; name: string; npub?: string } | null : null;
-    const when = new Date(d.ultima).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-    const what = d.kind === "hola" ? "joined and their key didn't get in" : d.kind === "invite" ? "tried to open a spoochie with you" : `sent you an envelope (${d.kind})`;
+    const when = new Date(d.lastAt).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const what = d.kind === "hello" ? "joined and their key didn't get in" : d.kind === "invite" ? "tried to open a spoochie with you" : `sent you an envelope (${d.kind})`;
     const fix = theirs && !theirs.npub
       ? `if it's ${theirs.name}: spoochie contacts --bind ${theirs.id} --npub ${d.pk}`
       : "if you know them, invite them: spoochie invite --to <their id>";
     out.push({
       ok: "warn",
       what: "outside your contacts",
-      detail: `${d.nombre ? `claims to be ${d.nombre}` : "no name"}${d.slack ? ` (${d.slack})` : ""}, key ${d.pk.slice(0, 12)}...: ${what}, ${d.veces} time(s), last on ${when}. ${fix}`,
+      detail: `${d.name ? `claims to be ${d.name}` : "no name"}${d.slack ? ` (${d.slack})` : ""}, key ${d.pk.slice(0, 12)}...: ${what}, ${d.count} time(s), last on ${when}. ${fix}`,
     });
   }
 

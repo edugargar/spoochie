@@ -911,13 +911,13 @@ async function shareNostrKey() {
  * join stayed in the daemon log and nobody saw it. The name is what the
  * envelope says, and it's shown that way, as a claim.
  */
-function warnStranger(from: string, x: { kind: string; fromName?: string; slack?: string; motivo?: string; noCode?: boolean }) {
-  const first = Strangers.record({ pk: from, kind: x.kind, nombre: x.fromName, slack: x.slack, motivo: x.motivo });
+function warnStranger(from: string, x: { kind: string; fromName?: string; slack?: string; reason?: string; noCode?: boolean }) {
+  const first = Strangers.record({ pk: from, kind: x.kind, name: x.fromName, slack: x.slack, reason: x.reason });
   if (!first) return;
-  const name = Strangers.recent().find(d => d.pk === from)?.nombre;
+  const name = Strangers.recent().find(d => d.pk === from)?.name;
   const what = x.noCode
     ? "tried to join from a spoochie older than 0.10, which cannot send the invite's code. Their screen said it worked. Ask them to update spoochie and paste the same line again; the invite is still open"
-    : x.kind === "hola" ? "has joined, but their key didn't make it into your contacts" : "tried to open a spoochie with you, and isn't in your contacts";
+    : x.kind === "hello" ? "has joined, but their key didn't make it into your contacts" : "tried to open a spoochie with you, and isn't in your contacts";
   Dlg.notify("spoochie", `${name ? `Someone claiming to be ${name}` : "Someone"} ${what}. See spoochie doctor.`);
 }
 
@@ -939,7 +939,7 @@ function startNostr() {
         // count lived only in this copy and a guesser had unlimited tries.
         if (d.changed) Cfg.save(c);
         log("nostr", "hello REJECTED from", name, from.slice(0, 12), d.reason);
-        warnStranger(from, { kind: "hola", fromName: name, slack: env.slack, motivo: d.reason, noCode: d.noCode });
+        warnStranger(from, { kind: "hello", fromName: name, slack: env.slack, reason: d.reason, noCode: d.noCode });
         return;
       }
       // An invite for a group: the newcomer goes into the roster here, before the save,
