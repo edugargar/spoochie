@@ -8,12 +8,15 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ROOT, ensureDirs } from "./paths.ts";
+import { ROOT, ensureDirs, migrateState } from "./paths.ts";
 
-export const HELLOS_FILE = join(ROOT, "holas.json");
+export const HELLOS_FILE = join(ROOT, "hellos.json");
+/** Its name up to 0.10. */
+const OLD_FILE = join(ROOT, "holas.json");
 export const HELLO_EVERY_MS = 24 * 3600 * 1000;
 
 function readAll(): Record<string, number> {
+  migrateState(OLD_FILE, HELLOS_FILE);
   try { return existsSync(HELLOS_FILE) ? JSON.parse(readFileSync(HELLOS_FILE, "utf8")) : {}; } catch { return {}; }
 }
 

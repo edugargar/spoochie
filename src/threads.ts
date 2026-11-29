@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, readdirSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { THREADS_DIR, ensureDirs, writeAtomic } from "./paths.ts";
+import { THREADS_DIR, ensureDirs, writeAtomic, renamedFrom } from "./paths.ts";
 import { renameKey, renameKeys, renameValue } from "./migrate.ts";
 
 /** How long a spoochie waits for the receiving human to accept. */
@@ -130,7 +130,7 @@ export function fromOlderThread(j: any): any {
 
 /** The id ends up in a file name: it is cleaned here too, wherever it came from. */
 const file = (id: string) => join(THREADS_DIR, `${String(id).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 32) || "x"}.json`);
-const SEEN = join(THREADS_DIR, "..", "vistos.json");
+const SEEN = () => renamedFrom(join(THREADS_DIR, "..", "vistos.json"), join(THREADS_DIR, "..", "seen.json"));
 
 /**
  * The ids this machine has ever seen, even if the thread is no longer on disk.
@@ -141,17 +141,17 @@ const SEEN = join(THREADS_DIR, "..", "vistos.json");
  * nothing to do with them. The file is a list of ids and nothing else.
  */
 export function alreadySeen(id: string): boolean {
-  try { return (JSON.parse(readFileSync(SEEN, "utf8")) as string[]).includes(id); } catch { return false; }
+  try { return (JSON.parse(readFileSync(SEEN(), "utf8")) as string[]).includes(id); } catch { return false; }
 }
 
 export function markSeen(id: string) {
   ensureDirs();
   let l: string[] = [];
-  try { l = JSON.parse(readFileSync(SEEN, "utf8")); } catch {}
+  try { l = JSON.parse(readFileSync(SEEN(), "utf8")); } catch {}
   if (l.includes(id)) return;
   l.push(id);
   // It does not grow forever: the last thousand is plenty for a 4h window.
-  writeAtomic(SEEN, JSON.stringify(l.slice(-1000)));
+  writeAtomic(SEEN(), JSON.stringify(l.slice(-1000)));
 }
 
 export function newId() { return randomBytes(2).toString("hex"); }

@@ -15,6 +15,14 @@ export function migrateState(from: string, to: string): boolean {
   try { renameSync(from, to); return true; } catch { return false; }
 }
 if (!process.env.SPOOCHIE_HOME) migrateState(join(homedir(), ".claude", "spochie"), ROOT);
+
+/** A state file that had a Spanish name up to 0.10: moves `old` to `now` if only the old
+ *  one exists, and returns `now`. Called where the file is read, so nothing moves until
+ *  the code that owns it runs. */
+export function renamedFrom(old: string, now: string): string {
+  migrateState(old, now);
+  return now;
+}
 export const SESSIONS_DIR = join(ROOT, "sessions");
 export const THREADS_DIR = join(ROOT, "threads");
 export const DAEMON_SOCK = join(ROOT, "daemon.sock");
