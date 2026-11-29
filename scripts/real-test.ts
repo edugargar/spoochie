@@ -34,6 +34,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, appendFileSync, chmodSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { userInfo, tmpdir } from "node:os";
 import { printedCode } from "../src/join.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -107,7 +108,12 @@ function launchdEnv(home: string, binary?: string): { cmd: string[]; env: Record
   const r = spawnSync("bun", ["-e", code], { encoding: "utf8", env: { ...process.env, SPOOCHIE_HOME: home } });
   let d: { cmd: string[]; PATH: string };
   try { d = JSON.parse(r.stdout); } catch { throw new Error(`couldn't get the daemon out of the plist: ${r.stdout}${r.stderr}`); }
-  return { cmd: d.cmd, env: { PATH: d.PATH, HOME: process.env.HOME!, SPOOCHIE_HOME: home } };
+  // launchd also gives a user agent USER, LOGNAME, SHELL and TMPDIR (checked with a throwaway
+  // job). claude finds its keychain login by USER: without it a fresh login is not found, the
+  // guardian gets no verdict and holds every message.
+  const user = process.env.USER ?? userInfo().username;
+  return { cmd: d.cmd, env: { PATH: d.PATH, HOME: process.env.HOME!, USER: user, LOGNAME: user,
+    SHELL: process.env.SHELL ?? "/bin/zsh", TMPDIR: process.env.TMPDIR ?? tmpdir(), SPOOCHIE_HOME: home } };
 }
 
 function startDaemon(home: string, binary?: string) {
