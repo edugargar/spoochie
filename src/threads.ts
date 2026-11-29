@@ -146,7 +146,7 @@ export function isParty(t: Thread, sessionId: string) {
   return t.from.sessionId === sessionId || t.to.sessionId === sessionId;
 }
 
-export type Hit = { t: Thread; msg?: Msg; donde: "asunto" | "mensaje" | "rama" };
+export type Hit = { t: Thread; msg?: Msg; where: "subject" | "message" | "branch" };
 
 /**
  * Search past spoochies. The Slack thread is the source of truth, but searching there
@@ -158,10 +158,10 @@ export function search(text: string, limit = 20): Hit[] {
   if (!q) return [];
   const out: Hit[] = [];
   for (const t of all()) {
-    if (t.subject.toLowerCase().includes(q)) { out.push({ t, donde: "asunto" }); continue; }
-    if (t.context.branch?.toLowerCase().includes(q)) { out.push({ t, donde: "rama" }); continue; }
+    if (t.subject.toLowerCase().includes(q)) { out.push({ t, where: "subject" }); continue; }
+    if (t.context.branch?.toLowerCase().includes(q)) { out.push({ t, where: "branch" }); continue; }
     const m = t.messages.find(x => x.text.toLowerCase().includes(q));
-    if (m) out.push({ t, msg: m, donde: "mensaje" });
+    if (m) out.push({ t, msg: m, where: "message" });
     if (out.length >= limit) break;
   }
   return out;

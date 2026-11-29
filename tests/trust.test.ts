@@ -83,8 +83,7 @@ test("what is stored about a contact is when they were heard from, not whether t
 
 test("forget closes their spoochies and stops knowing them, and with no server that is all there is", async () => {
   const source = await Bun.file(new URL("../src/daemon.ts", import.meta.url)).text();
-  // "olvidar" is the RPC op name, which stays as is.
-  const f = source.slice(source.indexOf('case "olvidar"'), source.indexOf('case "close-grupo"'));
+  const f = source.slice(source.indexOf('case "forget"'), source.indexOf('case "close-group"'));
   expect(f.length).toBeGreaterThan(0);
   // Closes the live spoochies with that person, over both transports.
   expect(f).toContain("t.from.slackUser === x.id || t.to.slackUser === x.id || t.nostr?.otro === x.npub");

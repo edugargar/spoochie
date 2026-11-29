@@ -96,8 +96,8 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$SPOOCHIE_HOME/aside-rece
   const before = B.got.length;
   const acc = await rpc({ op: "accept", sessionId: "PB", id: open.id, by: "Edu" });
   expect(acc.ok).toBe(true);
-  expect(acc.aparte).toBe(REPO_B);
-  expect(acc.ventana).toBe(false);
+  expect(acc.aside).toBe(REPO_B);
+  expect(acc.window).toBe(false);
   // The aside is born in the directory of the session that accepted and gets the first turn with the subject.
   expect(await hasta(() => received().includes("Subject: the button") && received().includes("look at your Button"))).toBe(true);
   // Accepting again, or taking it from the same repo, relaunches nothing: a single first turn.
@@ -118,7 +118,7 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$SPOOCHIE_HOME/aside-rece
 
   // An aside is never a candidate for another spoochie.
   const s = await rpc({ op: "sessions" });
-  expect(s.sessions.find((x: any) => x.aparte === open.id)).toBeTruthy();
+  expect(s.sessions.find((x: any) => x.aside === open.id)).toBeTruthy();
   const another = await rpc({ op: "open", sessionId: "PA", to: "repo-pb", subject: "another", body: "something else" });
   expect(another.ok).toBe(true);
   expect(await hasta(() => B.got.some(x => x.includes(`spoochie accept ${another.id}`)))).toBe(true);

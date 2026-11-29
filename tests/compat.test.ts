@@ -96,7 +96,7 @@ test.if(present)("the earlier version and HEAD understand each other in both dir
   const b = await rpc(OLD_HOME, { op: "open", sessionId: "U_V", to: "@nueva", subject: "forwards", body: "this comes from the old one" });
   expect(b.ok).toBe(true);
   expect(await hasta(() => N.got.some(x => x.includes("this comes from the old one")))).toBe(true);
-  expect((await rpc(NEW_HOME, { op: "accept", sessionId: "U_N", id: b.id, by: "Nueva", aqui: true })).ok).toBe(true);
+  expect((await rpc(NEW_HOME, { op: "accept", sessionId: "U_N", id: b.id, by: "Nueva", here: true })).ok).toBe(true);
   await rpc(NEW_HOME, { op: "say", sessionId: "U_N", id: b.id, text: "HEAD answers" });
   expect(await hasta(() => V.got.some(x => x.includes("HEAD answers")))).toBe(true);
 }, plazo(90_000));

@@ -11,7 +11,7 @@ import { join } from "node:path";
  */
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
-async function say(transporte: string, delivered: string) {
+async function say(transport: string, delivered: string, old = false) {
   const h = mkdtempSync(join(tmpdir(), "sp-say-"));
   mkdirSync(join(h, "sessions"), { recursive: true, mode: 0o700 });
   writeFileSync(join(h, "config.json"), JSON.stringify({ human: "Ana", guardian: false, transcript: false }), { mode: 0o600 });
@@ -19,7 +19,7 @@ async function say(transporte: string, delivered: string) {
   const sock = join(h, "inbox.sock");
   writeFileSync(sock, "");
   writeFileSync(join(h, "sessions", "s1.json"), JSON.stringify({ sessionId: "s1", name: "ana", cwd: h, socket: sock, token: "t", pid: process.pid, startedAt: Date.now() }), { mode: 0o600 });
-  const server = net.createServer(s => s.on("data", () => s.end(JSON.stringify({ ok: true, id: "ab12", state: "open", delivered, transporte }) + "\n")));
+  const server = net.createServer(s => s.on("data", () => s.end(JSON.stringify({ ok: true, id: "ab12", state: "open", delivered, ...(old ? { transporte: transport } : { transport }) }) + "\n")));
   await new Promise<void>(r => server.listen(join(h, "daemon.sock"), () => r()));
   try {
     const p = Bun.spawn(["bun", "run", CLI, "say", "ab12", "hello"], {
@@ -32,14 +32,20 @@ async function say(transporte: string, delivered: string) {
 }
 
 test("over Nostr, say never mentions Slack", async () => {
-  const sent = await say("nostr", "publicado");
+  const sent = await say("nostr", "published");
   expect(sent).toContain("over Nostr");
   expect(sent).not.toContain("Slack");
-  const queued = await say("nostr", "encolado");
+  const queued = await say("nostr", "queued");
   expect(queued).toContain("goes out over Nostr");
   expect(queued).not.toContain("Slack");
 });
 
 test("over Slack, say still names the Slack thread", async () => {
-  expect(await say("slack", "publicado")).toContain("in the Slack thread");
+  expect(await say("slack", "published")).toContain("in the Slack thread");
+});
+
+test("a daemon one version older answers in Spanish, and say reads it the same", async () => {
+  expect(await say("nostr", "publicado", true)).toContain("over Nostr, encrypted");
+  expect(await say("nostr", "encolado", true)).toContain("goes out over Nostr");
+  expect(await say("slack", "retenido", true)).toContain("Held by the other side");
 });

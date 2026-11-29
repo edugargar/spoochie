@@ -86,7 +86,7 @@ test("a daemon that restarts with a live spoochie picks it up and the conversati
   const open = await step("open", () => rpc(HOME_C, { op: "open", sessionId: "U_C", to: "@dani", subject: "the select", body: "it doesn't open in firefox" }));
   expect(open.ok).toBe(true);
   expect(await hasta(() => D.got.some(x => x.includes(`spoochie accept ${open.id}`)))).toBe(true);
-  expect((await step("accept", () => rpc(HOME_D, { op: "accept", sessionId: "U_D", id: open.id, by: "Dani", aqui: true }))).ok).toBe(true);
+  expect((await step("accept", () => rpc(HOME_D, { op: "accept", sessionId: "U_D", id: open.id, by: "Dani", here: true }))).ok).toBe(true);
   expect(await hasta(() => C.got.some(x => x.includes("accepted the tunnel")))).toBe(true);
 
   // Cris's daemon dies with the spoochie open.
@@ -116,7 +116,7 @@ test("a daemon that restarts with a live spoochie picks it up and the conversati
   // What was said while it was away comes in now, and the conversation goes on both ways.
   expect(await hasta(() => C.got.slice(before).some(x => x.includes("overlay's z-index")), 20000)).toBe(true);
   const say = await step("say from Cris", () => rpc(HOME_C, { op: "say", sessionId: "U_C", id: open.id, text: "confirmed, that was it" }));
-  expect(["publicado", "encolado", true]).toContain(say.delivered);
+  expect(["published", "queued", true]).toContain(say.delivered);
   expect(await hasta(() => D.got.some(x => x.includes("confirmed, that was it")), 15000)).toBe(true);
 
   await step("close", () => rpc(HOME_C, { op: "close", sessionId: "U_C", id: open.id, reason: "resolved" }));

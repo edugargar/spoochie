@@ -70,12 +70,12 @@ test("two machines over Nostr: open, accept, answer, close, and only the envelop
 
   // Bea accepts: Ana finds out. The accept notice still carries the Spanish marker
   // (threads.ts renderAccepted), which the bridges look for.
-  expect((await rpc(HOME_B, { op: "accept", sessionId: "U_B", id: open.id, by: "Bea", aqui: true })).ok).toBe(true);
+  expect((await rpc(HOME_B, { op: "accept", sessionId: "U_B", id: open.id, by: "Bea", here: true })).ok).toBe(true);
   expect(await hasta(() => A.got.some(x => x.includes("accepted the tunnel")))).toBe(true);
 
   // Bea answers: it reaches Ana as a turn.
   const say = await rpc(HOME_B, { op: "say", sessionId: "U_B", id: open.id, text: "it's the container's min-width" });
-  expect(["publicado", "encolado", true]).toContain(say.delivered);
+  expect(["published", "queued", true]).toContain(say.delivered);
   expect(await hasta(() => A.got.some(x => x.includes("container's min-width")))).toBe(true);
 
   // Bea attaches a 45 KB screenshot: it goes in three envelopes and Ana has it in her spool, byte for byte.
@@ -84,7 +84,7 @@ test("two machines over Nostr: open, accept, answer, close, and only the envelop
   for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 7) & 0xff;
   writeFileSync(screenshot, bytes);
   const withFile = await rpc(HOME_B, { op: "say", sessionId: "U_B", id: open.id, text: "this is how it looks", files: [screenshot] });
-  expect(["publicado", "encolado", true]).toContain(withFile.delivered);
+  expect(["published", "queued", true]).toContain(withFile.delivered);
   expect(await hasta(() => A.got.some(x => x.includes("I'm leaving you a file")))).toBe(true);
   const pathOnA = A.got.find(x => x.includes("I'm leaving you a file"))!.match(new RegExp(`${HOME_A}\\S*pantalla\\.png`))?.[0];
   expect(pathOnA).toBeDefined();
