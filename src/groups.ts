@@ -38,7 +38,8 @@ const HEX = /^[0-9a-f]{64}$/;
 const B64 = /^[A-Za-z0-9+/=]{20,200}$/;
 
 const cleanName = (s: unknown) => typeof s === "string"
-  ? s.replace(/[\u0000-\u001f\u007f\u2028\u2029\[\]`@]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60)
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point; a name ends up in a prompt.
+  ? s.replace(/[\u0000-\u001f\u007f\u2028\u2029[\]`@]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60)
   : "";
 
 /** A group's name is typed after `group`, so it is kept to what a shell takes without quotes. */

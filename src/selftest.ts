@@ -13,12 +13,9 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { dirname } from "node:path";
 
 export type Step = { ok: boolean; what: string; detail: string };
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 function inbox(name: string) {

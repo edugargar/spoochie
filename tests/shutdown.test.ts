@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import * as Cfg from "../src/config.ts";
+import type * as Cfg from "../src/config.ts";
 import { levelOf, autoAccepts } from "../src/trust.ts";
 
 /**
@@ -112,7 +112,7 @@ test("each README promise names the test that proves it, and that test exists", 
  * "deleted if that day's version did it": it's that a closed one doesn't keep it.
  */
 test("on startup the daemon sweeps closed threads that still keep text", async () => {
-  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } = await import("node:fs");
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { spawn } = await import("node:child_process");

@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, readdirSync, unlinkSync, existsSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, unlinkSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { SESSIONS_DIR, ensureDirs, writeAtomic } from "./paths.ts";
 import { renameKey, renameValue } from "./migrate.ts";

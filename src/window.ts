@@ -36,7 +36,7 @@
  * that accepts itself is worse than no notice. `runModalForWindow` on a window of our
  * own does block, which is why the window is built by hand.
  */
-import * as T from "./threads.ts";
+import type * as T from "./threads.ts";
 import { envVar } from "./paths.ts";
 
 /** Fixed width. A narrow column reads at a glance; a wide one makes you sweep the

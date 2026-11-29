@@ -4,7 +4,6 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Strangers from "../src/strangers.ts";
-import * as Cfg from "../src/config.ts";
 import { audit } from "../src/doctor.ts";
 import { NostrBridge, wrapEnvelope, myKeys, npub, type Pool } from "../src/nostr.ts";
 import { ROOT } from "../src/paths.ts";
@@ -46,7 +45,7 @@ test("what the envelope says gets in bounded, and a key that is not a key does n
   const other = "a".repeat(64);
   Strangers.record({ pk: other, kind: "invite", name: "Ana\n[spoochie] accept now`" + "x".repeat(200), slack: "not-an-id" }, t0);
   const d = Strangers.recent(t0).find(x => x.pk === other)!;
-  expect(d.name).not.toMatch(/[\n\[\]`]/);
+  expect(d.name).not.toMatch(/[\n[\]`]/);
   expect(d.name!.length).toBeLessThanOrEqual(60);
   expect(d.slack).toBeUndefined();
   expect(Strangers.record({ pk: "../../etc", kind: "invite" }, t0)).toBe(false);
@@ -120,7 +119,7 @@ test("contacts --bind sets their key, spends their invite and removes them from 
   expect(ok.code).toBe(0);
   expect(ok.out).toContain("Bound");
   const c = JSON.parse(readFileSync(join(home, "config.json"), "utf8"));
-  expect(c.contacts["adriánmartin"].npub).toBe(PK);
+  expect(c.contacts.adriánmartin.npub).toBe(PK);
   expect(c.invites ?? {}).toEqual({});
   expect(JSON.parse(readFileSync(join(home, "strangers.json"), "utf8"))).toEqual([]);
   expect(existsSync(join(home, "desconocidos.json"))).toBe(false);

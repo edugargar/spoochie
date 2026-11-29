@@ -391,7 +391,7 @@ export class NostrBridge {
     const inLastHour = [...this.rejected.values()].filter(x => nowMs - x < 3600_000).length;
     if (inLastHour >= 20) return;
     this.rejected.set(a.from, nowMs);
-    const who = (c.human ?? "").replace(/[\[\]\r\n\t]/g, "").trim().slice(0, 30) || "The person you called";
+    const who = (c.human ?? "").replace(/[[\]\r\n\t]/g, "").trim().slice(0, 30) || "The person you called";
     const text = `${who} does not have you in their spoochie contacts, so it did not arrive. Ask to be invited`;
     const { wrap } = wrapEnvelope(this.sk, a.from, { v: PROTOCOL, id: a.envelope.id, kind: "close" }, text);
     try { await Promise.any(this.pool.publish(this.relays, wrap)); this.cb.log("nostr", a.envelope.id, "answered: not in the contacts", a.from.slice(0, 12)); }

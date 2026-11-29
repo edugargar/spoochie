@@ -1,6 +1,5 @@
 import { expect, test, beforeAll } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -22,7 +21,7 @@ import { join } from "node:path";
 // leaves the config written where nobody reads it. It's written to the ROOT that already exists.
 let HOME = "";
 
-let SlackBridge: any, EVENT: string, T: any, sign: any, newKeys: any, Cfg: any;
+let SlackBridge: any, EVENT: string, T: any, sign: any, newKeys: any, _Cfg: any;
 
 const OTHER = "U_OTHER", ME = "U_ME", NO_KEY = "U_BEA";
 let otherKey: { pub: string; priv: string };
@@ -44,7 +43,7 @@ beforeAll(async () => {
   }), { mode: 0o600 });
   ({ SlackBridge, EVENT } = await import("../src/slack.ts"));
   T = await import("../src/threads.ts");
-  Cfg = await import("../src/config.ts");
+  _Cfg = await import("../src/config.ts");
 });
 
 /** A bridge with a fake Slack, and what reaches it from the thread. */

@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, readdirSync, existsSync, rmSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { THREADS_DIR, ensureDirs, writeAtomic, renamedFrom } from "./paths.ts";
@@ -460,7 +460,7 @@ export const MAX_REASON = 120;
 export function outsideReason(reason: unknown): string {
   const clean = String(reason ?? "")
     .replace(/[\r\n\t]+/g, " ")
-    .replace(/[\[\]]/g, "")
+    .replace(/[[\]]/g, "")
     .replace(/\s+/g, " ")
     .trim();
   if (!clean) return "closed by the other side";

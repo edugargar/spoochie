@@ -1,0 +1,26 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.3.8/schema.json",
+  "files": { "includes": ["src/**", "scripts/**/*.ts", "tests/**/*.ts"] },
+  // No formatter: reformatting 9,000 dense lines would rewrite git blame for every line
+  // and catch no bug. The linter is what finds dead code and real mistakes.
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "recommended": true,
+      "suspicious": {
+        // Slack and Nostr answer untyped JSON. The boundaries carry a named type
+        // (SlackReply), and strict tsc already rejects an implicit any.
+        "noExplicitAny": "off",
+        // `while ((m = re.exec(s)))` and `(x ??= ...)` are deliberate idioms here.
+        "noAssignInExpressions": "off"
+      },
+      "style": {
+        // Style only, no bug class behind them.
+        "noNonNullAssertion": "off",
+        "useTemplate": "off"
+      }
+    }
+  }
+}

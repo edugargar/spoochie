@@ -14,13 +14,14 @@
  * It lives apart from the daemon because importing daemon.ts starts a daemon, and this is
  * easier to test without one.
  */
-import { existsSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import * as T from "./threads.ts";
 import { OUTBOX_FILE, ensureDirs, writeAtomic } from "./paths.ts";
 
 export const MERGE_MS = 2_500;
 export const RETRY_MS = 60_000;
 
+// biome-ignore lint/suspicious/noConfusingVoidType: a sender that returns nothing counts as delivered; only an explicit false retries.
 export type Send = (t: T.Thread, m: T.Msg) => Promise<boolean | void>;
 
 type Box = { msgs: T.Msg[]; timer: ReturnType<typeof setTimeout> | null; fails: number };
@@ -55,6 +56,7 @@ async function flush(key: string, send: Send) {
   box.timer = null;
   const fresh = T.load(key.split(":")[0]);
   if (!fresh) { outbox.delete(key); persist(); return; }
+  // biome-ignore lint/suspicious/noConfusingVoidType: same contract as Send.
   let ok: boolean | void = false;
   try { ok = await send(fresh, merge(box.msgs)); } catch { ok = false; }
   if (ok === false) { box.fails++; persist(); return; }

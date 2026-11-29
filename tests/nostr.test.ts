@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verifyEvent } from "nostr-tools";
-import { wrapEnvelope, open, deletionRequest, NostrBridge, filePool, myKeys, npub, pkOf, type Pool } from "../src/nostr.ts";
+import { wrapEnvelope, open, deletionRequest, NostrBridge, myKeys, npub, pkOf, type Pool } from "../src/nostr.ts";
 import * as Cfg from "../src/config.ts";
 import * as T from "../src/threads.ts";
 import { until, deadline } from "./wait.ts";

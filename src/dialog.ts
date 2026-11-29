@@ -18,7 +18,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import * as T from "./threads.ts";
+import type * as T from "./threads.ts";
 import * as V from "./window.ts";
 // The logo, as the notice icon. With `type: "file"` Bun bundles it into the compiled
 // binary. Running from source the path is the real docs/spoochie.png; in the binary it
