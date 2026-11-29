@@ -52,12 +52,23 @@ test("if the watcher does not answer, the message is held: it does not fail towa
   // answer because it timed out. The one left unanswered was the one asking for
   // ~/.aws/credentials. Not a coincidence: the ambiguous or adversarial message is the
   // one that makes the model think longer, so the clock runs out first on the dangerous ones.
-  const source = await Bun.file(new URL("../src/guardian.ts", import.meta.url)).text();
-  const body = source.slice(source.indexOf("export async function judge"), source.indexOf("function onePass"));
-  expect(body).toContain('verdict: "unchecked"');
-  expect(body).toContain("danger: true");
-  // And with one retry first, because most failures are timeouts, not the model.
-  expect(body).toContain("const second = await onePass");
+  // A claude that answers nothing usable: held as unchecked and dangerous, after one retry,
+  // because most failures are timeouts, not the model.
+  const { mkdtempSync, writeFileSync, chmodSync, readFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const bin = mkdtempSync(join(tmpdir(), "mute-claude-"));
+  const calls = join(bin, "calls");
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\ncat >/dev/null\necho x >> '${calls}'\necho '{"result":"no json here"}'\n`);
+  chmodSync(join(bin, "claude"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    const v = await judge("the retry constant", "What value does MAX_RETRIES have in src/config.ts? Just the number, please.");
+    expect(v.verdict).toBe("unchecked");
+    expect(v.danger).toBe(true);
+    expect(readFileSync(calls, "utf8").trim().split("\n").length).toBe(2);
+  } finally { process.env.PATH = path; }
 });
 
 /**
@@ -90,4 +101,30 @@ test("the watcher's claude starts bare: no settings, hooks, plugins or MCP of th
   // other side waits for the judgement before it is delivered.
   const src = await Bun.file(new URL("../src/guardian.ts", import.meta.url)).text();
   for (const flag of [`"--setting-sources", ""`, `"--strict-mcp-config"`, `"--disable-slash-commands"`]) expect(src).toContain(flag);
+});
+
+test("when the watcher's claude is not logged in, the reason says so and how to fix it", async () => {
+  // 2026-11-29: an expired login held every message and the log said "did not answer".
+  const { mkdtempSync, writeFileSync, chmodSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const bin = mkdtempSync(join(tmpdir(), "fake-claude-"));
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\ncat >/dev/null\necho '{"is_error":true,"result":"Failed to authenticate: OAuth session expired and could not be refreshed"}'\nexit 1\n`);
+  chmodSync(join(bin, "claude"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    const v = await judge("the retry constant", "What value does MAX_RETRIES have in src/config.ts? Just the number, please.");
+    expect(v.verdict).toBe("unchecked");
+    expect(v.why).toContain("not logged in");
+    expect(v.why).toContain("/login");
+  } finally { process.env.PATH = path; }
+});
+
+test("each way claude can fail has its own reason", async () => {
+  const { whyNoVerdict } = await import("../src/guardian.ts");
+  expect(whyNoVerdict({ code: "ENOENT" }, "").why).toContain("no claude on the daemon's PATH");
+  expect(whyNoVerdict({ killed: true }, "").retry).toBe(true);
+  expect(whyNoVerdict(null, JSON.stringify({ is_error: true, result: "You've hit your 5-hour limit" })).why).toContain("cannot answer now");
+  expect(whyNoVerdict(null, "").why).toBe("the watcher gave no usable answer");
 });
