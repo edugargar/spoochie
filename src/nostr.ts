@@ -276,7 +276,7 @@ export class NostrBridge {
    * everything is asked for again; `seen` removes the repeats.
    */
   listen() {
-    // A closed bridge does not listen again. Without this, `cerrar()` fired the relay's
+    // A closed bridge does not listen again. Without this, `close()` fired the relay's
     // onclose, and 5 s later the old bridge resubscribed next to the new one: two bridges
     // with two seen lists, and every envelope delivered twice to the session.
     if (this.closed) return;
