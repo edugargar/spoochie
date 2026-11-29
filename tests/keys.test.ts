@@ -178,3 +178,15 @@ test("a hello whose nonce is the name of an Object property gets nobody in", () 
   }
   expect(Cfg.contactByNpub(c, K_X)).toBeNull();
 });
+
+test("a join refused over a key conflict leaves the invite open", () => {
+  const c = cfg();
+  Cfg.addContact(c, { id: "U_SAM", name: "Sam", npub: K_SAM });
+  const { k, code } = newInvite(c, { id: "U_SAM", name: "Sam" });
+  // Another key for the same person: refused, and the invite must still be there.
+  expect(helloByNostr(c, { from: K_X, name: "Sam", k, code })).toMatchObject({ ok: false });
+  expect(Cfg.own(c.invitaciones, k)).toBeDefined();
+  // The right key gets in, and only then is the invite spent.
+  expect(helloByNostr(c, { from: K_SAM, name: "Sam", k, code })).toMatchObject({ ok: true });
+  expect(Cfg.own(c.invitaciones, k)).toBeUndefined();
+});

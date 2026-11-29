@@ -84,12 +84,12 @@ function sameCode(stored: string, given: unknown): boolean {
 
 /** Redeems a nonce: returns what was recorded when inviting and deletes it. Null if it is
  *  not valid. It does not look at the code: `helloByNostr` checks that before redeeming. */
-export function redeemInvite(c: Cfg.Config, k: string | undefined, now = Date.now()): { id?: string; name?: string; grupo?: string } | null {
+export function redeemInvite(c: Cfg.Config, k: string | undefined, now = Date.now(), spend = true): { id?: string; name?: string; grupo?: string } | null {
   if (!k || !Cfg.own(c.invitaciones, k)) return null;
   prune(c, now);
   const inv = Cfg.own(c.invitaciones, k);
   if (!inv) return null;
-  delete c.invitaciones![k];
+  if (spend) delete c.invitaciones![k];
   return { id: inv.id, name: inv.name, ...(inv.grupo ? { grupo: inv.grupo } : {}) };
 }
 
@@ -136,13 +136,16 @@ export function helloByNostr(c: Cfg.Config, x: { from: string; name: string; k?:
       return { ok: false, changed: true, motivo: `wrong verification code for ${who}'s invite (${p.tries} of ${MAX_CODE_TRIES}); the invite is still open` };
     }
   }
-  const inv = redeemInvite(c, x.k, now);
+  // Looked at, not spent yet: a join refused below over a key conflict leaves the invite
+  // open, so the real person can still use it once the conflict is sorted out.
+  const inv = redeemInvite(c, x.k, now, false);
   const known = Cfg.contactByNpub(c, x.from);
   if (!inv && !known) return { ok: false, motivo: "no valid invite and unknown key" };
   const id = inv?.id ?? known?.id ?? `nostr:${x.from}`;
   const name = inv?.name ?? known?.name ?? x.name;
   const binding = bindKey(c, { id, name, npub: x.from, relays: x.relays });
-  if (binding === "conflicto") return { ok: false, motivo: `${name} already has another key; not replacing it` };
+  if (binding === "conflicto") return { ok: false, motivo: `${name} already has another key; not replacing it${inv ? "; the invite is still open" : ""}` };
+  if (inv) delete c.invitaciones![x.k!];
   // Whoever came in through an invite was met directly: a group removal does not take them away.
   if (inv) (Cfg.contactByNpub(c, x.from) as { directo?: boolean } | null ?? {} as { directo?: boolean }).directo = true;
   return { ok: true, id, name, vinculo: binding, ...(inv?.grupo ? { grupo: inv.grupo } : {}) };
