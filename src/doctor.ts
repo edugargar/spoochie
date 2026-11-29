@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { ROOT, SESSIONS_DIR, THREADS_DIR, DAEMON_SOCK, DAEMON_LOCK, OUTBOX_FILE } from "./paths.ts";
 import { liveSessions, loosePermissions } from "./registry.ts";
 import * as Cfg from "./config.ts";
+import { isMarker } from "./keychain.ts";
 import * as T from "./threads.ts";
 import * as Des from "./strangers.ts";
 import { whoIs } from "./slack.ts";
@@ -265,9 +266,9 @@ export function audit(c: Cfg.Config, now = Date.now(), threads: T.Thread[] = T.a
   // knowing: any process running as you reads a file without asking permission.
   {
     const inFile = [
-      c.keys?.priv && c.keys.priv !== "@llavero" ? "signing key" : null,
-      c.nostr?.sk && c.nostr.sk !== "@llavero" ? "Nostr key" : null,
-      c.slack?.botToken && c.slack.botToken !== "@llavero" ? "bot token" : null,
+      c.keys?.priv && !isMarker(c.keys.priv) ? "signing key" : null,
+      c.nostr?.sk && !isMarker(c.nostr.sk) ? "Nostr key" : null,
+      c.slack?.botToken && !isMarker(c.slack.botToken) ? "bot token" : null,
     ].filter(Boolean);
     if (inFile.length) out.push({
       ok: "warn",

@@ -209,3 +209,13 @@ test("what a 0.10 process saved meanwhile, under the Spanish names, is kept by t
   expect(saved.invites.n9.name).toBe("Bea");
   expect(saved.invitaciones).toBeUndefined();
 });
+
+test("0.10's keychain marker \"@llavero\" reads as \"@keychain\", and a real secret is left alone", async () => {
+  const { fromOlderConfig } = await import("../src/config.ts");
+  const c = fromOlderConfig({
+    keys: { pub: "P", priv: "@llavero" }, nostr: { sk: "@llavero", pk: "p" },
+    slack: { userId: "U", pollMs: 1, botToken: "@llavero" }, avisos: { slackWebhook: "@llavero" },
+  });
+  expect([c.keys.priv, c.nostr.sk, c.slack.botToken, c.notices.slackWebhook]).toEqual(["@keychain", "@keychain", "@keychain", "@keychain"]);
+  expect(fromOlderConfig({ keys: { pub: "P", priv: "MC4CAQAwBQYDK2VwBCIEI" } }).keys.priv).toBe("MC4CAQAwBQYDK2VwBCIEI");
+});

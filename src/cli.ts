@@ -830,7 +830,7 @@ async function main() {
       // which is opt-in): the URL is a credential, whoever has it posts in your Slack.
       // Otherwise it sits in config.json at 0600 like the rest, and `keychain on` moves it.
       const L = await import("./keychain.ts");
-      const kept = L.available() && Boolean(L.read(L.ACCOUNTS.firma)) && L.store(L.ACCOUNTS.webhook, url);
+      const kept = L.available() && Boolean(L.read(L.ACCOUNTS.signing)) && L.store(L.ACCOUNTS.webhook, url);
       Cfg.save(c);
       if (kept) console.log("The webhook URL is in the macOS keychain; config.json keeps a marker.");
       console.log(`When a spoochie reaches you, your daemon posts a line there too: who, the subject, and to answer in the notice on your Mac.`);
