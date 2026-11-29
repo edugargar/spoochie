@@ -60,7 +60,7 @@ function whoAmI(): SessionRecord {
   // wrote the record when it launched it, and it has no socket.
   if (envVar("SPOOCHIE_ASIDE", "SPOOCHIE_APARTE")) {
     const sid = envVar("SPOOCHIE_ASIDE_SESSION", "SPOOCHIE_APARTE_SESION");
-    const aside = liveSessions().find(s => sid ? s.sessionId === sid : s.aparte === envVar("SPOOCHIE_ASIDE", "SPOOCHIE_APARTE"));
+    const aside = liveSessions().find(s => sid ? s.sessionId === sid : s.aside === envVar("SPOOCHIE_ASIDE", "SPOOCHIE_APARTE"));
     if (aside) return aside;
     throw new Error(`this aside Claude (spoochie ${envVar("SPOOCHIE_ASIDE", "SPOOCHIE_APARTE")}) is no longer registered`);
   }
@@ -232,8 +232,8 @@ async function main() {
     if (envVar("SPOOCHIE_ASIDE", "SPOOCHIE_APARTE")) {
       const id = envVar("SPOOCHIE_ASIDE", "SPOOCHIE_APARTE");
       register({
-        sessionId: envVar("SPOOCHIE_ASIDE_SESSION", "SPOOCHIE_APARTE_SESION") ?? `aparte-${id}`, name: `aparte-${id}`, cwd, socket, token,
-        pid: Number(socket.split("/").pop()!.replace(/\.sock$/, "")) || process.ppid, startedAt: Date.now(), aparte: id,
+        sessionId: envVar("SPOOCHIE_ASIDE_SESSION", "SPOOCHIE_APARTE_SESION") ?? `aside-${id}`, name: `aside-${id}`, cwd, socket, token,
+        pid: Number(socket.split("/").pop()!.replace(/\.sock$/, "")) || process.ppid, startedAt: Date.now(), aside: id,
       });
       console.log(`spoochie: this window is the aside Claude for spoochie ${id}. The first turn is arriving now through the tunnel.`);
       return;

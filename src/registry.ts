@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, readdirSync, unlinkSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { SESSIONS_DIR, ensureDirs, writeAtomic } from "./paths.ts";
+import { renameKey, renameValue } from "./migrate.ts";
 
 export type SessionRecord = {
   sessionId: string;
@@ -10,9 +11,8 @@ export type SessionRecord = {
   token: string;
   pid: number;
   startedAt: number;
-  /** If this is an aside Claude, the id of the spoochie it handles. It is never given another.
-   *  The field name stays `aparte`: it is written to sessions/*.json. */
-  aparte?: string;
+  /** If this is an aside Claude, the id of the spoochie it handles. It is never given another. */
+  aside?: string;
   /** Last time the person typed in that session (the record's mtime, which the
    *  UserPromptSubmit hook touches). It is what says "the terminal I am working in". */
   activeAt?: number;
@@ -20,9 +20,16 @@ export type SessionRecord = {
 
 /** The id ends up as a file name. When the hook brings no session_id the socket path
  *  is used, which has slashes: without cleaning, writing the record blew up with ENOENT
- *  and the session went unregistered without anyone noticing.
- *  The fallback name stays "sesion" so existing record files keep their names. */
-const safeName = (id: string) => id.replace(/[^A-Za-z0-9._-]/g, "_").slice(-120) || "sesion";
+ *  and the session went unregistered without anyone noticing. */
+const safeName = (id: string) => id.replace(/[^A-Za-z0-9._-]/g, "_").slice(-120) || "session";
+
+/** A record written by 0.10 or earlier: `aparte` is `aside`, and the provisional socket of
+ *  an aside window had a Spanish placeholder. */
+export function fromOlderRecord(rec: any): any {
+  renameKey(rec, "aparte", "aside");
+  renameValue(rec, "socket", { "(esperando a la ventana)": "(waiting for the window)" });
+  return rec;
+}
 const file = (id: string) => join(SESSIONS_DIR, `${safeName(id)}.json`);
 
 export function register(rec: SessionRecord) {
@@ -59,9 +66,9 @@ export function liveSessions(): SessionRecord[] {
     const p = join(SESSIONS_DIR, f);
     if (loosePermissions(p)) { console.error(`spoochie: ignoring ${f}, its permissions are open (chmod 600)`); continue; }
     let rec: SessionRecord;
-    try { rec = JSON.parse(readFileSync(p, "utf8")); } catch { continue; }
+    try { rec = fromOlderRecord(JSON.parse(readFileSync(p, "utf8"))); } catch { continue; }
     // An aside Claude receives through stdin from the daemon: it has no socket to check.
-    if (!alive(rec.pid) || (!rec.aparte && !existsSync(rec.socket))) { try { unlinkSync(p); } catch {} continue; }
+    if (!alive(rec.pid) || (!rec.aside && !existsSync(rec.socket))) { try { unlinkSync(p); } catch {} continue; }
     try { rec.activeAt = Math.max(rec.startedAt, statSync(p).mtimeMs); } catch { rec.activeAt = rec.startedAt; }
     out.push(rec);
   }

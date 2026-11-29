@@ -71,7 +71,7 @@ function withTranscript(t: T.Thread, sessionId: string, text: string): string {
 
 async function send(sess: SessionRecord | undefined, text: string) {
   if (!sess) return false;
-  const ap = sess.aparte ? asides.get(sess.aparte) : undefined;
+  const ap = sess.aside ? asides.get(sess.aside) : undefined;
   if (ap) {
     // In the background the aside receives through its standard input, which belongs to the daemon.
     if (ap.mode === "background") return Ap.alive(ap) ? Ap.stdinTurn(ap, text) : false;
@@ -226,7 +226,7 @@ async function handle(req: Req): Promise<any> {
       return { ok: true, pid: process.pid, slack: Boolean(slack), nostr: Boolean(nostr) };
 
     case "sessions":
-      return { ok: true, sessions: liveSessions().map(s => ({ sessionId: s.sessionId, name: s.name, cwd: s.cwd, aside: s.aparte })) };
+      return { ok: true, sessions: liveSessions().map(s => ({ sessionId: s.sessionId, name: s.name, cwd: s.cwd, aside: s.aside })) };
 
     case "open": {
       const me = sessById(req.sessionId);
@@ -337,7 +337,7 @@ async function handle(req: Req): Promise<any> {
       // Claude in the same directory handles it. --here leaves it where it is.
       const me = sessById(req.sessionId);
       let asideCwd: string | undefined;
-      if (Cfg.load().aside !== false && !req.here && me && !me.aparte && !t.from.sessionId.startsWith(me.sessionId)) {
+      if (Cfg.load().aside !== false && !req.here && me && !me.aside && !t.from.sessionId.startsWith(me.sessionId)) {
         // Don't wait for it to start. Nothing else reaches this session: the answer
         // to this command is the last it sees of the spoochie.
         asideCwd = me.cwd;
@@ -487,7 +487,7 @@ async function handle(req: Req): Promise<any> {
     /** The SessionEnd hook: closing the screen closes your live spoochies. */
     case "session-end": {
       const closed: string[] = [];
-      const why = String(req.sessionId).startsWith("aparte-") ? "the aside Claude's window was closed" : "the other session closed";
+      const why = Ap.isAsideSession(String(req.sessionId)) ? "the aside Claude's window was closed" : "the other session closed";
       for (const t of T.activeFor(req.sessionId)) {
         await closeThread(t, why, req.sessionId);
         closed.push(t.id);
@@ -518,18 +518,18 @@ async function handle(req: Req): Promise<any> {
       if (t.state === "closed") return { ok: false, error: `spoochie ${req.id} is closed` };
       const current = t.state === "open" && !T.isRemote(t.to.sessionId) ? sessById(t.to.sessionId) : undefined;
       // An aside can be moved to another repo with take; another live interactive session can't.
-      if (current && !current.aparte) return { ok: false, error: `spoochie ${req.id} is already handled by ${t.to.name}` };
+      if (current && !current.aside) return { ok: false, error: `spoochie ${req.id} is already handled by ${t.to.name}` };
       // Taking it from a session fixes the directory. If it's already accepted and an aside
       // Claude is due, it's launched there (or the existing one is kept if it's the same repo); if not, the
       // invite goes into the session so the human can accept, and the aside is born on accept.
       if (t.state === "open" && Cfg.load().aside !== false && !req.here) {
         const curAside = asides.get(t.id);
-        const same = (curAside?.origin ?? curAside?.cwd) === me.cwd && current?.aparte;
+        const same = (curAside?.origin ?? curAside?.cwd) === me.cwd && current?.aside;
         void attend(t, me.cwd).then(s => { if (!same) return announceWhere(t, s, me.cwd); });
         log("take", t.id, "->", me.name, same ? "already was in" : "aside in", me.cwd);
         return { ok: true, id: t.id, aside: me.cwd, already: Boolean(same), window: Ap.asideMode() === "window" };
       }
-      if (current?.aparte) {
+      if (current?.aside) {
         // --here on a spoochie an aside was handling: the aside says goodbye.
         const ap = asides.get(t.id) ?? { id: t.id, cwd: current.cwd, mode: "window" as const, sess: current, queue: [], ready: true, dead: false };
         asides.delete(t.id);
@@ -608,7 +608,7 @@ async function handle(req: Req): Promise<any> {
  */
 function pickSession(t: T.Thread): { pick: SessionRecord | null; others: number } {
   // An aside Claude handles a single spoochie: it's never a candidate for another.
-  const live = liveSessions().filter(s => !s.aparte);
+  const live = liveSessions().filter(s => !s.aside);
   if (live.length === 0) return { pick: null, others: 0 };
   const others = live.length - 1;
   const byBranch = live.filter(s => repoMatches(s.cwd, t.context.branch));
@@ -763,7 +763,7 @@ async function onSlackAccept(t: T.Thread, by: string) {
   closeDialog(fresh.id);
   await sendToSide(fresh, fresh.from, T.renderAccepted(fresh, fresh.from.sessionId));
   const local = sessById(fresh.to.sessionId);
-  if (local && !local.aparte) {
+  if (local && !local.aside) {
     if (Cfg.load().aside !== false && !fresh.from.sessionId.startsWith(local.sessionId)) {
       // With the notice as a dialog, the session never knew about the spoochie and there's nothing to
       // tell it. With the invite in the terminal there is: one line, and it's the last it sees;
@@ -1151,10 +1151,10 @@ function main() {
   });
   if (resumed) log("queue", "resumed", resumed);
   for (const s of liveSessions()) {
-    if (!s.aparte || s.socket === Ap.PENDING_SOCKET || s.socket === "(stdin)") continue;
-    const th = T.load(s.aparte);
-    asides.set(s.aparte, { id: s.aparte, cwd: s.cwd, mode: "window", sess: s, queue: [], ready: true, dead: false, origin: th?.copyOf });
-    log("aside", s.aparte, "reattached, window pid", s.pid);
+    if (!s.aside || s.socket === Ap.PENDING_SOCKET || s.socket === "(stdin)") continue;
+    const th = T.load(s.aside);
+    asides.set(s.aside, { id: s.aside, cwd: s.cwd, mode: "window", sess: s, queue: [], ready: true, dead: false, origin: th?.copyOf });
+    log("aside", s.aside, "reattached, window pid", s.pid);
   }
 
   const server = net.createServer(conn => {

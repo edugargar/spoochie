@@ -31,3 +31,21 @@ test("an id with slashes does not break registering the session", () => {
   unregister(socket);
   expect(liveSessions().find(s => s.sessionId === socket)).toBeUndefined();
 });
+
+test("a session record from 0.10, with `aparte` and the Spanish pending socket, reads as an aside", async () => {
+  const { SESSIONS_DIR, ensureDirs } = await import("../src/paths.ts");
+  const { PENDING_SOCKET, isAsideSession } = await import("../src/aside.ts");
+  ensureDirs();
+  // An aside window an older daemon launched, before its SessionStart hook ran: no socket on
+  // disk, so only the aside field keeps it from being swept.
+  writeFileSync(join(SESSIONS_DIR, "aparte-q1-x.json"), JSON.stringify({
+    sessionId: "aparte-q1-x", name: "aparte-q1", cwd: "/r", socket: "(esperando a la ventana)", token: "", pid: process.pid, startedAt: 4, aparte: "q1",
+  }), { mode: 0o600 });
+  const s = liveSessions().find(x => x.sessionId === "aparte-q1-x");
+  expect(s?.aside).toBe("q1");
+  expect(s?.socket).toBe(PENDING_SOCKET);
+  expect((s as any)?.aparte).toBeUndefined();
+  expect(isAsideSession("aparte-q1-x")).toBe(true);
+  expect(isAsideSession("aside-q1-x")).toBe(true);
+  unregister("aparte-q1-x");
+});
