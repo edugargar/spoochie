@@ -45,6 +45,12 @@ sees it delivered.
 }
 ```
 
+Four wire names are Spanish: the kinds `hola`, `rota` and `grupo`, the id `aviso` on a
+bare DM notice, and the rotation's `pkNueva` field. They stay as they are for every 0.9.x
+and 0.10 peer until protocol v2. Senders keep writing them; receivers newer than 0.10.0
+also accept `hello`, `rotate`, `group` and `newPk`, so v2 can switch names without breaking
+anyone who has updated.
+
 The message **text** is not in the envelope. On Slack it is the message body; on Nostr it
 is the sealed rumor's `content`. The envelope is metadata plus a signature over both.
 
@@ -155,7 +161,7 @@ notice, which the guardian never reads.
   still join. Each wrong code counts against that invitation; the third deletes it, which
   leaves a guesser 3 chances in a million. A hola with no `code` at all is refused
   without counting (a joiner older than 0.10). Invitations recorded before 0.10 have no
-  code and work as before. The code never appears in a log or in `desconocidos.json`.
+  code and work as before. The code never appears in a log or in `strangers.json`.
 - `kind: "rota"` announces a **new** ed25519 key, signed with the old one; the signed
   text is the new public key. A contact with no pinned key cannot rotate.
 - A key already in your contacts is never replaced by a hola. Only by a rotation, or by

@@ -412,3 +412,22 @@ test("a patch cannot close the fence and fake spoochie's notices", () => {
   const r = flat(messageBlocks(t, msg({ kind: "branch", text: "main` :lock: Closed `x" })));
   expect(r).not.toContain("main` :lock:");
 });
+
+/** "hola", "rota" and `pkNueva` are wire names kept for 0.9.x and 0.10 peers. This side
+ *  still sends them; it also takes the English names a protocol v2 peer will send. */
+test("a hello or a rotation under its English wire name is taken like the Spanish one", async () => {
+  const b: any = new (SlackBridge as any)("xoxp-fake", "xoxb-fake", "U_EDU", async () => {}, async () => {}, async () => {});
+  const hellos: string[] = [], rotations: string[] = [];
+  b.onHello = async (from: string) => { hellos.push(from); };
+  b.onRotation = async (from: string, newPk: string) => { rotations.push(`${from}:${newPk}`); };
+  b.inbox = async () => "D_ME";
+  b.get = async () => ({ messages: [
+    { ts: "7.0", metadata: { event_type: EVENT, event_payload: { v: 1, id: "hello", kind: "hello", from: "U_SAM", np: "b".repeat(64), r: [] } } },
+    { ts: "7.1", metadata: { event_type: EVENT, event_payload: { v: 1, id: "rotate", kind: "rotate", from: "U_SAM", newPk: "NEWKEY" } } },
+    { ts: "7.2", metadata: { event_type: EVENT, event_payload: { v: 1, id: "rota", kind: "rota", from: "U_BEA", pkNueva: "OLDNAME" } } },
+  ] });
+  b.inboxCursor = "0";
+  await b.discover();
+  expect(hellos).toEqual(["U_SAM"]);
+  expect(rotations.sort()).toEqual(["U_BEA:OLDNAME", "U_SAM:NEWKEY"]);
+});

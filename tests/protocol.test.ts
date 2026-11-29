@@ -60,11 +60,15 @@ test("the order of the signed fields in the document is the code's", async () =>
 test("the document's kinds are the code's", async () => {
   const doc = await Bun.file(new URL("../docs/PROTOCOL.md", import.meta.url)).text();
   const slack = await Bun.file(new URL("../src/slack.ts", import.meta.url)).text();
-  const inCode = slack.slice(slack.indexOf('kind: "invite"'), slack.indexOf('kind: "invite"') + 120);
-  for (const k of ["invite", "msg", "accept", "close", "notice", "hola", "rota"]) {
+  const inCode = slack.slice(slack.indexOf('kind: "invite"'), slack.indexOf('kind: "invite"') + 200);
+  for (const k of ["invite", "msg", "accept", "close", "notice"]) {
     expect(inCode).toContain(`"${k}"`);
     expect(doc).toContain(k);
   }
+  // The two Spanish wire kinds are named by constant in the type.
+  expect(inCode).toContain("typeof HELLO_KIND | typeof ROTATE_KIND");
+  expect(slack).toContain('HELLO_KIND = "hola", ROTATE_KIND = "rota"');
+  for (const k of ["hola", "rota", "hello", "rotate"]) expect(doc).toContain(k);
 });
 
 /**

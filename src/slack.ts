@@ -36,10 +36,23 @@ const API = "https://slack.com/api/";
  *  replies (checked) and is not shown. */
 export const EVENT = "spoochie";
 
+/**
+ * Wire names kept in Spanish for 0.9.x and 0.10 peers until protocol v2: the kinds "hola"
+ * (my Nostr key, sent over Slack) and "rota" (a signing key rotation), the envelope id
+ * "aviso" on a bare DM notice, and the rotation's `pkNueva` field. This side keeps sending
+ * them; a receiver also takes "hello", "rotate" and `newPk`.
+ */
+export const HELLO_KIND = "hola", ROTATE_KIND = "rota", NOTICE_ID = "aviso";
+const isHello = (kind: unknown) => kind === HELLO_KIND || kind === "hello";
+const isRotation = (kind: unknown) => kind === ROTATE_KIND || kind === "rotate";
+/** The new key in a rotation envelope, under its wire name or the English one. */
+const rotatedKey = (env: any): unknown => env.pkNueva ?? env.newPk;
+
 export type Envelope = {
   v: number;
   id: string;
-  kind: "invite" | "msg" | "notice" | "accept" | "close" | "hola" | "rota";
+  /** "hello" and "rotate" are only ever received (see HELLO_KIND). */
+  kind: "invite" | "msg" | "notice" | "accept" | "close" | typeof HELLO_KIND | typeof ROTATE_KIND | "hello" | "rotate";
   /** Who is speaking, by Slack id. Without this a daemon cannot tell what the other side
    *  posted from what it posted itself: both post as the bot. */
   from: string;
@@ -74,7 +87,7 @@ export type Envelope = {
  *  envelope since 0.9.9. */
 export function signedHello(me: string, to: string, name: string, np: string, r: string[]): Envelope & { np: string; r: string[] } {
   const env: Envelope & { np: string; r: string[] } = {
-    v: PROTOCOL, id: "hola", kind: "hola", from: me, to, fromName: name, np, r,
+    v: PROTOCOL, id: HELLO_KIND, kind: HELLO_KIND, from: me, to, fromName: name, np, r,
     app: VERSION, ts: Math.floor(Date.now() / 1000), sv: 2,
   };
   const k = myKeys(Cfg.load());
@@ -93,8 +106,9 @@ export function signedHello(me: string, to: string, name: string, np: string, r:
  * person sees it and asks if they were not expecting it.
  */
 export function signedRotation(me: string, to: string, name: string, newPub: string, priv: string, oldPub: string): Envelope & { pkNueva: string } {
+  // `pkNueva` is the wire name (see HELLO_KIND), covered by the signature: it stays.
   const env: Envelope & { pkNueva: string } = {
-    v: PROTOCOL, id: "rota", kind: "rota", from: me, to, fromName: name, pkNueva: newPub,
+    v: PROTOCOL, id: ROTATE_KIND, kind: ROTATE_KIND, from: me, to, fromName: name, pkNueva: newPub,
     app: VERSION, ts: Math.floor(Date.now() / 1000), sv: 2,
   };
   env.pk = oldPub;
@@ -476,7 +490,6 @@ export class SlackBridge {
    *  cannot be opened and the thread stays in the DM, as before. */
   private async threadHome(t: T.Thread, dm: string): Promise<{ channel: string; kind: "group" | "channel" | "dm" }> {
     const c = Cfg.load().slack;
-    // "grupo" and "canal" are config values on disk.
     const mode = c?.threads ?? "group";
     if (mode === "channel" && c?.channel) return { channel: c.channel, kind: "channel" };
     if (mode === "group") {
@@ -569,7 +582,7 @@ export class SlackBridge {
   async noticeDm(userId: string, text: string): Promise<boolean> {
     try {
       const im = await this.call("conversations.open", { users: userId });
-      await this.call("chat.postMessage", { channel: im.channel.id, text, blocks: [ctx(text)], metadata: { event_type: EVENT, event_payload: { v: PROTOCOL, id: "aviso", kind: "notice", from: this.me } } });
+      await this.call("chat.postMessage", { channel: im.channel.id, text, blocks: [ctx(text)], metadata: { event_type: EVENT, event_payload: { v: PROTOCOL, id: NOTICE_ID, kind: "notice", from: this.me } } });
       return true;
     } catch { return false; }
   }
@@ -880,7 +893,7 @@ export class SlackBridge {
     try {
       await this.call("chat.postMessage", {
         channel, thread_ts, text, blocks: [ctx(text)],
-        metadata: { event_type: EVENT, event_payload: { v: PROTOCOL, id: "aviso", kind: "notice", from: this.me } },
+        metadata: { event_type: EVENT, event_payload: { v: PROTOCOL, id: NOTICE_ID, kind: "notice", from: this.me } },
       });
     } catch {}
   }
@@ -920,14 +933,15 @@ export class SlackBridge {
     for (const msg of (hist.messages ?? []).slice().reverse()) {
       if (msg.ts > this.inboxCursor) this.inboxCursor = msg.ts;
       const env = envelopeOf(msg);
-      if (env?.kind === "hola" && env.from !== this.me && env.np && /^[0-9a-f]{64}$/.test(env.np) && !this.seenHellos.has(msg.ts)) {
+      if (env && isHello(env.kind) && env.from !== this.me && env.np && /^[0-9a-f]{64}$/.test(env.np) && !this.seenHellos.has(msg.ts)) {
         this.seenHellos.add(msg.ts);
-        if (this.onHello) await this.onHello(env.from, env.fromName ?? env.from, env.np, Array.isArray(env.r) ? env.r : [], verifyEnvelope({ id: "hola", kind: "hola", from: env.from, fromName: env.fromName, pk: env.pk, sig: env.sig }, env.np));
+        if (this.onHello) await this.onHello(env.from, env.fromName ?? env.from, env.np, Array.isArray(env.r) ? env.r : [], verifyEnvelope({ id: env.id, kind: env.kind, from: env.from, fromName: env.fromName, pk: env.pk, sig: env.sig }, env.np));
         continue;
       }
-      if (env?.kind === "rota" && env.from !== this.me && typeof (env as any).pkNueva === "string") {
+      const newPk = env ? rotatedKey(env) : undefined;
+      if (env && isRotation(env.kind) && env.from !== this.me && typeof newPk === "string") {
         // Checked against the key that was ALREADY pinned: the signed text is the new one.
-        if (this.onRotation) await this.onRotation(env.from, (env as any).pkNueva, verifyEnvelope(env, (env as any).pkNueva));
+        if (this.onRotation) await this.onRotation(env.from, newPk, verifyEnvelope(env, newPk));
         continue;
       }
       if (!env || env.kind !== "invite" || known.has(env.id) || env.from === this.me) continue;

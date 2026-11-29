@@ -64,11 +64,22 @@ export function pkOf(npubOrHex: string): string | null {
 }
 export const myRelays = (c: Cfg.Config) => c.nostr?.relays?.length ? c.nostr.relays : DEFAULT_RELAYS;
 
+/**
+ * Two envelope kinds travel under Spanish names: the join hello ("hola") and the group
+ * roster ("grupo"). The wire name is kept for 0.9.x and 0.10 peers until protocol v2, so
+ * this side keeps sending it. A receiver also takes the English name, so the switch in
+ * v2 is a one-sided change.
+ */
+export const HELLO_KIND = "hola", GROUP_KIND = "grupo";
+export const isHello = (kind: unknown) => kind === HELLO_KIND || kind === "hello";
+export const isGroup = (kind: unknown) => kind === GROUP_KIND || kind === "group";
+
 /** What goes in the rumor's `sp` tag: the spoochie envelope. */
 export type Envelope = {
   v: number;
   id: string;
-  kind: "invite" | "msg" | "accept" | "close" | "notice" | "hola" | "file" | "grupo";
+  /** "hello" and "group" are only ever received (see HELLO_KIND). */
+  kind: "invite" | "msg" | "accept" | "close" | "notice" | "file" | typeof HELLO_KIND | typeof GROUP_KIND | "hello" | "group";
   app?: string;
   subject?: string;
   fromName?: string;
@@ -317,7 +328,7 @@ export class NostrBridge {
     if (!a) return;
     const c = Cfg.load();
     const contact = Cfg.contactByNpub(c, a.from);
-    if (a.envelope.kind === "hola") {
+    if (isHello(a.envelope.kind)) {
       await this.cb.onHello(a.from, a.envelope, a.envelope.fromName ?? a.text);
       return;
     }
@@ -328,7 +339,7 @@ export class NostrBridge {
       // A roster from a stranger is not a stranger trying to talk to me: the admin who let
       // me in is a contact before any roster can come (join adds them). No notice and no
       // answer, only the log line.
-      if (a.envelope.kind === "grupo") { this.cb.log("nostr", "group list from a key not in the contacts; dropped", a.from.slice(0, 12)); return; }
+      if (isGroup(a.envelope.kind)) { this.cb.log("nostr", "group list from a key not in the contacts; dropped", a.from.slice(0, 12)); return; }
       this.cb.log("nostr", "envelope from a key not in the contacts; ignored", a.from.slice(0, 12), a.envelope.kind);
       if (a.envelope.kind === "invite") await this.answerStranger(a, c);
       await this.cb.onStranger?.(a.from, a.envelope);
@@ -347,7 +358,7 @@ export class NostrBridge {
     }
     Cfg.touchContact({ npub: a.from });
     if (a.envelope.kind === "invite") { await this.materialize(a, contact); return; }
-    if (a.envelope.kind === "grupo") { await this.cb.onRoster?.(a.from, a.text); return; }
+    if (isGroup(a.envelope.kind)) { await this.cb.onRoster?.(a.from, a.text); return; }
     if (a.envelope.kind === "file") { await this.chunk(a); return; }
     const t = T.load(a.envelope.id);
     if (!t || t.transport !== "nostr" || t.nostr?.peer !== a.from) return;
@@ -543,7 +554,7 @@ export class NostrBridge {
    * three. The join is the one moment the joiner is looking, so it insists there.
    */
   async hello(toPk: string, relays: string[], name: string, slackId?: string, k?: string, spk?: string, code?: string): Promise<boolean> {
-    const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: "hola", kind: "hola", fromName: name, slack: slackId, relays: this.relays, k, ...(spk ? { spk } : {}), ...(code ? { code } : {}) }, `${name} is on spoochie now`);
+    const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: HELLO_KIND, kind: HELLO_KIND, fromName: name, slack: slackId, relays: this.relays, k, ...(spk ? { spk } : {}), ...(code ? { code } : {}) }, `${name} is on spoochie now`);
     for (let i = 1; ; i++) {
       if (await this.deliver(relays, wrap, true)) return true;
       if (i >= HELLO_TRIES) return false;
@@ -560,7 +571,7 @@ export class NostrBridge {
    * Waits for every relay, like `hello`: the CLI sends a change and exits.
    */
   async sendRoster(toPk: string, relays: string[], roster: Roster): Promise<boolean> {
-    const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: roster.id, kind: "grupo" }, JSON.stringify(roster));
+    const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: roster.id, kind: GROUP_KIND }, JSON.stringify(roster));
     return this.deliver(relays, wrap, true);
   }
 
