@@ -89,3 +89,28 @@ test("the join hello carries the joiner's signing key when given, and leaves the
   expect(JSON.stringify(published[2].ev)).not.toContain("482913");
   expect("code" in open(published[0].ev, edu.sk)!.envelope).toBe(false);
 });
+
+/** "grupo" and "hola" are wire names kept for 0.9.x and 0.10 peers. This side still sends
+ *  them; it also takes the English names a protocol v2 peer will send. */
+test("a roster sent as kind \"group\", and a hello sent as kind \"hello\", are taken like the Spanish ones", async () => {
+  const edu = keys(), kim = keys(), ana = keys();
+  const c = Cfg.load();
+  Cfg.addContact(c, { id: `nostr:${edu.pk}`, name: "Edu", npub: edu.pk });
+  Cfg.save(c);
+  const { pool, inject } = memoryPool();
+  const hellos: string[] = [];
+  const got = { rosters: [] as string[] };
+  const b = new NostrBridge(kim.sk, kim.pk, ["wss://mine"], {
+    onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {},
+    onHello: async (from: string) => { hellos.push(from); },
+    onRoster: async (from: string) => { got.rosters.push(from); }, log: () => {},
+  } as any, pool);
+  b.listen();
+  const r = roster(edu.pk);
+  inject(wrapEnvelope(edu.sk, kim.pk, { v: 1, id: r.id, kind: "group" }, JSON.stringify(r)).wrap);
+  inject(wrapEnvelope(ana.sk, kim.pk, { v: 1, id: "hello", kind: "hello", fromName: "Ana" }, "Ana").wrap);
+  await sleep(50);
+  expect(got.rosters).toEqual([edu.pk]);
+  expect(hellos).toEqual([ana.pk]);
+  b.close();
+});
