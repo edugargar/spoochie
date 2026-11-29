@@ -86,7 +86,7 @@ test("forget closes their spoochies and stops knowing them, and with no server t
   const f = source.slice(source.indexOf('case "forget"'), source.indexOf('case "close-group"'));
   expect(f.length).toBeGreaterThan(0);
   // Closes the live spoochies with that person, over both transports.
-  expect(f).toContain("t.from.slackUser === x.id || t.to.slackUser === x.id || t.nostr?.otro === x.npub");
+  expect(f).toContain("t.from.slackUser === x.id || t.to.slackUser === x.id || t.nostr?.peer === x.npub");
   expect(f).toContain("await closeThread(t");
   // And deletes them entirely, key included: not the same as --forget-key.
   expect(f).toContain("delete c.contacts![key]");

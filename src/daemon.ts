@@ -59,8 +59,8 @@ function alreadyRunning(): boolean {
 let slack: SlackBridge | null = null;
 let nostr: NostrBridge | null = null;
 /** The bridge a thread with another machine travels over. */
-const bridge = (t: T.Thread) => (t.transporte === "nostr" ? nostr : slack) as (SlackBridge | NostrBridge | null);
-const hasThread = (t: T.Thread) => Boolean(t.transporte === "nostr" ? t.nostr : t.slack);
+const bridge = (t: T.Thread) => (t.transport === "nostr" ? nostr : slack) as (SlackBridge | NostrBridge | null);
+const hasThread = (t: T.Thread) => Boolean(t.transport === "nostr" ? t.nostr : t.slack);
 
 /** Appends the request to republish the transcript to the turn already headed for that session. */
 function withTranscript(t: T.Thread, sessionId: string, text: string): string {
@@ -154,7 +154,7 @@ async function attendNow(t: T.Thread, cwd: string): Promise<SessionRecord | null
   // for it, and doesn't land in the session where the person works.
   const fresh = T.load(t.id) ?? t;
   fresh.to = { ...fresh.to, sessionId: ap.sess.sessionId, name: ap.sess.name, cwd, human: Cfg.load().human ?? fresh.to.human };
-  fresh.copiaDe = copy ? origin : undefined;
+  fresh.copyOf = copy ? origin : undefined;
   // A spoochie coming from outside had nobody to publish its transcript: the daemon
   // can't, and the interactive session mustn't see it. The aside is a Claude session: it does it.
   if (Cfg.load().transcript && !fresh.transcriptOwner) fresh.transcriptOwner = ap.sess.sessionId;
@@ -196,7 +196,7 @@ async function announceWhere(t: T.Thread, sess: SessionRecord | null, cwd: strin
   const p = bridge(t);
   if (!sess || !p || !hasThread(t)) return;
   const how = asides.get(t.id)?.mode === "window" ? "in a new window" : "in the background";
-  const copy = (T.load(t.id) ?? t).copiaDe ? ", on a clean copy" : "";
+  const copy = (T.load(t.id) ?? t).copyOf ? ", on a clean copy" : "";
   const update = await newVersionNotice();
   await p.notice(t, `:desktop_computer: ${Cfg.load().human ?? "here"}: an aside Claude handles it ${how}, in \`${basename(cwd)}\`${copy}.${update ? ` (${update})` : ""}`);
 }
@@ -249,10 +249,10 @@ async function handle(req: Req): Promise<any> {
         const otherNpub = (u as any).npub as string | undefined;
         if (nostr && otherNpub && cfg.transport !== "slack") {
           viaNostr = { pk: otherNpub, relays: (u as any).relays ?? DEFAULT_RELAYS };
-          to = { sessionId: `nostr:${otherNpub}`, name: u.name, cwd: "(otra maquina)", human: u.name, slackUser: u.id.startsWith("nostr:") ? undefined : u.id };
+          to = { sessionId: `nostr:${otherNpub}`, name: u.name, cwd: "(other machine)", human: u.name, slackUser: u.id.startsWith("nostr:") ? undefined : u.id };
         } else {
           if (!slack) return { ok: false, error: `${req.to} has no Nostr key in your contacts and there's no Slack here: ask them to join with your invite` };
-          to = { sessionId: `slack:${u.id}`, name: u.name, cwd: "(otra maquina)", human: u.name, slackUser: u.id };
+          to = { sessionId: `slack:${u.id}`, name: u.name, cwd: "(other machine)", human: u.name, slackUser: u.id };
         }
       } else {
         const matches = findSession(req.to).filter(s => s.sessionId !== req.sessionId);
@@ -283,8 +283,8 @@ async function handle(req: Req): Promise<any> {
       const t: T.Thread = {
         id: T.newId(),
         subject: req.subject ?? (follows ? follows.subject : undefined),
-        sigue: follows?.id,
-        grupo: req.group,
+        follows: follows?.id,
+        group: req.group,
         from: { sessionId: me.sessionId, name: me.name, cwd: me.cwd, human: cfg.human, slackUser: cfg.slack?.userId },
         to,
         state: "pending",
@@ -304,7 +304,7 @@ async function handle(req: Req): Promise<any> {
         const th = await slack.openThread(t);
         if (!th) return { ok: false, error: "couldn't open the thread in Slack" };
         t.slack = th;
-        t.transporte = "slack";
+        t.transport = "slack";
       }
       T.save(t);
       await refreshTranscript(t);
@@ -369,7 +369,7 @@ async function handle(req: Req): Promise<any> {
       };
       t.messages.push(m);
       t.lastActivityAt = now;
-      t.avisado = false;
+      t.silenceWarned = false;
       T.save(t);
 
       const other = T.otherSide(t, req.sessionId);
@@ -397,7 +397,7 @@ async function handle(req: Req): Promise<any> {
           if (ok) await bridge(tt)?.thinkingOn(tt, peer.human ?? peer.name);
           if (!ok) {
             const me = sessById(T.mySide(tt, req.sessionId).sessionId);
-            if (me) await send(me, `[spoochie ${tt.id}] your message did NOT go out ${tt.transporte === "nostr" ? "over Nostr" : "to Slack"}. Don't assume they've read it.`);
+            if (me) await send(me, `[spoochie ${tt.id}] your message did NOT go out ${tt.transport === "nostr" ? "over Nostr" : "to Slack"}. Don't assume they've read it.`);
           }
         });
         const result = await Promise.race([sent, new Promise<null>(r => setTimeout(() => r(null), 8_000))]);
@@ -405,7 +405,7 @@ async function handle(req: Req): Promise<any> {
       }
       await refreshTranscript(t);
       log("say", t.id, req.sessionId, m.kind, m.offTopic?.verdict ?? "-", delivered ? "delivered" : "FAILED");
-      return { ok: true, id: t.id, state: t.state, delivered, offTopic: m.offTopic, transcript: t.transcriptUrl, transport: t.transporte === "nostr" ? "nostr" : "slack" };
+      return { ok: true, id: t.id, state: t.state, delivered, offTopic: m.offTopic, transcript: t.transcriptUrl, transport: t.transport === "nostr" ? "nostr" : "slack" };
     }
 
     /**
@@ -423,7 +423,7 @@ async function handle(req: Req): Promise<any> {
       const key = Cfg.contactKey(who);
       const x = Cfg.own(c.contacts, key);
       if (!x) return { ok: false, error: `"${who}" isn't in your contacts` };
-      const theirs = T.all().filter(t => t.state !== "closed" && (t.from.slackUser === x.id || t.to.slackUser === x.id || t.nostr?.otro === x.npub));
+      const theirs = T.all().filter(t => t.state !== "closed" && (t.from.slackUser === x.id || t.to.slackUser === x.id || t.nostr?.peer === x.npub));
       for (const t of theirs) await closeThread(t, req.reason ?? `${x.name} removed from contacts`, req.sessionId);
       delete c.contacts![key];
       Cfg.save(c);
@@ -437,7 +437,7 @@ async function handle(req: Req): Promise<any> {
     case "close-group": {
       const group = String(req.group ?? "");
       if (!group) return { ok: false, error: "the group is missing" };
-      const theirs = T.all().filter(t => t.grupo === group && t.state !== "closed" && T.isParty(t, req.sessionId));
+      const theirs = T.all().filter(t => t.group === group && t.state !== "closed" && T.isParty(t, req.sessionId));
       if (!theirs.length) return { ok: false, error: `there's no open spoochie in group ${group}` };
       for (const t of theirs) await closeThread(t, req.reason ?? "group closed", req.sessionId);
       return { ok: true, group, closed: theirs.map(t => t.id) };
@@ -621,7 +621,7 @@ function pickSession(t: T.Thread): { pick: SessionRecord | null; others: number 
 
 /** Which way an envelope went out, for the log. It said "posted in Slack" for Nostr too, and
  *  in the 01-10 real test that sent people looking for the answer in the wrong place. */
-const via = (t: T.Thread) => t.transporte === "nostr" ? "via Nostr" : "in Slack";
+const via = (t: T.Thread) => t.transport === "nostr" ? "via Nostr" : "in Slack";
 
 /** The open notice dialogs, by spoochie: one per spoochie, and they close on their own
  *  if the tunnel is accepted from Slack or gets closed. */
@@ -684,7 +684,7 @@ async function assign(t: T.Thread): Promise<string | null> {
   T.save(t);
   // Permanent, scoped consent: this person, this repo. No dialog, but
   // not silent: it's said in the thread, which is where the person sees it later.
-  if (Conf.autoAccepts(Cfg.load(), { slackUser: t.from.slackUser, npub: t.nostr?.otro }, pick.cwd)) {
+  if (Conf.autoAccepts(Cfg.load(), { slackUser: t.from.slackUser, npub: t.nostr?.peer }, pick.cwd)) {
     log("assign", t.id, "-> accepted on its own (trust in", Conf.repoName(pick.cwd) + ")");
     if (bridge(t) && hasThread(t)) await bridge(t)!.notice(t, `:key: accepted without asking: you have set spoochies from ${t.from.human ?? t.from.name} about *${Conf.repoName(pick.cwd)}* to come in on their own. Undo it with \`spoochie trust ${t.from.human ?? t.from.name} --repo ${Conf.repoName(pick.cwd)} --remove\`.`);
     Aud.record("aceptado-solo", t.id, Cfg.load().human ?? "this machine", `from ${t.from.human ?? t.from.name} · repo ${Conf.repoName(pick.cwd)}`);
@@ -695,7 +695,7 @@ async function assign(t: T.Thread): Promise<string | null> {
   // legacy Slack transport already lives in a Slack thread that notifies you.
   const hook = Cfg.load().notices?.slackWebhook;
   // Only a real URL: with the keychain locked the config still says "@llavero".
-  if (hook && /^https?:\/\//.test(hook) && t.transporte === "nostr") void Webhook.post(hook, Webhook.noticeText(t, Dlg.noticeMode()), log).then(ok => { if (ok) log("webhook", t.id, "notice posted to Slack"); });
+  if (hook && /^https?:\/\//.test(hook) && t.transport === "nostr") void Webhook.post(hook, Webhook.noticeText(t, Dlg.noticeMode()), log).then(ok => { if (ok) log("webhook", t.id, "notice posted to Slack"); });
   if (Dlg.noticeMode() === "dialog") {
     queueNotice(t, pick);
     log("assign", t.id, "-> dialog, repo of", pick.name);
@@ -814,7 +814,7 @@ async function onSlackMessage(t: T.Thread, m: T.Msg) {
   const mine = sessById(t.to.sessionId) ? t.to.sessionId : t.from.sessionId;
   const local = sessById(mine);
   if (local && !(await watch(t, m))) {
-    log("slack-in", t.id, m.author, "HELD", m.peligro);
+    log("slack-in", t.id, m.author, "HELD", m.danger);
     await refreshTranscript(t);
     return;
   }
@@ -847,9 +847,9 @@ async function watch(t: T.Thread, m: T.Msg): Promise<boolean> {
   log("watch", t.id, v.verdict, `${Date.now() - started} ms`);
   m.offTopic = { verdict: v.verdict, why: v.why };
   const sender = T.otherSide(t, T.mySide(t, sessById(t.to.sessionId) ? t.to.sessionId : t.from.sessionId).sessionId);
-  if (v.peligro) {
-    m.retenido = "si";
-    m.peligro = v.why;
+  if (v.danger) {
+    m.hold = "held";
+    m.danger = v.why;
     T.save(t);
     const receiver = T.mySide(t, sessById(t.to.sessionId) ? t.to.sessionId : t.from.sessionId);
     if (bridge(t) && hasThread(t)) await bridge(t)!.notice(t, `:no_entry: *held by the watcher*: ${v.why}. <@${receiver.slackUser ?? ""}> type \`release\` in this thread to deliver it, or \`discard\`.`);
@@ -858,14 +858,14 @@ async function watch(t: T.Thread, m: T.Msg): Promise<boolean> {
     if (local) await send(local, `[spoochie ${t.id} | ${t.subject}] a message from ${sender.human ?? sender.name} is HELD by the watcher: ${v.why}. You haven't received it. Your human decides: "release" or "discard" in the Slack thread, or  spoochie release ${t.id}  /  spoochie discard ${t.id}`);
     return false;
   }
-  if (v.verdict !== "dentro") {
+  if (v.verdict !== "on") {
     T.save(t);
     // With a high-trust contact the "off topic" label isn't posted: it's
     // noise when you already know who you're talking to, and noise ends with nobody reading the
     // notices that do matter. Holding what asks for action (above) doesn't depend
     // on trust and won't: see trust.ts.
-    const quiet = Conf.levelOf(Cfg.load(), { slackUser: sender.slackUser, npub: t.nostr?.otro }) === "high" && v.verdict !== "sin vigilar";
-    if (!quiet && bridge(t) && hasThread(t)) await bridge(t)!.notice(t, v.verdict === "sin vigilar" ? `:grey_question: ${v.why}.` : `:warning: the watcher rates it *${v.verdict === "fuera" ? "off topic" : v.verdict === "dudoso" ? "borderline" : v.verdict}*: ${v.why}`);
+    const quiet = Conf.levelOf(Cfg.load(), { slackUser: sender.slackUser, npub: t.nostr?.peer }) === "high" && v.verdict !== "unchecked";
+    if (!quiet && bridge(t) && hasThread(t)) await bridge(t)!.notice(t, v.verdict === "unchecked" ? `:grey_question: ${v.why}.` : `:warning: the watcher rates it *${v.verdict === "off" ? "off topic" : v.verdict === "unsure" ? "borderline" : v.verdict}*: ${v.why}`);
   }
   return true;
 }
@@ -876,8 +876,8 @@ async function release(t: T.Thread, action: "release" | "discard", how: string):
   const local = sessById(mine);
   let n = 0;
   for (const m of t.messages) {
-    if (m.retenido !== "si") continue;
-    m.retenido = action === "release" ? "suelto" : "descartado";
+    if (m.hold !== "held") continue;
+    m.hold = action === "release" ? "released" : "discarded";
     n++;
     if (action === "release" && local) await send(local, withTranscript(t, mine, T.renderMessage(t, m, mine)));
   }
@@ -1013,11 +1013,11 @@ async function closeThread(t: T.Thread, reason: string, bySession?: string, remo
     log("erased", t.id, "local");
     const p = bridge(t);
     if (p && hasThread(t)) {
-      setTimeout(async () => { const n = await p.eraseThread(t); log("erased", t.id, t.transporte ?? "slack", n, "posts"); }, DELETE_REMOTE_AFTER_MS).unref();
+      setTimeout(async () => { const n = await p.eraseThread(t); log("erased", t.id, t.transport ?? "slack", n, "posts"); }, DELETE_REMOTE_AFTER_MS).unref();
     }
   }
   const ap = asides.get(t.id);
-  if (t.copiaDe) { const [origin, copy] = [t.copiaDe, t.to.cwd]; setTimeout(() => { Ap.removeCopy(origin, copy); log("aside", t.id, "copy removed"); }, 60_000).unref(); }
+  if (t.copyOf) { const [origin, copy] = [t.copyOf, t.to.cwd]; setTimeout(() => { Ap.removeCopy(origin, copy); log("aside", t.id, "copy removed"); }, 60_000).unref(); }
   if (ap?.mode === "background") setTimeout(() => Ap.killAside(ap), 15_000).unref();
   if (ap?.mode === "window" && ap.ready) { const r = sessById(ap.sess.sessionId); if (r) await send(r, `This spoochie has ended. You can close this window.`); }
   if (ap) asides.delete(t.id);
@@ -1031,7 +1031,7 @@ async function warnUnread(t: T.Thread, closedBy?: string) {
   // Only for a tunnel that got opened. If you rejected it, reminding you of the message you
   // rejected is exactly the opposite of respecting the decision.
   if (!t.acceptedAt) return;
-  const delivered = t.messages.filter(m => m.retenido !== "si" && m.retenido !== "descartado");
+  const delivered = t.messages.filter(T.passed);
   const last = delivered[delivered.length - 1];
   if (!last) return;
   const mine = sessById(t.to.sessionId) ? t.to.sessionId : t.from.sessionId;
@@ -1078,8 +1078,8 @@ async function tick() {
       continue;
     }
     // Warn before killing it, instead of letting it vanish without a word.
-    if (t.state === "open" && !t.avisado && due - now < T.WARN_BEFORE_MS) {
-      t.avisado = true;
+    if (t.state === "open" && !t.silenceWarned && due - now < T.WARN_BEFORE_MS) {
+      t.silenceWarned = true;
       T.save(t);
       for (const side of [t.from, t.to]) {
         const s = sessById(side.sessionId);
@@ -1153,7 +1153,7 @@ function main() {
   for (const s of liveSessions()) {
     if (!s.aparte || s.socket === Ap.PENDING_SOCKET || s.socket === "(stdin)") continue;
     const th = T.load(s.aparte);
-    asides.set(s.aparte, { id: s.aparte, cwd: s.cwd, mode: "window", sess: s, queue: [], ready: true, dead: false, origin: th?.copiaDe });
+    asides.set(s.aparte, { id: s.aparte, cwd: s.cwd, mode: "window", sess: s, queue: [], ready: true, dead: false, origin: th?.copyOf });
     log("aside", s.aparte, "reattached, window pid", s.pid);
   }
 

@@ -55,7 +55,7 @@ test("the watcher notice travels with the message, it does not replace it", () =
   const m: T.Msg = {
     at: Date.now(), from: "B", author: "claude", kind: "text",
     text: "where do we eat tomorrow",
-    offTopic: { verdict: "fuera", why: "talks about food" },
+    offTopic: { verdict: "off", why: "talks about food" },
   };
   const out = T.renderMessage(t, m, "A");
   expect(out).toContain("where do we eat tomorrow");
@@ -64,7 +64,7 @@ test("the watcher notice travels with the message, it does not replace it", () =
 });
 
 test("an on-topic message carries no notice", () => {
-  const m: T.Msg = { at: Date.now(), from: "B", author: "claude", kind: "text", text: "hello", offTopic: { verdict: "dentro", why: "" } };
+  const m: T.Msg = { at: Date.now(), from: "B", author: "claude", kind: "text", text: "hello", offTopic: { verdict: "on", why: "" } };
   expect(T.renderMessage(thread({ state: "open" }), m, "A")).not.toContain("watcher");
 });
 
@@ -164,7 +164,7 @@ test("if the outsider writes the mark, it is stripped", () => {
 test("the silence notice brings facts and leaves no room to conclude the other side is down", async () => {
   const T = await import("../src/threads.ts");
   const t: any = { id: "s1", subject: "the cli", state: "open", createdAt: 0, lastActivityAt: 0, acceptedAt: Date.UTC(2026, 8, 4, 15, 58), context: {},
-    from: { sessionId: "A", name: "a", cwd: "/a", human: "Edu" }, to: { sessionId: "slack:U1", name: "Sam", cwd: "(otra maquina)", human: "Sam" },
+    from: { sessionId: "A", name: "a", cwd: "/a", human: "Edu" }, to: { sessionId: "slack:U1", name: "Sam", cwd: "(other machine)", human: "Sam" },
     messages: [{ at: Date.UTC(2026, 8, 4, 16, 6), from: "A", author: "claude", kind: "text", text: "still here" }] };
   const a = T.renderNotice(t, 180, "A");
   expect(a).toContain("went out at 16:06 UTC");
@@ -188,7 +188,7 @@ test("purge keeps the envelope and takes the messages, the spool and the transcr
   T.purge(t, { spool, transcript });
   const p = T.load("pg1")!;
   expect(p.messages).toEqual([]);
-  expect(p.borrado).toBeGreaterThan(0);
+  expect(p.erasedAt).toBeGreaterThan(0);
   expect(p.subject).toBe("the button");
   expect(p.closeReason).toBe("resolved");
   expect(p.transcriptUrl).toBeUndefined();
@@ -217,7 +217,7 @@ test("a message from a group spoochie says which group it comes from", async () 
   // Without a group, as always.
   expect(renderMessage(base, m, "B")).toContain("[spoochie k1 | the modal]");
   // With a group, so whoever asked three people knows which of the three answers this is.
-  expect(renderMessage({ ...base, grupo: "gabc" }, m, "B")).toContain("[spoochie k1 | group gabc | the modal]");
+  expect(renderMessage({ ...base, group: "gabc" }, m, "B")).toContain("[spoochie k1 | group gabc | the modal]");
 });
 
 test("asking several people is N 1:1 tunnels, not a channel", async () => {
@@ -353,4 +353,49 @@ test("pending spoochies are counted per person, and only pending ones", () => {
   expect(T.pendingFrom("slack:U_FLOOD")).toBe(T.MAX_PENDING_PER_PERSON);
   // And the limit is per person, not global: someone else can open theirs.
   expect(T.roomForAnotherFrom("slack:U_OTHER")).toBe(true);
+});
+
+/**
+ * Up to 0.10 thread files had Spanish keys and some Spanish values. One written then has
+ * to load with nothing lost, and the next save writes only the English names.
+ */
+test("a thread file from 0.10, with its Spanish keys and values, loads whole and saves in English", async () => {
+  const { writeFileSync, readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { THREADS_DIR, ensureDirs } = await import("../src/paths.ts");
+  ensureDirs();
+  const old = {
+    id: "old10", subject: "the modal", state: "open", createdAt: 1, lastActivityAt: 2, context: {},
+    from: { sessionId: "slack:U_ANA", name: "Ana", cwd: "(otra maquina)", human: "Ana" },
+    to: { sessionId: "slack:U_ME", name: "yo", cwd: "(esta maquina)" },
+    copiaDe: "/repo", versionOtro: "0.10.0", avisoVersion: true, avisado: true, borrado: 9,
+    transporte: "nostr", sigue: "ab12", grupo: "gx",
+    slack: { channel: "C1", ts: "1.2", aviso: { channel: "D1", ts: "3.4" } },
+    nostr: { otro: "f".repeat(64), relays: ["wss://a"], enviados: [{ id: "e1", wsk: "k1" }] },
+    messages: [
+      { at: 1, from: "A", author: "claude", kind: "text", text: "a", retenido: "si", peligro: "asks to run a script", firma: "sin-firma", offTopic: { verdict: "sin vigilar", why: "no answer" } },
+      { at: 2, from: "A", author: "claude", kind: "text", text: "b", retenido: "suelto", firma: "vieja", offTopic: { verdict: "fuera", why: "food" } },
+      { at: 3, from: "A", author: "claude", kind: "text", text: "c", retenido: "descartado", firma: "nueva", offTopic: { verdict: "dudoso", why: "?" } },
+    ],
+  };
+  writeFileSync(join(THREADS_DIR, "old10.json"), JSON.stringify(old));
+  const t = T.load("old10")!;
+  expect(t).toMatchObject({
+    copyOf: "/repo", peerVersion: "0.10.0", versionWarned: true, silenceWarned: true, erasedAt: 9,
+    transport: "nostr", follows: "ab12", group: "gx",
+    slack: { channel: "C1", ts: "1.2", notice: { channel: "D1", ts: "3.4" } },
+    nostr: { peer: "f".repeat(64), relays: ["wss://a"], sent: [{ id: "e1", wsk: "k1" }] },
+    from: { cwd: "(other machine)" }, to: { name: "me", cwd: "(this machine)" },
+  });
+  expect(t.messages.map(m => [m.hold, m.signature, m.offTopic?.verdict])).toEqual([
+    ["held", "unsigned", "unchecked"], ["released", "old", "off"], ["discarded", "new", "unsure"],
+  ]);
+  expect(t.messages[0].danger).toBe("asks to run a script");
+  expect(T.all().find(x => x.id === "old10")?.nostr?.peer).toBe("f".repeat(64));
+
+  T.save(t);
+  const text = readFileSync(join(THREADS_DIR, "old10.json"), "utf8");
+  for (const k of ["copiaDe", "versionOtro", "avisado", "borrado", "transporte", "sigue", "grupo", "aviso", "otro", "enviados", "retenido", "peligro", "firma", "maquina", "sin vigilar", "dudoso"]) {
+    expect(text).not.toContain(k);
+  }
 });

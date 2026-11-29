@@ -335,7 +335,7 @@ export class NostrBridge {
       // If it is an invite there is no thread to say it in yet, and over Nostr there is
       // nowhere else: it stays in the daemon log and `spoochie doctor` surfaces it.
       const t0 = T.load(a.envelope.id);
-      if (t0) await this.cb.onMessage(t0, { at: Date.now(), from: t0.from.sessionId === `nostr:${a.from}` ? t0.from.sessionId : t0.to.sessionId, author: "claude", kind: "text", text: `[spoochie] A message from the other machine was not delivered: ${reading.reason}`, firma: "ok" });
+      if (t0) await this.cb.onMessage(t0, { at: Date.now(), from: t0.from.sessionId === `nostr:${a.from}` ? t0.from.sessionId : t0.to.sessionId, author: "claude", kind: "text", text: `[spoochie] A message from the other machine was not delivered: ${reading.reason}`, signature: "ok" });
       return;
     }
     Cfg.touchContact({ npub: a.from });
@@ -343,14 +343,14 @@ export class NostrBridge {
     if (a.envelope.kind === "grupo") { await this.cb.onRoster?.(a.from, a.text); return; }
     if (a.envelope.kind === "file") { await this.chunk(a); return; }
     const t = T.load(a.envelope.id);
-    if (!t || t.transporte !== "nostr" || t.nostr?.otro !== a.from) return;
+    if (!t || t.transport !== "nostr" || t.nostr?.peer !== a.from) return;
     // An envelope arriving after close (relays do not keep order) does not bring the
     // thread back: it is already purged, and putting a message back in breaks "deleted on close".
     if (t.state === "closed") { this.cb.log("nostr", t.id, "envelope after close; dropped"); return; }
     if (a.envelope.kind === "accept") { await this.cb.onRemoteAccept(t, "on the other machine"); return; }
     if (a.envelope.kind === "close") { await this.cb.onClose(t, a.text || "closed by the other side"); return; }
     if (a.envelope.kind === "notice") return;
-    await this.cb.onMessage(t, { at: Date.now(), from: t.from.sessionId === `nostr:${a.from}` ? t.from.sessionId : t.to.sessionId, author: "claude", kind: a.envelope.kindOfMsg ?? "text", text: a.text, firma: "ok" });
+    await this.cb.onMessage(t, { at: Date.now(), from: t.from.sessionId === `nostr:${a.from}` ? t.from.sessionId : t.to.sessionId, author: "claude", kind: a.envelope.kindOfMsg ?? "text", text: a.text, signature: "ok" });
   }
 
   /**
@@ -395,16 +395,16 @@ export class NostrBridge {
       id: a.envelope.id,
       subject: T.outsideSubject(a.envelope.subject ?? a.subject),
       // The name comes from the contacts, not from the envelope: see `displayName`.
-      from: { sessionId: `nostr:${a.from}`, name, cwd: "(otra maquina)", human: name, slackUser: contact.id.startsWith("nostr:") ? undefined : contact.id },
-      to: { sessionId: `nostr:${this.pk}`, name: "yo", cwd: "(esta maquina)", slackUser: Cfg.load().slack?.userId },
+      from: { sessionId: `nostr:${a.from}`, name, cwd: "(other machine)", human: name, slackUser: contact.id.startsWith("nostr:") ? undefined : contact.id },
+      to: { sessionId: `nostr:${this.pk}`, name: "me", cwd: "(this machine)", slackUser: Cfg.load().slack?.userId },
       state: "pending", createdAt: now, lastActivityAt: now,
       context: T.outsideContext(a.envelope.context),
-      transporte: "nostr",
-      nostr: { otro: a.from, relays: a.envelope.relays ?? contact.relays ?? DEFAULT_RELAYS, enviados: [] },
+      transport: "nostr",
+      nostr: { peer: a.from, relays: a.envelope.relays ?? contact.relays ?? DEFAULT_RELAYS, sent: [] },
       messages: [],
     };
     T.save(t);
-    await this.cb.onMessage(t, { at: now, from: t.from.sessionId, author: "claude", kind: "text", text: a.text || "(the opening message arrived empty)", firma: "ok" });
+    await this.cb.onMessage(t, { at: now, from: t.from.sessionId, author: "claude", kind: "text", text: a.text || "(the opening message arrived empty)", signature: "ok" });
     await this.deliverReady(t);
   }
 
@@ -426,7 +426,7 @@ export class NostrBridge {
     const raw = Buffer.from(a.text, "base64");
     if (raw.length > CHUNK) { this.cb.log("nostr", "chunk bigger than a chunk; ignored", f.name, raw.length); return; }
     const t = T.load(a.envelope.id);
-    if (t && (t.transporte !== "nostr" || t.nostr?.otro !== a.from || t.state === "closed")) return;
+    if (t && (t.transport !== "nostr" || t.nostr?.peer !== a.from || t.state === "closed")) return;
     if (!t && T.alreadySeen(a.envelope.id)) return;
     const dir = join(SPOOL, a.envelope.id, PARTS, f.fid);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -454,9 +454,9 @@ export class NostrBridge {
     rmSync(ready, { force: true });
     if (!paths.length) return;
     await this.cb.onMessage(t, {
-      at: Date.now(), from: t.from.sessionId === `nostr:${t.nostr?.otro}` ? t.from.sessionId : t.to.sessionId, author: "claude", kind: "text",
+      at: Date.now(), from: t.from.sessionId === `nostr:${t.nostr?.peer}` ? t.from.sessionId : t.to.sessionId, author: "claude", kind: "text",
       text: `I'm leaving you ${paths.length === 1 ? "a file" : `${paths.length} files`} through the tunnel. They are already on this machine, open them if you like.`,
-      files: paths, firma: "ok",
+      files: paths, signature: "ok",
     });
   }
 
@@ -476,21 +476,21 @@ export class NostrBridge {
 
   private async send(t: T.Thread, envelope: Envelope, text: string): Promise<boolean> {
     if (!t.nostr) return false;
-    const { wrap, wsk } = wrapEnvelope(this.sk, t.nostr.otro, envelope, text);
+    const { wrap, wsk } = wrapEnvelope(this.sk, t.nostr.peer, envelope, text);
     if (!(await this.deliver(t.nostr.relays, wrap, false))) {
       this.cb.log("nostr", "none of the other side's relays took it", t.nostr.relays.join(" "));
       return false;
     }
     const fresh = T.load(t.id) ?? t;
-    fresh.nostr = { ...(fresh.nostr ?? t.nostr), enviados: [...(fresh.nostr?.enviados ?? []), { id: wrap.id, wsk }] };
+    fresh.nostr = { ...(fresh.nostr ?? t.nostr), sent: [...(fresh.nostr?.sent ?? []), { id: wrap.id, wsk }] };
     T.save(fresh);
     return true;
   }
 
   /** Opens a spoochie to another machine: the invite is the first envelope. */
   async openThread(t: T.Thread, otherPk: string, relays: string[]): Promise<boolean> {
-    t.transporte = "nostr";
-    t.nostr = { otro: otherPk, relays: relays.length ? relays : DEFAULT_RELAYS, enviados: [] };
+    t.transport = "nostr";
+    t.nostr = { peer: otherPk, relays: relays.length ? relays : DEFAULT_RELAYS, sent: [] };
     const ok = await this.send(t, { v: PROTOCOL, id: t.id, kind: "invite", subject: t.subject, fromName: t.from.human ?? t.from.name, context: t.context, relays: this.relays }, t.messages[0]?.text ?? "");
     if (ok) await this.sendFiles(T.load(t.id) ?? t, t.messages[0]?.files);
     return ok;
@@ -515,7 +515,7 @@ export class NostrBridge {
   /** Asks the relays to delete everything this side sent for this spoochie. */
   async eraseThread(t: T.Thread): Promise<number> {
     let n = 0;
-    for (const e of t.nostr?.enviados ?? []) {
+    for (const e of t.nostr?.sent ?? []) {
       try { await Promise.any(this.pool.publish([...new Set([...t.nostr!.relays, ...this.relays])], deletionRequest(e.id, e.wsk))); n++; } catch {}
     }
     return n;

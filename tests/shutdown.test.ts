@@ -21,7 +21,7 @@ test("a new config has none of the new features turned on", () => {
   // Keychain: the secrets stay where they were until `spoochie llavero on` is run.
   expect(c.keys?.priv).toBeUndefined();
   // Groups and continuations: they only exist if the flag is asked for.
-  expect((c as any).grupo).toBeUndefined();
+  expect((c as any).group).toBeUndefined();
 });
 
 test("the three things that DO ship on are controls, not features", async () => {
@@ -143,7 +143,7 @@ test("on startup the daemon sweeps closed threads that still keep text", async (
   try {
     const withText = (f: string) => JSON.parse(readFileSync(f, "utf8")).messages.filter((m: { text?: string }) => m.text).length;
     expect(await hasta(() => withText(file) === 0)).toBe(true);
-    expect(JSON.parse(readFileSync(file, "utf8")).borrado).toBeTruthy();
+    expect(JSON.parse(readFileSync(file, "utf8")).erasedAt).toBeTruthy();
     expect(withText(live)).toBe(1);
   } finally {
     d.kill("SIGKILL");

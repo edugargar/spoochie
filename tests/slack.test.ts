@@ -47,10 +47,10 @@ test("what the person says is told apart from what their Claude says", () => {
 });
 
 test("the watcher notice also shows in Slack, without hiding the message", () => {
-  const b = flat(messageBlocks(t, msg({ text: "where do we eat", offTopic: { verdict: "fuera", why: "food" } })));
+  const b = flat(messageBlocks(t, msg({ text: "where do we eat", offTopic: { verdict: "off", why: "food" } })));
   expect(b).toContain("where do we eat");
   expect(b).toContain("off topic");
-  expect(flat(messageBlocks(t, msg({ offTopic: { verdict: "dentro", why: "" } })))).not.toContain("watcher");
+  expect(flat(messageBlocks(t, msg({ offTopic: { verdict: "on", why: "" } })))).not.toContain("watcher");
 });
 
 test("a patch goes in a code block and warns that nobody applies it for you", () => {
@@ -120,7 +120,7 @@ test("the text travels in the blocks and comes back whole, without the envelope"
 });
 
 test("only content blocks count: the signature and notices do not", () => {
-  const blocks = messageBlocks(t, msg({ text: "the catch does not reset", offTopic: { verdict: "fuera", why: "x" } }));
+  const blocks = messageBlocks(t, msg({ text: "the catch does not reset", offTopic: { verdict: "off", why: "x" } }));
   const body = bodyFromBlocks(blocks as any);
   expect(body).toBe("the catch does not reset");
   expect(body).not.toContain("their Claude");
@@ -227,7 +227,7 @@ test("the thread of a spoochie I open goes to a group we both see, and the recei
   const { b, calls } = openingBridge();
   const r = await b.openThread(t);
   // And where the DM notice landed is saved, so it can be deleted on close.
-  expect(r).toEqual({ channel: "G_GROUP", ts: "200.000", aviso: { channel: "D_SAM", ts: "201.000" } });
+  expect(r).toEqual({ channel: "G_GROUP", ts: "200.000", notice: { channel: "D_SAM", ts: "201.000" } });
   const opened = calls.filter(l => l.method === "conversations.open").map(l => l.body.users);
   expect(opened).toContain("U_SAM");
   expect(opened).toContain("U_EDU,U_SAM");
@@ -344,7 +344,7 @@ test("the close reason reaches the other side as the sender posts it", async () 
   }
 });
 
-test("borrarHilo deletes what the bot posted (messages, files, root and notice) and leaves what a person wrote", async () => {
+test("eraseThread deletes what the bot posted (messages, files, root and notice) and leaves what a person wrote", async () => {
   const b: any = new (SlackBridge as any)("xoxp-fake", "xoxb-fake", "U_EDU", async () => {}, async () => {}, async () => {});
   b.botUserId = "UBOT";
   const deleted: string[] = [];
@@ -355,7 +355,7 @@ test("borrarHilo deletes what the bot posted (messages, files, root and notice) 
     { ts: "0.4", bot_id: "B1", text: "from the bot again" },
   ] });
   b.call = async (method: string, body: any) => { deleted.push(`${method}:${body.ts ?? body.file}`); return {}; };
-  const n = await b.eraseThread({ ...t, slack: { channel: "G1", ts: "0.1", aviso: { channel: "D_SAM", ts: "9.9" } } });
+  const n = await b.eraseThread({ ...t, slack: { channel: "G1", ts: "0.1", notice: { channel: "D_SAM", ts: "9.9" } } });
   expect(deleted).toEqual(["files.delete:F1", "chat.delete:0.2", "chat.delete:0.4", "chat.delete:0.1", "chat.delete:9.9"]);
   expect(n).toBe(4);
 });
@@ -388,7 +388,7 @@ test("a hola over Slack brings the other side's Nostr key and lands in contacts;
   ] });
   b.inboxCursor = "0";
   await b.discover();
-  expect(received).toEqual([{ from: "U_SAM", name: "Sam", np: "b".repeat(64), r: ["wss://sam"], verdict: "sin-firma" }]);
+  expect(received).toEqual([{ from: "U_SAM", name: "Sam", np: "b".repeat(64), r: ["wss://sam"], verdict: "unsigned" }]);
 });
 
 /**

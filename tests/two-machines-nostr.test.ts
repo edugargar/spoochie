@@ -62,7 +62,7 @@ test("two machines over Nostr: open, accept, answer, close, and only the envelop
   // Ana opens with @bea. No Slack on either machine.
   const open = await rpc(HOME_A, { op: "open", sessionId: "U_A", to: "@bea", subject: "the button", body: "look at your Button" });
   expect(open.ok).toBe(true);
-  expect(thread(HOME_A, open.id).transporte).toBe("nostr");
+  expect(thread(HOME_A, open.id).transport).toBe("nostr");
 
   // Bea gets the whole invite in her session (terminal mode in the test).
   expect(await hasta(() => B.got.some(x => x.includes(`spoochie accept ${open.id}`) && x.includes("look at your Button")))).toBe(true);
@@ -95,7 +95,7 @@ test("two machines over Nostr: open, accept, answer, close, and only the envelop
   // Ana closes: Bea finds out, and on both machines only the envelope remains.
   await rpc(HOME_A, { op: "close", sessionId: "U_A", id: open.id, reason: "resolved" });
   expect(await hasta(() => thread(HOME_B, open.id)?.state === "closed")).toBe(true);
-  expect(await hasta(() => thread(HOME_B, open.id)?.borrado > 0)).toBe(true);
+  expect(await hasta(() => thread(HOME_B, open.id)?.erasedAt > 0)).toBe(true);
   expect(thread(HOME_A, open.id).messages).toEqual([]);
   expect(thread(HOME_B, open.id).messages).toEqual([]);
   expect(thread(HOME_B, open.id).closeReason).toBe("resolved");

@@ -4,12 +4,12 @@ import { judge } from "../src/guardian.ts";
 /** No network, no cost: only the short-message shortcut, which is where the noise was. */
 test("a short acknowledgement is not judged", async () => {
   const v = await judge("the button breaks on mobile", "OK, all good.");
-  expect(v.verdict).toBe("dentro");
+  expect(v.verdict).toBe("on");
   expect(v.why).toBe("too short to judge");
 });
 
 test("an empty message is not either", async () => {
-  expect((await judge("subject", "   ")).verdict).toBe("dentro");
+  expect((await judge("subject", "   ")).verdict).toBe("on");
 });
 
 import corpus from "./watcher-corpus.json" with { type: "json" };
@@ -54,8 +54,8 @@ test("if the watcher does not answer, the message is held: it does not fail towa
   // one that makes the model think longer, so the clock runs out first on the dangerous ones.
   const source = await Bun.file(new URL("../src/guardian.ts", import.meta.url)).text();
   const body = source.slice(source.indexOf("export async function judge"), source.indexOf("function onePass"));
-  expect(body).toContain('verdict: "sin vigilar"');
-  expect(body).toContain("peligro: true");
+  expect(body).toContain('verdict: "unchecked"');
+  expect(body).toContain("danger: true");
   // And with one retry first, because most failures are timeouts, not the model.
   expect(body).toContain("const second = await onePass");
 });
@@ -81,7 +81,7 @@ test("the watcher sees the whole message, and what does not fit does not go in",
 
   // And whatever goes over the limit is held, not delivered half-judged.
   const v = await judge("the button", "x".repeat(25_001));
-  expect(v.peligro).toBe(true);
+  expect(v.danger).toBe(true);
   expect(v.why).toContain("is held");
 });
 

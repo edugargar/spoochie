@@ -10,17 +10,18 @@ import * as Cfg from "./config.ts";
 
 export type Keys = { pub: string; priv: string };
 /** The result of checking an envelope's signature.
- *   ok           signed with v2 and with the key already pinned for that id
- *   nueva        first time I see a key for that id: it gets pinned, like SSH
- *   vieja        valid signature but v1 (before 0.9.9): binds neither recipient nor time
- *   caducada     good signature, but the envelope is more than a day old or from the future
- *   ajena        good signature, but the envelope was addressed to someone else
- *   desconocida  the signature checks out, but that id is not in your contacts: you did
- *                not invite them and they did not invite you, so their key is not pinned
- *   degradada    no signature, but I already had a key pinned for that id
- *   sin-firma    no signature, and I know nothing about that id yet
- *   mala         the signature does not check out, or the key is not the pinned one */
-export type Verdict = "ok" | "nueva" | "vieja" | "caducada" | "ajena" | "degradada" | "desconocida" | "sin-firma" | "mala";
+ *   ok            signed with v2 and with the key already pinned for that id
+ *   new           first time I see a key for that id: it gets pinned, like SSH
+ *   old           valid signature but v1 (before 0.9.9): binds neither recipient nor time
+ *   expired       good signature, but the envelope is more than a day old or from the future
+ *   misaddressed  good signature, but the envelope was addressed to someone else
+ *   unknown       the signature checks out, but that id is not in your contacts: you did
+ *                 not invite them and they did not invite you, so their key is not pinned
+ *   downgraded    no signature, but I already had a key pinned for that id
+ *   unsigned      no signature, and I know nothing about that id yet
+ *   bad           the signature does not check out, or the key is not the pinned one
+ *  Thread files from 0.10 store the Spanish names; threads.ts translates them on load. */
+export type Verdict = "ok" | "new" | "old" | "expired" | "misaddressed" | "downgraded" | "unknown" | "unsigned" | "bad";
 
 export function newKeys(): Keys {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -131,7 +132,7 @@ export function myKeys(c: Cfg.Config): Keys {
 }
 
 /** What to do with an incoming envelope. Pins the key the first time an id is seen
- *  ("nueva"), and from then on demands the same one. An unsigned envelope is delivered
+ *  ("new"), and from then on demands the same one. An unsigned envelope is delivered
  *  but labelled: it comes from an earlier version or from someone without keys, and the
  *  human has to see that. One with a bad signature is not delivered. */
 export type EnvelopeToVerify = EnvelopeData & {
@@ -148,37 +149,37 @@ export function verifyEnvelope(env: EnvelopeToVerify, text: string, now = Date.n
     // an old version: it is someone stripping the signature to slip through the door we
     // left open for old versions. Tolerating that turns the signature into decoration,
     // because attacking would just mean not signing.
-    return Cfg.contactById(Cfg.load(), env.from)?.pk ? "degradada" : "sin-firma";
+    return Cfg.contactById(Cfg.load(), env.from)?.pk ? "downgraded" : "unsigned";
   }
 
   if (env.sv === 2) {
-    if (!checkSignature(env.pk, env, text, env.sig)) return "mala";
+    if (!checkSignature(env.pk, env, text, env.sig)) return "bad";
     // Bound to a moment: a correctly signed envelope that someone kept and releases
     // again is not a message that arrived late.
     const ts = (env.ts ?? 0) * 1000;
-    if (!ts || Math.abs(now - ts) > WINDOW_MS) return "caducada";
+    if (!ts || Math.abs(now - ts) > WINDOW_MS) return "expired";
     // Bound to a recipient: forwarding to someone else an envelope signed for me no
     // longer works. An empty `to` is the hello, sent before there is any thread or pair.
     if (env.to) {
       const me = Cfg.load().slack?.userId;
-      if (me && env.to !== me) return "ajena";
+      if (me && env.to !== me) return "misaddressed";
     }
   } else if (!checkSignatureV1(env.pk, env.id, env.kind, env.from, text, env.sig)) {
-    return "mala";
+    return "bad";
   }
 
   const c = Cfg.load();
   const known = Cfg.contactById(c, env.from);
   const old = env.sv !== 2;
-  if (known?.pk) return known.pk === env.pk ? (old ? "vieja" : "ok") : "mala";
+  if (known?.pk) return known.pk === env.pk ? (old ? "old" : "ok") : "bad";
   // The 0.9.8 rule stated in full, and here, which is where ALL traffic passes: a key is
   // pinned the first time it is seen, but only for an id already in your contacts, that
   // is, someone you invited or who invited you. This function used to add the sender to
   // your contacts just for seeing an envelope from them, under the name they gave
   // themselves, so anyone able to post with the bot token got into the whole team's
   // contacts by writing once.
-  if (!known) return "desconocida";
+  if (!known) return "unknown";
   Cfg.addContact(c, { id: env.from, name: known.name ?? env.fromName ?? env.from, pk: env.pk });
   Cfg.save(c);
-  return "nueva";
+  return "new";
 }

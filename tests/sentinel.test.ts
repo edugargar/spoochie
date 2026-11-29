@@ -21,9 +21,9 @@ test("if it already answered, it goes quiet in peace", () => {
 });
 
 test("a message held by the watcher isn't waiting for an answer: it waits for its human", () => {
-  const t = thread([msg("THEM"), msg("ME"), msg("THEM", { retenido: "si" })]);
+  const t = thread([msg("THEM"), msg("ME"), msg("THEM", { hold: "held" })]);
   expect(judgeTurn(t, "ME", false).decision).toBeUndefined();
-  const discarded = thread([msg("THEM"), msg("ME"), msg("THEM", { retenido: "descartado" })]);
+  const discarded = thread([msg("THEM"), msg("ME"), msg("THEM", { hold: "discarded" })]);
   expect(judgeTurn(discarded, "ME", false).decision).toBeUndefined();
 });
 

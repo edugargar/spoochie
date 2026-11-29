@@ -56,16 +56,16 @@ test("a hello over Slack only gets in signed with the already pinned key, or fro
   Cfg.addContact(c, { id: "U_BEA", name: "Bea", pk: "PK_BEA" });
   Cfg.addContact(c, { id: "U_SAM", name: "Sam" });
   // Unsigned or with a forged signature: no, even if the id is known. That is how it was before 07-09.
-  expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_X, verdict: "sin-firma" })).toMatchObject({ ok: false });
-  expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_X, verdict: "mala" })).toMatchObject({ ok: false });
+  expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_X, verdict: "unsigned" })).toMatchObject({ ok: false });
+  expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_X, verdict: "bad" })).toMatchObject({ ok: false });
   expect((Cfg.contactById(c, "U_BEA") as any).npub).toBeUndefined();
   // An id not in the contacts does not get added just for signing correctly the first time.
-  expect(helloBySlack(c, { from: "U_NADIE", name: "Nadie", np: K_X, verdict: "nueva" })).toMatchObject({ ok: false });
+  expect(helloBySlack(c, { from: "U_NADIE", name: "Nadie", np: K_X, verdict: "new" })).toMatchObject({ ok: false });
   expect(Cfg.contactById(c, "U_NADIE")).toBeNull();
   // Signed with Bea's pinned key: gets in.
   expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_BEA, verdict: "ok" })).toMatchObject({ ok: true, binding: "new" });
   // Sam is in the contacts with no pinned key: their first signature counts (as with their envelopes).
-  expect(helloBySlack(c, { from: "U_SAM", name: "Sam", np: K_SAM, verdict: "nueva" })).toMatchObject({ ok: true });
+  expect(helloBySlack(c, { from: "U_SAM", name: "Sam", np: K_SAM, verdict: "new" })).toMatchObject({ ok: true });
   // And once there is a key, nobody changes it over Slack even with a good signature.
   expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_X, verdict: "ok" })).toMatchObject({ ok: false });
   expect((Cfg.contactById(c, "U_BEA") as any).npub).toBe(K_BEA);

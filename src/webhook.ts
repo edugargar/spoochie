@@ -23,7 +23,7 @@ const plain = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").repl
  */
 export function noticeText(t: T.Thread, mode: Mode): string {
   const who = plain(t.from.human ?? t.from.name);
-  const held = t.messages[0]?.retenido === "si";
+  const held = t.messages[0]?.hold === "held";
   const where = mode === "dialog" ? "Answer in the notice on your Mac." : "It is waiting in your Claude Code session.";
   return held
     ? `${who} opened a spoochie with you. The guardian held the first message, so the subject is not repeated here. ${where}`

@@ -130,7 +130,7 @@ test("what comes in the string has a shape and a size, or it does not get in", (
   // The name ends up in the contacts and in the notice headline: the inviter does not choose how much room it takes.
   expect(base({ id: "U1", name: "N".repeat(5000) })?.i?.name.length).toBe(60);
   // The ed25519 key is an SPKI in base64. Any string used to get pinned anyway, and from
-  // then on every signed envelope from that person came out "mala" without anyone knowing why.
+  // then on every signed envelope from that person came out "bad" without anyone knowing why.
   expect(base({ id: "U1", name: "x", pk: "not a key" })?.i?.pk).toBeUndefined();
   expect(base({ id: "U1", name: "x", pk: newKeys().pub })?.i?.pk).toBeString();
   // And a nonce that does not look like a nonce does not travel either.

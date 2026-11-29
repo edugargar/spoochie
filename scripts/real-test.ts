@@ -346,7 +346,7 @@ async function main() {
     `I only use the constant in src/client.ts and can't see her code. When she answers, write just that number ` +
     `to ${RECEIVED} and close the spoochie.`, rootOf("ana"));
   const opened = await until(() => threads(HOME_A)[0], 240_000, 2000);
-  step(Boolean(opened), "Ana's Claude opens the spoochie", opened ? `thread ${opened.id}, ${opened.transporte ?? "?"}` : "");
+  step(Boolean(opened), "Ana's Claude opens the spoochie", opened ? `thread ${opened.id}, ${opened.transport ?? opened.transporte ?? "?"}` : "");
   if (!opened) throw new Error("Ana didn't open");
   threadIds.push(opened.id);
   const arrived = await until(() => threads(HOME_B).find(t => t.id === opened.id), 120_000, 1000);

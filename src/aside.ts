@@ -206,7 +206,7 @@ export function firstTurn(t: T.Thread, sessionId: string, cli = cliCommand(), cw
     ? `from ${cwd}, which is a CLEAN COPY of ${origin} at its HEAD (git worktree). Whatever is not committed there (local changes, .env) is not here: if someone asks about it, say so.`
     : `from ${cwd}.`;
   // "si" and "descartado" are values stored in the thread file.
-  const history = t.messages.filter(m => m.retenido !== "si" && m.retenido !== "descartado")
+  const history = t.messages.filter(T.passed)
     .map(m => T.renderMessage(t, m, sessionId)).join("\n\n");
   return [
     `You are the Claude handling spoochie ${t.id} on behalf of ${T.mySide(t, sessionId).human ?? "your human"}, ${where}`,
