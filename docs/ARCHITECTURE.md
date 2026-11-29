@@ -128,7 +128,7 @@ into that session as a turn instead, and its Claude asks you.
 - On macOS the window is Terminal.app, opened with `open`, which needs no permissions.
   Anywhere a window cannot be opened (Linux without a desktop, `SPOOCHIE_WINDOW=background`)
   the side Claude runs headless as `claude -p`, with its output in
-  `~/.claude/spoochie/aparte/<id>.log`.
+  `~/.claude/spoochie/aside/<id>.log`.
 - `--here` on `accept` or `take` keeps the old behaviour: that session answers itself.
 - `spoochie config --aside off` turns the side Claude off for good.
 - Where it runs is posted in the Slack thread, not in your terminals.

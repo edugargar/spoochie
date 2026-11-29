@@ -9,7 +9,7 @@
  *
  * If there is no way to open a window (Linux without a desktop, tests, or the window
  * does not register in time) the aside runs in the background as `claude -p`, with its
- * log in ~/.claude/spoochie/aparte/<id>.log. Same Claude, same leash, no screen.
+ * log in ~/.claude/spoochie/aside/<id>.log. Same Claude, same leash, no screen.
  *
  * Read-only for real: no Edit, no Write, no loose Bash. All it can run is read-only git
  * and the spoochie subcommands that neither open nor release anything. In the window,
@@ -24,8 +24,10 @@ import * as T from "./threads.ts";
 import { register, type SessionRecord } from "./registry.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-// "aparte" is a directory on disk, shared with 0.9.10 installs.
-export const ASIDE_DIR = join(ROOT, "aparte");
+/** Was `aparte` up to 0.10. It is not moved: a copy in there is a git worktree, and
+ *  moving one breaks its link to the checkout. A thread stores its copy's full path, so a
+ *  copy made by 0.10 is still removed from where it is when its spoochie closes. */
+export const ASIDE_DIR = join(ROOT, "aside");
 
 /** How the aside Claude invokes spoochie: the same executable this daemon runs. */
 export function cliCommand(): string {
@@ -205,7 +207,6 @@ export function firstTurn(t: T.Thread, sessionId: string, cli = cliCommand(), cw
   const where = origin
     ? `from ${cwd}, which is a CLEAN COPY of ${origin} at its HEAD (git worktree). Whatever is not committed there (local changes, .env) is not here: if someone asks about it, say so.`
     : `from ${cwd}.`;
-  // "si" and "descartado" are values stored in the thread file.
   const history = t.messages.filter(T.passed)
     .map(m => T.renderMessage(t, m, sessionId)).join("\n\n");
   return [
@@ -378,15 +379,14 @@ export function killAside(a: Aside) {
 
 /**
  * A clean copy of the repo for the aside to work in: `git worktree add --detach` of
- * HEAD in ~/.claude/spoochie/aparte/<id>-copia. It shares objects with the checkout
+ * HEAD in ~/.claude/spoochie/aside/<id>-copy. It shares objects with the checkout
  * (no duplicate .git), takes as long as a checkout, and nothing uncommitted travels.
- * If the directory is not a git repo, null: it is handled in place. The `-copia` suffix
- * stays as it is on disk.
+ * If the directory is not a git repo, null: it is handled in place.
  */
 export function worktreeCopy(cwd: string, id: string): string | null {
   try { execFileSync("git", ["-C", cwd, "rev-parse", "--git-dir"], { stdio: "ignore" }); } catch { return null; }
   mkdirSync(ASIDE_DIR, { recursive: true, mode: 0o700 });
-  const dest = join(ASIDE_DIR, `${id}-copia`);
+  const dest = join(ASIDE_DIR, `${id}-copy`);
   try {
     rmSync(dest, { recursive: true, force: true });
     execFileSync("git", ["-C", cwd, "worktree", "prune"], { stdio: "ignore" });
