@@ -113,7 +113,9 @@ export function bindKey(c: Cfg.Config, p: { id: string; name: string; npub: stri
 /** `grupo`: the invite that let this hello in was for that group (groups.ts); the daemon adds them to it. */
 /** `changed`: the refusal wrote to the config (a wrong code counted, or the invite deleted),
  *  so the caller saves even though nobody got in. */
-export type Decision = { ok: true; id: string; name: string; vinculo: Binding; grupo?: string } | { ok: false; motivo: string; changed?: boolean };
+/** `noCode`: the invite needs a code and the hello carried none, which is a joiner older than
+ *  0.10. Their own screen said the join worked, so the inviter is the one who has to be told. */
+export type Decision = { ok: true; id: string; name: string; vinculo: Binding; grupo?: string } | { ok: false; motivo: string; changed?: boolean; noCode?: boolean };
 
 /** A hello arriving over Nostr: `from` is the key that signed the seal (that part is trustworthy). */
 export function helloByNostr(c: Cfg.Config, x: { from: string; name: string; k?: string; relays?: string[]; code?: unknown }, now = Date.now()): Decision {
@@ -125,7 +127,7 @@ export function helloByNostr(c: Cfg.Config, x: { from: string; name: string; k?:
     const who = p.name ?? p.id ?? "someone";
     // No code at all is a joiner older than 0.10: refused, but not counted, so an old
     // client retrying does not burn the invite, and a guesser learns nothing from it.
-    if (x.code === undefined || x.code === null) return { ok: false, motivo: `the hello for ${who}'s invite carried no verification code (a joiner older than 0.10?); the invite is still open` };
+    if (x.code === undefined || x.code === null) return { ok: false, noCode: true, motivo: `the hello for ${who}'s invite carried no verification code (a joiner older than 0.10?); the invite is still open` };
     if (!sameCode(p.code, x.code)) {
       p.tries = (p.tries ?? 0) + 1;
       if (p.tries >= MAX_CODE_TRIES) {

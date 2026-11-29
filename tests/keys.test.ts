@@ -133,7 +133,8 @@ test("a hello with no code for a coded invite is refused without spending a try"
   const { k, code } = newInvite(c, { name: "Ana" });
   // What a joiner older than 0.10 sends: no `code` field at all.
   const d = helloByNostr(c, { from: K_BEA, name: "Ana", k });
-  expect(d).toMatchObject({ ok: false });
+  // noCode: the joiner's screen said it worked, so the daemon tells the inviter why it didn't.
+  expect(d).toMatchObject({ ok: false, noCode: true });
   expect((d as { changed?: boolean }).changed).toBeUndefined();
   expect((c.invitaciones as any)[k].tries).toBe(0);
   // Garbage in the field is a wrong code, not a missing one.
