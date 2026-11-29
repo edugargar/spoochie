@@ -413,3 +413,17 @@ test("and that close reaches whoever opened: their spoochie closes with the reas
   expect(closes[0]).toContain("does not have you in their spoochie contacts");
   A.close(); B.close();
 });
+
+test("the default relays keep the three a 0.10 install listens on, and add three from other operators", async () => {
+  const { DEFAULT_RELAYS } = await import("../src/nostr.ts");
+  // A 0.10 install only listens on these. Every publish goes to the other side's relays
+  // plus mine, so as long as these stay in the list, an old and a new install still meet.
+  for (const old of ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"]) expect(DEFAULT_RELAYS).toContain(old);
+  // Those three refused every publish at the same time, and no spoochie could open.
+  // One more operator up is enough for a spoochie to go through.
+  const hosts = DEFAULT_RELAYS.map(u => new URL(u).host);
+  expect(new Set(hosts).size).toBe(DEFAULT_RELAYS.length);
+  expect(hosts.length).toBeGreaterThanOrEqual(6);
+  // A roster holds each member's relays and a hello carries at most 8 (rosters.ts).
+  expect(hosts.length).toBeLessThanOrEqual(8);
+});

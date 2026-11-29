@@ -31,7 +31,15 @@ import { MAX_BYTES, SPOOL } from "./files.ts";
 import { VERSION } from "./version.ts";
 import type { Roster } from "./groups.ts";
 
-export const DEFAULT_RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"];
+/** Six relays from six operators. A spoochie goes through as long as one relay that both
+ *  sides use takes the event, and the first three once refused every publish at the same
+ *  time. The first three stay: a 0.10 install listens only on them, and every publish goes
+ *  to the other side's relays plus mine, so old and new installs still meet. Each of the
+ *  six takes events of at least 128 KB, which is what a full roster needs (groups.ts). */
+export const DEFAULT_RELAYS = [
+  "wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net",
+  "wss://offchain.pub", "wss://relay.snort.social", "wss://nostr.bitcoiner.social",
+];
 const RUMOR = 14, SEAL = 13, WRAP = 1059, DELETION = 5;
 /** NIP-59 fakes created_at up to two days back: subscriptions have to look from before that. */
 const TWO_DAYS_S = 2 * 24 * 3600;
