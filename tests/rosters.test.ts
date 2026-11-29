@@ -10,7 +10,7 @@ import * as R from "../src/rosters.ts";
 import { newKeys } from "../src/signing.ts";
 import { myKeys, open } from "../src/nostr.ts";
 import { helloByNostr, newInvite } from "../src/keys.ts";
-import { hasta, plazo } from "./wait.ts";
+import { until, deadline } from "./wait.ts";
 
 const person = (name: string) => { const n = myKeys({} as any), k = newKeys(); return { np: n.pk, sk: n.sk, pk: k.pub, priv: k.priv, name }; };
 type P = ReturnType<typeof person>;
@@ -22,7 +22,7 @@ const said = (s: string) => logs.some(l => l.join(" ").includes(s));
 test("an admin's daemon puts an invited newcomer in the roster with the key their hello carried, and only then", () => {
   const edu = person("Edu"), kim = person("Kim"), bea = person("Bea");
   const c = cfgOf(edu);
-  const made = G.create(c, "equipo", edu);
+  const made = G.create(c, "team", edu);
   if (!made.ok) throw new Error(made.error);
   const gid = made.roster.id;
 
@@ -55,7 +55,7 @@ test("an admin's daemon puts an invited newcomer in the roster with the key thei
 test("an invite for a group I no longer administer adds a contact and no member", () => {
   const edu = person("Edu"), ana = person("Ana"), kim = person("Kim");
   const c = cfgOf(edu);
-  const made = G.create(c, "equipo", edu);
+  const made = G.create(c, "team", edu);
   if (!made.ok) throw new Error(made.error);
   const gid = made.roster.id;
   const { k, code } = newInvite(c, { name: "Kim", group: gid });
@@ -75,7 +75,7 @@ test("an invite for a group I no longer administer adds a contact and no member"
 test("a roster that arrives is judged, stored and its contacts usable; a refused one changes nothing", () => {
   const edu = person("Edu"), kim = person("Kim"), bea = person("Bea");
   const e = cfgOf(edu);
-  const made = G.create(e, "equipo", edu);
+  const made = G.create(e, "team", edu);
   if (!made.ok) throw new Error(made.error);
   const gid = made.roster.id;
   G.change(e, gid, edu, G.addMember({ np: kim.np, pk: kim.pk, name: "Kim" }));
@@ -85,7 +85,7 @@ test("a roster that arrives is judged, stored and its contacts usable; a refused
   // Kim's machine, as join leaves it.
   const a = cfgOf(kim);
   Cfg.addContact(a, { id: `nostr:${edu.np}`, name: "Edu", pk: edu.pk, npub: edu.np });
-  a.pendingGroups = { [gid]: { name: "equipo", admin: edu.np, at: 0 } };
+  a.pendingGroups = { [gid]: { name: "team", admin: edu.np, at: 0 } };
   Cfg.save(a);
 
   // Sealed by Bea, who is not the admin: refused, nothing written.
@@ -106,7 +106,7 @@ test("a roster that arrives is judged, stored and its contacts usable; a refused
 test("the daily resend: an admin resends the current roster to each member once a day, and not to itself", async () => {
   const edu = person("Edu"), kim = person("Kim"), bea = person("Bea");
   const c = cfgOf(edu);
-  const made = G.create(c, "diario", edu);
+  const made = G.create(c, "daily", edu);
   if (!made.ok) throw new Error(made.error);
   const gid = made.roster.id;
   G.change(c, gid, edu, G.addMember({ np: kim.np, pk: kim.pk, name: "Kim", r: ["wss://kim"] }));
@@ -114,7 +114,7 @@ test("the daily resend: an admin resends the current roster to each member once 
   // A group where Edu is only a member: not his to resend.
   const ana = person("Ana");
   const other = cfgOf(ana);
-  const theirs = G.create(other, "ajeno", ana);
+  const theirs = G.create(other, "foreign", ana);
   if (!theirs.ok) throw new Error(theirs.error);
   const withEdu = G.change(other, theirs.roster.id, ana, G.addMember({ np: edu.np, pk: edu.pk, name: "Edu" }));
   if (!withEdu.ok) throw new Error(withEdu.error);
@@ -149,7 +149,7 @@ test("the daily resend: an admin resends the current roster to each member once 
 test("a list goes to many members at once, so one slow relay does not hold up the rest", async () => {
   // Each send can wait 8 s for a relay that never answers. One by one, 30 members took 30
   // waits; the CLI's 15 s gave up after two while the daemon was still sending.
-  const roster = { id: "g".repeat(22), name: "equipo", v: 1 } as unknown as G.Roster;
+  const roster = { id: "g".repeat(22), name: "team", v: 1 } as unknown as G.Roster;
   const to = Array.from({ length: 30 }, (_, i) => ({ np: i.toString(16).padStart(64, "0") }));
   let inFlight = 0, most = 0;
   const send: R.Send = async () => { inFlight++; most = Math.max(most, inFlight); await new Promise(r => setTimeout(r, 40)); inFlight--; return true; };
@@ -178,7 +178,7 @@ test("rpc group-send sends the stored roster to each one asked, including someon
   const home = join(base, "edu"), relays = join(base, "relays");
   const edu = person("Edu"), kim = person("Kim"), bea = person("Bea");
   const c = cfgOf(edu);
-  const made = G.create(c, "equipo", edu);
+  const made = G.create(c, "team", edu);
   if (!made.ok) throw new Error(made.error);
   const gid = made.roster.id;
   G.change(c, gid, edu, G.addMember({ np: kim.np, pk: kim.pk, name: "Kim" }));
@@ -187,7 +187,7 @@ test("rpc group-send sends the stored roster to each one asked, including someon
   writeFileSync(join(home, "config.json"), JSON.stringify(c), { mode: 0o600 });
   const d = spawn("bun", ["run", join(import.meta.dir, "..", "src", "daemon.ts")], { env: { ...process.env, SPOOCHIE_HOME: home, SPOOCHIE_NOSTR_DIR: relays, SPOOCHIE_NOTICE: "terminal" }, stdio: "ignore" });
   daemons.push(d);
-  expect(await hasta(() => existsSync(join(home, "daemon.sock")))).toBe(true);
+  expect(await until(() => existsSync(join(home, "daemon.sock")))).toBe(true);
 
   expect(await rpc(home, { op: "group-send", gid: "nope", to: [] })).toMatchObject({ ok: false });
   expect(await rpc(home, { op: "group-send", gid })).toMatchObject({ ok: false });
@@ -202,5 +202,5 @@ test("rpc group-send sends the stored roster to each one asked, including someon
     expect(got[0]!.envelope.kind).toBe("grupo");
     expect(G.parseRoster(got[0]!.text)?.v).toBe(2);
   }
-  expect(readFileSync(join(home, "daemon.log"), "utf8")).toContain("equipo v2 sent to Kim ok");
-}, plazo(20_000));
+  expect(readFileSync(join(home, "daemon.log"), "utf8")).toContain("team v2 sent to Kim ok");
+}, deadline(20_000));

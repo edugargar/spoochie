@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, existsSync, writeFileSync, chmodSync, readFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { allowedTools, firstTurn } from "../src/aside.ts";
-import { hasta, plazo } from "./wait.ts";
+import { until, deadline } from "./wait.ts";
 
 /**
  * The real aside Claude is `claude -p`. Here there is a fake one on the PATH that
@@ -91,7 +91,7 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$SPOOCHIE_HOME/aside-rece
   const open = await rpc({ op: "open", sessionId: "PA", to: "repo-pb", subject: "the button", body: "look at your Button" });
   expect(open.ok).toBe(true);
   // The invitation does go into the session: the human is the one who accepts.
-  expect(await hasta(() => B.got.some(x => x.includes(`spoochie accept ${open.id}`)))).toBe(true);
+  expect(await until(() => B.got.some(x => x.includes(`spoochie accept ${open.id}`)))).toBe(true);
 
   const before = B.got.length;
   const acc = await rpc({ op: "accept", sessionId: "PB", id: open.id, by: "Edu" });
@@ -99,7 +99,7 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$SPOOCHIE_HOME/aside-rece
   expect(acc.aside).toBe(REPO_B);
   expect(acc.window).toBe(false);
   // The aside is born in the directory of the session that accepted and gets the first turn with the subject.
-  expect(await hasta(() => received().includes("Subject: the button") && received().includes("look at your Button"))).toBe(true);
+  expect(await until(() => received().includes("Subject: the button") && received().includes("look at your Button"))).toBe(true);
   // Accepting again, or taking it from the same repo, relaunches nothing: a single first turn.
   expect((await rpc({ op: "accept", sessionId: "PB", id: open.id, by: "Edu" })).already).toBe(true);
   const take = await rpc({ op: "take", sessionId: "PB", id: open.id });
@@ -112,7 +112,7 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$SPOOCHIE_HOME/aside-rece
   // since the invitation: no "opened", no "handled by", no conversation.
   const say = await rpc({ op: "say", sessionId: "PA", id: open.id, text: "it is the container min-width, for sure" });
   expect(say.delivered).toBe(true);
-  expect(await hasta(() => received().includes("container min-width"))).toBe(true);
+  expect(await until(() => received().includes("container min-width"))).toBe(true);
   await sleep(300);
   expect(B.got.slice(before)).toEqual([]);
 
@@ -121,12 +121,12 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$SPOOCHIE_HOME/aside-rece
   expect(s.sessions.find((x: any) => x.aside === open.id)).toBeTruthy();
   const another = await rpc({ op: "open", sessionId: "PA", to: "repo-pb", subject: "another", body: "something else" });
   expect(another.ok).toBe(true);
-  expect(await hasta(() => B.got.some(x => x.includes(`spoochie accept ${another.id}`)))).toBe(true);
+  expect(await until(() => B.got.some(x => x.includes(`spoochie accept ${another.id}`)))).toBe(true);
 
   // Closing tells the aside the same way.
   await rpc({ op: "close", sessionId: "PA", id: open.id, reason: "resolved" });
-  expect(await hasta(() => received().includes("closed (resolved)"))).toBe(true);
-}, plazo(30_000));
+  expect(await until(() => received().includes("closed (resolved)"))).toBe(true);
+}, deadline(30_000));
 
 test("the first turn carries who it is, how to answer and what was said so far", () => {
   const t: any = { id: "z9", subject: "the button", from: { sessionId: "A", name: "a", cwd: "/a", human: "Ana" }, to: { sessionId: "ap-z9", name: "aside", cwd: "/b", human: "Edu" }, context: {}, state: "open",

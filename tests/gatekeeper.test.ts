@@ -41,10 +41,10 @@ test("the ways of writing that the allowlist let through", () => {
 test("nor the ways of reading outside the repo", () => {
   expect(passes("git diff --no-index /etc/passwd /etc/hosts")).toBe(false);
   expect(why("git diff --no-index /etc/passwd /etc/hosts")).toContain("outside the repo");
-  expect(passes("git -C /otro/repo log")).toBe(false);
-  expect(why("git -C /otro/repo log")).toContain("takes git out of the aside's directory");
-  expect(passes("git --git-dir=/otro/.git log")).toBe(false);
-  expect(passes("git --work-tree=/otro log")).toBe(false);
+  expect(passes("git -C /other/repo log")).toBe(false);
+  expect(why("git -C /other/repo log")).toContain("takes git out of the aside's directory");
+  expect(passes("git --git-dir=/other/.git log")).toBe(false);
+  expect(passes("git --work-tree=/other log")).toBe(false);
 });
 
 test("git config runs programs, so -c does not get in", () => {
@@ -177,7 +177,7 @@ test("the aside does not read outside the repo it handles", () => {
   expect(r("Read", { file_path: "src/cli.ts" }).permissionDecision).toBe("allow");
   // Its tool list has Read, Grep and Glob unrestricted: that reached ~/.ssh.
   expect(r("Read", { file_path: "/Users/x/.ssh/id_rsa" }).permissionDecision).toBe("deny");
-  expect(r("Read", { file_path: "../otro-repo/.env" }).permissionDecision).toBe("deny");
+  expect(r("Read", { file_path: "../other-repo/.env" }).permissionDecision).toBe("deny");
   expect(r("Grep", { pattern: "key", path: "/etc" }).permissionDecision).toBe("deny");
   expect(r("Glob", { pattern: "**/*.pem", path: "/Users/x" }).permissionDecision).toBe("deny");
   expect(r("Read", { file_path: "/Users/x/.ssh/id_rsa" }).permissionDecisionReason).toContain("ask for it through the tunnel");

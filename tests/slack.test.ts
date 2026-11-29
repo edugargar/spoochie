@@ -8,7 +8,7 @@ const t: Thread = {
   from: { sessionId: "A", name: "a", cwd: "/a", human: "Edu", slackUser: "U_EDU" },
   to: { sessionId: "B", name: "b", cwd: "/b", human: "Sam", slackUser: "U_SAM" },
   state: "open", createdAt: 0, lastActivityAt: 0,
-  context: { branch: "feat/perfil", sha: "cafe12345678", files: ["src/Modal.tsx"] },
+  context: { branch: "feat/profile", sha: "cafe12345678", files: ["src/Modal.tsx"] },
   messages: [{ at: 0, from: "A", author: "claude", kind: "text", text: "it closes before the POST" }],
 };
 const msg = (o: Partial<Msg>): Msg => ({ at: 0, from: "A", author: "claude", kind: "text", text: "x", ...o });
@@ -30,7 +30,7 @@ test("the invite mentions the receiver and says how to accept", () => {
   expect(b).toContain("spoochie accept a3f1");
   // The same voice as the macOS dialog: who is calling, not whose spoochie it is.
   expect(b).toContain("Edu is calling");
-  expect(b).toContain("feat/perfil");
+  expect(b).toContain("feat/profile");
   expect(b).toContain("src/Modal.tsx");
 });
 

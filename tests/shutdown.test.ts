@@ -116,7 +116,7 @@ test("on startup the daemon sweeps closed threads that still keep text", async (
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { spawn } = await import("node:child_process");
-  const { hasta } = await import("./wait.ts");
+  const { until } = await import("./wait.ts");
 
   const home = mkdtempSync(join(tmpdir(), "sp-sweep-"));
   mkdirSync(join(home, "threads"), { recursive: true, mode: 0o700 });
@@ -142,7 +142,7 @@ test("on startup the daemon sweeps closed threads that still keep text", async (
   });
   try {
     const withText = (f: string) => JSON.parse(readFileSync(f, "utf8")).messages.filter((m: { text?: string }) => m.text).length;
-    expect(await hasta(() => withText(file) === 0)).toBe(true);
+    expect(await until(() => withText(file) === 0)).toBe(true);
     expect(JSON.parse(readFileSync(file, "utf8")).erasedAt).toBeTruthy();
     expect(withText(live)).toBe(1);
   } finally {

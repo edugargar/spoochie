@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, existsSync, writeFileSync, chmodSync, readFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dialogText, dialogParts, osascriptScript, windowScript } from "../src/dialog.ts";
-import { hasta, plazo } from "./wait.ts";
+import { until, deadline } from "./wait.ts";
 
 /**
  * The notice outside the terminal. Here the "dialog" is a program that gets the text and
@@ -151,22 +151,22 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$SPOOCHIE_HOME/aside-rece
   await rpc({ op: "claim", sessionId: "S" });
 
   // The dialog showed with the question; the aside was born in the session's repo and got the first turn.
-  expect(await hasta(() => read(NOTICES).includes("question from ok1"))).toBe(true);
-  expect(await hasta(() => read(RECEIVED).includes("the button") && read(RECEIVED).includes("question from ok1"))).toBe(true);
+  expect(await until(() => read(NOTICES).includes("question from ok1"))).toBe(true);
+  expect(await until(() => read(RECEIVED).includes("the button") && read(RECEIVED).includes("question from ok1"))).toBe(true);
   expect(thread("ok1").state).toBe("open");
   expect(thread("ok1").to.cwd).toBe(REPO);
 
   // Declining closes, with no aside.
   writeFileSync(join(HOME, "threads", "no1.json"), JSON.stringify(envelope("no1", "decline me")));
   await rpc({ op: "claim", sessionId: "S" });
-  expect(await hasta(() => thread("no1").state === "closed")).toBe(true);
+  expect(await until(() => thread("no1").state === "closed")).toBe(true);
   expect(thread("no1").closeReason).toContain("rejected");
   await sleep(300);
   expect(read(RECEIVED)).not.toContain("no1");
 
   // And the work session got NOTHING during the whole thing.
   expect(S.got).toEqual([]);
-}, plazo(30_000));
+}, deadline(30_000));
 
 /**
  * One on screen, period.
@@ -215,7 +215,7 @@ test("with several spoochies at once only one notice opens; the rest wait their 
       c.on("data", () => { c.destroy(); res(); });
     });
     const count = () => read(join(HOME2, "notices.txt")).trim().split("\n").filter(Boolean).length;
-    expect(await hasta(() => count() >= 1)).toBe(true);
+    expect(await until(() => count() >= 1)).toBe(true);
     // And it stays one: the other five wait for this one to be answered.
     await sleep(1500);
     expect(count()).toBe(1);
@@ -223,4 +223,4 @@ test("with several spoochies at once only one notice opens; the rest wait their 
     d2.kill("SIGKILL");
     box.server.close();
   }
-}, plazo(30_000));
+}, deadline(30_000));

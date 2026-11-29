@@ -4,7 +4,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hasta, plazo } from "./wait.ts";
+import { until, deadline } from "./wait.ts";
 
 /**
  * The first invite creates the Nostr key, and the daemon was already running without it.
@@ -34,12 +34,12 @@ function ping(): Promise<any> {
 test("after the first invite, the daemon that was already running listens on Nostr", async () => {
   writeFileSync(join(HOME, "config.json"), JSON.stringify({ human: "Ana" }), { mode: 0o600 });
   daemon = spawn("bun", ["run", join(SRC, "daemon.ts")], { env, stdio: "ignore" });
-  expect(await hasta(() => existsSync(join(HOME, "daemon.sock")))).toBe(true);
+  expect(await until(() => existsSync(join(HOME, "daemon.sock")))).toBe(true);
   expect((await ping()).nostr).toBe(false);
 
   const inv = spawnSync("bun", ["run", join(SRC, "cli.ts"), "invite", "--name", "Bea"], { env, encoding: "utf8" });
   expect(inv.status).toBe(0);
   expect(inv.stdout).toContain("eyJ");
 
-  expect(await hasta(async () => (await ping()).nostr === true, 3000)).toBe(true);
-}, plazo(20_000));
+  expect(await until(async () => (await ping()).nostr === true, 3000)).toBe(true);
+}, deadline(20_000));

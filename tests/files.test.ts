@@ -5,7 +5,7 @@ import { download, SPOOL, MAX_BYTES } from "../src/files.ts";
 
 /** A URL like the ones Slack really sets. Since `download` checks the host, any old
  *  string no longer works, and that is the point. */
-const URL_OK = "https://files.slack.com/files-pri/T1-F1/captura.png";
+const URL_OK = "https://files.slack.com/files-pri/T1-F1/screenshot.png";
 
 const real = globalThis.fetch;
 afterEach(() => { globalThis.fetch = real; });
@@ -63,7 +63,7 @@ test("a non-Slack url is not fetched, even in the usual field", async () => {
   const fetched: string[] = [];
   globalThis.fetch = (async (u: any) => { fetched.push(String(u)); return { ok: true, arrayBuffer: async () => new ArrayBuffer(2) }; }) as any;
   const paths = await download("bot-token", [
-    { id: "F6", name: "a.txt", url_private_download: "https://files.slack.com.mio.example/x" },
+    { id: "F6", name: "a.txt", url_private_download: "https://files.slack.com.mine.example/x" },
     { id: "F7", name: "b.txt", url_private_download: "http://files.slack.com/x" },   // no TLS either
     { id: "F8", name: "c.txt", url_private_download: URL_OK },
   ], "h6");

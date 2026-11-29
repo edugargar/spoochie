@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, existsSync, writeFileSync, chmodSync, readFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { windowScript } from "../src/aside.ts";
-import { hasta, plazo } from "./wait.ts";
+import { until, deadline } from "./wait.ts";
 
 /**
  * The aside Claude in a new window. There is no iTerm here: SPOOCHIE_WINDOW points at an
@@ -111,7 +111,7 @@ sleep 60
 
   const open = await rpc({ op: "open", sessionId: "VA", to: "repo-vb", subject: "the button", body: "look at your Button" });
   expect(open.ok).toBe(true);
-  expect(await hasta(() => B.got.some(x => x.includes(`spoochie accept ${open.id}`)))).toBe(true);
+  expect(await until(() => B.got.some(x => x.includes(`spoochie accept ${open.id}`)))).toBe(true);
   const beforeB = B.got.length;
   // A spoochie arriving from another machine has nobody to publish its transcript: this
   // is simulated by removing the owner `open` gave it here. The aside has to take it.
@@ -127,9 +127,9 @@ sleep 60
   expect(say0.ok).toBe(true);
 
   // The window opened in B's repo, registered, and got the first turn and what was kept, in order.
-  expect(await hasta(() => windows().length === 1, 10_000)).toBe(true);
+  expect(await until(() => windows().length === 1, 10_000)).toBe(true);
   expect(windows()[0]).toContain(REPO_B);
-  const arrived = await hasta(() => V.got.length >= 2, 10_000);
+  const arrived = await until(() => V.got.length >= 2, 10_000);
   // On CI, only on Dependabot PRs, this failed twice in a row (01-10 and 02-10) and
   // never locally or in Docker with the same tree. Without the daemon log there is no
   // way to know why: it gets printed here instead of guessing.
@@ -154,7 +154,7 @@ sleep 60
   // One more turn goes straight through the window's socket.
   const say = await rpc({ op: "say", sessionId: "VA", id: open.id, text: "it is the container, for sure" });
   expect(say.delivered).toBe(true);
-  expect(await hasta(() => V.got.some(x => x.includes("it is the container")))).toBe(true);
+  expect(await until(() => V.got.some(x => x.includes("it is the container")))).toBe(true);
 
   // Another accept and a take from the same repo: no more windows.
   expect((await rpc({ op: "accept", sessionId: "VB", id: open.id, by: "Edu" })).already).toBe(true);
@@ -170,5 +170,5 @@ sleep 60
   const sid = windows()[0].split(" ")[0];
   const end = await rpc({ op: "session-end", sessionId: sid });
   expect(end.closed).toEqual([open.id]);
-  expect(await hasta(() => A.got.some(x => x.includes("the aside Claude's window was closed")))).toBe(true);
-}, plazo(40_000));
+  expect(await until(() => A.got.some(x => x.includes("the aside Claude's window was closed")))).toBe(true);
+}, deadline(40_000));

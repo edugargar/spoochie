@@ -81,7 +81,7 @@ test("--to a Slack id without a bot of your own says what to do instead", () => 
   expect(r.err).toContain("--mail");
 });
 
-/** A config where Ana is in a group `equipo`, as admin or not. */
+/** A config where Ana is in a group `team`, as admin or not. */
 function withGroup(admin: boolean) {
   const keys = newKeys();
   // The CLI makes Ana's Nostr key once; the group is built on top of it.
@@ -89,13 +89,13 @@ function withGroup(admin: boolean) {
   expect(cli(h, ["nostr"]).code).toBe(0);
   const saved = config(h);
   const np = saved.nostr.pk as string;
-  const made = G.create(saved, "equipo", { np, pk: keys.pub, priv: keys.priv, name: "Ana" });
+  const made = G.create(saved, "team", { np, pk: keys.pub, priv: keys.priv, name: "Ana" });
   if (!made.ok) throw new Error(made.error);
   let roster = made.roster;
   if (!admin) {
     // Bea is the only admin: Ana is a plain member of a list Bea signed.
     const bea = newKeys(), beaNp = "b".repeat(64);
-    roster = G.signRoster({ id: roster.id, name: "equipo", v: 2, owner: beaNp, admins: [beaNp], members: [...roster.members, { np: beaNp, pk: bea.pub, name: "Bea" }], by: beaNp }, bea.priv);
+    roster = G.signRoster({ id: roster.id, name: "team", v: 2, owner: beaNp, admins: [beaNp], members: [...roster.members, { np: beaNp, pk: bea.pub, name: "Bea" }], by: beaNp }, bea.priv);
   }
   saved.groups = { [roster.id]: roster };
   writeFileSync(join(h, "config.json"), JSON.stringify(saved), { mode: 0o600 });
@@ -104,12 +104,12 @@ function withGroup(admin: boolean) {
 
 test("an admin's invite into a group carries the group, and the nonce records it", () => {
   const { h, gid } = withGroup(true);
-  const r = cli(h, ["invite", "--name", "Carla", "--group", "equipo"]);
+  const r = cli(h, ["invite", "--name", "Carla", "--group", "team"]);
   expect(r.code).toBe(0);
   const inv = readInvite(cleanString(r.out)!);
-  expect(inv?.g).toEqual({ id: gid, name: "equipo" });
+  expect(inv?.g).toEqual({ id: gid, name: "team" });
   expect(config(h).invites[inv!.k!].group).toBe(gid);
-  expect(r.out).toContain("the group equipo");
+  expect(r.out).toContain("the group team");
   // A group invite lets a key into every member's contacts: 72 hours, said on both sides.
   expect(r.out).toContain("This invite is good for 72 hours.");
   expect(r.err).toContain("it expires in 72 hours");
@@ -117,13 +117,13 @@ test("an admin's invite into a group carries the group, and the nonce records it
 
 test("only an admin can invite into a group, and a group you are not in is named as such", () => {
   const { h } = withGroup(false);
-  const r = cli(h, ["invite", "--name", "Carla", "--group", "equipo"]);
+  const r = cli(h, ["invite", "--name", "Carla", "--group", "team"]);
   expect(r.code).toBe(1);
-  expect(r.err).toContain("only an admin of equipo can invite to it. Ask Bea");
+  expect(r.err).toContain("only an admin of team can invite to it. Ask Bea");
   expect(config(h).invites ?? {}).toEqual({});
-  const r2 = cli(h, ["invite", "--group", "otro"]);
+  const r2 = cli(h, ["invite", "--group", "other"]);
   expect(r2.code).toBe(1);
-  expect(r2.err).toContain("you are not in a group called otro");
+  expect(r2.err).toContain("you are not in a group called other");
 });
 
 /**

@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, mkdirSync, existsSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hasta, plazo } from "./wait.ts";
+import { until, deadline } from "./wait.ts";
 
 /**
  * Two real daemons, two states, zero Slack and zero relays: the "pool" is a shared
@@ -12,7 +12,7 @@ import { hasta, plazo } from "./wait.ts";
  * answers, Ana closes, and on both sides only the envelope remains.
  */
 const BASE = mkdtempSync(join(tmpdir(), "sp-2m-"));
-const HOME_A = join(BASE, "a"), HOME_B = join(BASE, "b"), NOSTR = join(BASE, "reles");
+const HOME_A = join(BASE, "a"), HOME_B = join(BASE, "b"), NOSTR = join(BASE, "relays");
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 function fakeInbox(name: string) {
@@ -65,28 +65,28 @@ test("two machines over Nostr: open, accept, answer, close, and only the envelop
   expect(thread(HOME_A, open.id).transport).toBe("nostr");
 
   // Bea gets the whole invite in her session (terminal mode in the test).
-  expect(await hasta(() => B.got.some(x => x.includes(`spoochie accept ${open.id}`) && x.includes("look at your Button")))).toBe(true);
+  expect(await until(() => B.got.some(x => x.includes(`spoochie accept ${open.id}`) && x.includes("look at your Button")))).toBe(true);
   expect(thread(HOME_B, open.id).from.human).toBe("Ana");
 
   // Bea accepts: Ana finds out. The accept notice still carries the Spanish marker
   // (threads.ts renderAccepted), which the bridges look for.
   expect((await rpc(HOME_B, { op: "accept", sessionId: "U_B", id: open.id, by: "Bea", here: true })).ok).toBe(true);
-  expect(await hasta(() => A.got.some(x => x.includes("accepted the tunnel")))).toBe(true);
+  expect(await until(() => A.got.some(x => x.includes("accepted the tunnel")))).toBe(true);
 
   // Bea answers: it reaches Ana as a turn.
   const say = await rpc(HOME_B, { op: "say", sessionId: "U_B", id: open.id, text: "it's the container's min-width" });
   expect(["published", "queued", true]).toContain(say.delivered);
-  expect(await hasta(() => A.got.some(x => x.includes("container's min-width")))).toBe(true);
+  expect(await until(() => A.got.some(x => x.includes("container's min-width")))).toBe(true);
 
   // Bea attaches a 45 KB screenshot: it goes in three envelopes and Ana has it in her spool, byte for byte.
-  const screenshot = join(HOME_B, "pantalla.png");
+  const screenshot = join(HOME_B, "capturefile.png");
   const bytes = Buffer.alloc(45 * 1024);
   for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 7) & 0xff;
   writeFileSync(screenshot, bytes);
   const withFile = await rpc(HOME_B, { op: "say", sessionId: "U_B", id: open.id, text: "this is how it looks", files: [screenshot] });
   expect(["published", "queued", true]).toContain(withFile.delivered);
-  expect(await hasta(() => A.got.some(x => x.includes("I'm leaving you a file")))).toBe(true);
-  const pathOnA = A.got.find(x => x.includes("I'm leaving you a file"))!.match(new RegExp(`${HOME_A}\\S*pantalla\\.png`))?.[0];
+  expect(await until(() => A.got.some(x => x.includes("I'm leaving you a file")))).toBe(true);
+  const pathOnA = A.got.find(x => x.includes("I'm leaving you a file"))!.match(new RegExp(`${HOME_A}\\S*capturefile\\.png`))?.[0];
   expect(pathOnA).toBeDefined();
   expect(readFileSync(pathOnA!).equals(bytes)).toBe(true);
   const { readdirSync: ls } = await import("node:fs");
@@ -94,15 +94,15 @@ test("two machines over Nostr: open, accept, answer, close, and only the envelop
 
   // Ana closes: Bea finds out, and on both machines only the envelope remains.
   await rpc(HOME_A, { op: "close", sessionId: "U_A", id: open.id, reason: "resolved" });
-  expect(await hasta(() => thread(HOME_B, open.id)?.state === "closed")).toBe(true);
-  expect(await hasta(() => thread(HOME_B, open.id)?.erasedAt > 0)).toBe(true);
+  expect(await until(() => thread(HOME_B, open.id)?.state === "closed")).toBe(true);
+  expect(await until(() => thread(HOME_B, open.id)?.erasedAt > 0)).toBe(true);
   expect(thread(HOME_A, open.id).messages).toEqual([]);
   expect(thread(HOME_B, open.id).messages).toEqual([]);
   expect(thread(HOME_B, open.id).closeReason).toBe("resolved");
   expect(JSON.stringify(thread(HOME_B, open.id))).not.toContain("min-width");
   // And the "relays" directory does not have the plaintext anywhere.
   const { readdirSync } = await import("node:fs");
-  for (const f of readdirSync(NOSTR)) { const s = readFileSync(join(NOSTR, f), "utf8"); expect(s).not.toContain("min-width"); expect(s).not.toContain("pantalla"); }
+  for (const f of readdirSync(NOSTR)) { const s = readFileSync(join(NOSTR, f), "utf8"); expect(s).not.toContain("min-width"); expect(s).not.toContain("capturefile"); }
   // The screenshot left with the spoochie: Ana's spool no longer has it.
   expect(existsSync(join(HOME_A, "files", open.id))).toBe(false);
 
@@ -124,4 +124,4 @@ test("two machines over Nostr: open, accept, answer, close, and only the envelop
       expect({ file: f, has: content.includes("look at your Button") }).toEqual({ file: f, has: false });
     }
   }
-}, plazo(40_000));
+}, deadline(40_000));

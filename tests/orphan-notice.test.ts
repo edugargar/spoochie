@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, mkdirSync, existsSync, writeFileSync, readFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hasta, plazo } from "./wait.ts";
+import { until, deadline } from "./wait.ts";
 
 /**
  * The notice doesn't outlive its daemon.
@@ -63,13 +63,13 @@ test("when the daemon shuts down, its open notice closes", async () => {
       env: { ...process.env, SPOOCHIE_HOME: home, SPOOCHIE_NOSTR_DIR: NOSTR, SPOOCHIE_NOTICE: notice, SPOOCHIE_WINDOW: "background" }, stdio: "ignore",
     }));
   }
-  expect(await hasta(() => existsSync(join(HOME_A, "daemon.sock")) && existsSync(join(HOME_B, "daemon.sock")))).toBe(true);
+  expect(await until(() => existsSync(join(HOME_A, "daemon.sock")) && existsSync(join(HOME_B, "daemon.sock")))).toBe(true);
 
   expect((await rpc(HOME_A, { op: "open", sessionId: "U_A", to: "@bea", subject: "the button", body: "look at your Button" })).ok).toBe(true);
-  expect(await hasta(() => existsSync(NOTICE_PID))).toBe(true);
+  expect(await until(() => existsSync(NOTICE_PID))).toBe(true);
   const pid = Number(readFileSync(NOTICE_PID, "utf8"));
   expect(alive(pid)).toBe(true);
 
   daemons[1].kill("SIGTERM");
-  expect(await hasta(() => !alive(pid), 3000)).toBe(true);
-}, plazo(30_000));
+  expect(await until(() => !alive(pid), 3000)).toBe(true);
+}, deadline(30_000));

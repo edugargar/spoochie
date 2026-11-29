@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, mkdirSync, existsSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hasta, plazo } from "./wait.ts";
+import { until, deadline } from "./wait.ts";
 
 /**
  * A daemon that restarts with a live spoochie.
@@ -80,19 +80,19 @@ test("a daemon that restarts with a live spoochie picks it up and the conversati
     writeFileSync(join(home, "sessions", `${id}.json`), JSON.stringify({ sessionId: id, name: `repo-${me.toLowerCase()}`, cwd: home, socket: box.sock, token: "t", pid: process.pid, startedAt: Date.now() }), { mode: 0o600 });
     start(home);
   }
-  const up = await hasta(() => existsSync(join(HOME_C, "daemon.sock")) && existsSync(join(HOME_D, "daemon.sock")), 15000);
+  const up = await until(() => existsSync(join(HOME_C, "daemon.sock")) && existsSync(join(HOME_D, "daemon.sock")), 15000);
   if (!up) throw new Error(`the daemons didn't start:\n${output.join("")}`);
 
   const open = await step("open", () => rpc(HOME_C, { op: "open", sessionId: "U_C", to: "@dani", subject: "the select", body: "it doesn't open in firefox" }));
   expect(open.ok).toBe(true);
-  expect(await hasta(() => D.got.some(x => x.includes(`spoochie accept ${open.id}`)))).toBe(true);
+  expect(await until(() => D.got.some(x => x.includes(`spoochie accept ${open.id}`)))).toBe(true);
   expect((await step("accept", () => rpc(HOME_D, { op: "accept", sessionId: "U_D", id: open.id, by: "Dani", here: true }))).ok).toBe(true);
-  expect(await hasta(() => C.got.some(x => x.includes("accepted the tunnel")))).toBe(true);
+  expect(await until(() => C.got.some(x => x.includes("accepted the tunnel")))).toBe(true);
 
   // Cris's daemon dies with the spoochie open.
   const cris = daemons[daemons.length - 2];
   cris.kill("SIGKILL");
-  await hasta(() => !existsSync(join(HOME_C, "daemon.sock")) || cris.killed, 5000);
+  await until(() => !existsSync(join(HOME_C, "daemon.sock")) || cris.killed, 5000);
   expect(thread(HOME_C, open.id).state).toBe("open");
 
   // Dani keeps talking while the other side is away. The envelope stays in the "relays".
@@ -106,7 +106,7 @@ test("a daemon that restarts with a live spoochie picks it up and the conversati
   // died abruptly is still there, and the new one deletes it before listening. Waiting for the file
   // is waiting for the dead one's.
   let pong: any = null;
-  await hasta(async () => { try { pong = await rpc(HOME_C, { op: "ping" }); return true; } catch { return false; } }, 20000);
+  await until(async () => { try { pong = await rpc(HOME_C, { op: "ping" }); return true; } catch { return false; } }, 20000);
   if (!pong) {
     const log = join(HOME_C, "daemon.log");
     throw new Error(`the daemon didn't come back:\n${output.join("")}\n${existsSync(log) ? readFileSync(log, "utf8").slice(-1500) : ""}`);
@@ -114,10 +114,10 @@ test("a daemon that restarts with a live spoochie picks it up and the conversati
   expect(pong.nostr).toBe(true);
 
   // What was said while it was away comes in now, and the conversation goes on both ways.
-  expect(await hasta(() => C.got.slice(before).some(x => x.includes("overlay's z-index")), 20000)).toBe(true);
+  expect(await until(() => C.got.slice(before).some(x => x.includes("overlay's z-index")), 20000)).toBe(true);
   const say = await step("say from Cris", () => rpc(HOME_C, { op: "say", sessionId: "U_C", id: open.id, text: "confirmed, that was it" }));
   expect(["published", "queued", true]).toContain(say.delivered);
-  expect(await hasta(() => D.got.some(x => x.includes("confirmed, that was it")), 15000)).toBe(true);
+  expect(await until(() => D.got.some(x => x.includes("confirmed, that was it")), 15000)).toBe(true);
 
   await step("close", () => rpc(HOME_C, { op: "close", sessionId: "U_C", id: open.id, reason: "resolved" }));
-}, plazo(90_000));
+}, deadline(90_000));

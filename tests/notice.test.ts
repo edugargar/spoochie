@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { windowScript, parts, clip, requestedPosition, WIDTH, BUTTONS } from "../src/window.ts";
-import { plazo } from "./wait.ts";
+import { deadline } from "./wait.ts";
 
 const thread = (extra: any = {}): any => ({
   id: "v1", subject: "saving blows up",
@@ -103,7 +103,7 @@ test.if(process.platform === "darwin")("and macOS understands it: JXA reads it w
   const r = spawnSync("osascript", ["-l", "JavaScript", "-e", g + `console.log("built:" + height);`], { encoding: "utf8" });
   expect(r.stdout + r.stderr).toContain("built:");
   expect(r.status).toBe(0);
-}, plazo(20_000));
+}, deadline(20_000));
 
 /**
  * The real click, out of sight.
@@ -156,7 +156,7 @@ for (const [title, tag, expected] of [[BUTTONS.accept, 3, "accept"], [BUTTONS.de
       // Neither osascript nor the window got in front of what the person was doing.
       expect([...r.front].filter(n => /osascript|Script Editor/i.test(n))).toEqual([]);
     }
-  }, plazo(60_000));
+  }, deadline(60_000));
 }
 
 test("without SPOOCHIE_WINDOW_CLICK the production script has no automatic click and is not invisible", () => {
@@ -196,7 +196,7 @@ process.stdout.write(windowScript(${JSON.stringify(thread({ id: "icon1" }))}));`
   expect(data(script).icon).not.toContain("$bunfs");
   const r = spawnSync("osascript", ["-l", "JavaScript", "-e", script], { encoding: "utf8" });
   expect(r.stdout + r.stderr).toContain("icon:512x512");
-}, plazo(60_000));
+}, deadline(60_000));
 
 test("the icon path: the file as is from source, null when there is none", async () => {
   const { iconPath } = await import("../src/dialog.ts");

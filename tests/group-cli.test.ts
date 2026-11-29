@@ -32,12 +32,12 @@ async function home() {
   return h;
 }
 
-/** Ana's group `equipo` with Bea in it, built and signed the way the CLI does it. */
+/** Ana's group `team` with Bea in it, built and signed the way the CLI does it. */
 async function withBea() {
   const h = await home();
   const c = config(h);
   const me = { np: c.nostr.pk, pk: c.keys.pub, priv: c.keys.priv, name: "Ana" };
-  const made = G.create(c, "equipo", me);
+  const made = G.create(c, "team", me);
   if (!made.ok) throw new Error(made.error);
   const bea = { np: "b".repeat(64), pk: newKeys().pub, name: "Bea", r: ["wss://bea.example"] };
   const r = G.change(c, made.roster.id, me, G.addMember(bea));
@@ -59,19 +59,19 @@ function fakeDaemon(h: string) {
 
 test("create makes me the only admin, and list shows it; `grupo` is the same command", async () => {
   const h = await home();
-  const r = await cli(h, ["group", "create", "Equipo"]);
+  const r = await cli(h, ["group", "create", "Team"]);
   expect(r.code).toBe(0);
-  expect(r.out).toContain("Group equipo created");
-  expect(r.out).toContain("spoochie invite --group equipo");
+  expect(r.out).toContain("Group team created");
+  expect(r.out).toContain("spoochie invite --group team");
   const g = Object.values(config(h).groups)[0] as G.Roster;
-  expect(g.name).toBe("equipo");
+  expect(g.name).toBe("team");
   expect(g.admins).toEqual([config(h).nostr.pk]);
   expect(G.checkRoster(g, config(h).keys.pub)).toBe(true);
   const list = await cli(h, ["group", "list"]);
-  expect(list.out).toBe("equipo  v1  1 member\n  Ana (you, admin, owner)\n");
+  expect(list.out).toBe("team  v1  1 member\n  Ana (you, admin, owner)\n");
   expect((await cli(h, ["grupo", "list"])).out).toBe(list.out);
   // A second group with the same name is refused.
-  expect((await cli(h, ["group", "create", "equipo"])).code).toBe(1);
+  expect((await cli(h, ["group", "create", "team"])).code).toBe(1);
 });
 
 test("remove takes Bea out, signs the next version, drops her as a contact, and asks the daemon to send it to her", async () => {
@@ -79,9 +79,9 @@ test("remove takes Bea out, signs the next version, drops her as a contact, and 
   expect(config(h).contacts.bea.npub).toBe(bea.np);
   const d = await fakeDaemon(h);
   try {
-    const r = await cli(h, ["group", "remove", "equipo", "@bea"]);
+    const r = await cli(h, ["group", "remove", "team", "@bea"]);
     expect(r.code).toBe(0);
-    expect(r.out).toContain("Bea is out of equipo (v3).");
+    expect(r.out).toContain("Bea is out of team (v3).");
     expect(r.out).toContain("Sent the new list to 1 person.");
     // Bea gets the list that removes her: that is how her machine learns it.
     expect(d.asked).toEqual([{ op: "group-send", gid, to: [{ np: bea.np, r: bea.r }] }]);
@@ -95,56 +95,56 @@ test("remove takes Bea out, signs the next version, drops her as a contact, and 
 
 test("with no daemon running the change is kept and the list waits for it", async () => {
   const { h, gid, bea } = await withBea();
-  const r = await cli(h, ["group", "admin", "equipo", "@bea"]);
+  const r = await cli(h, ["group", "admin", "team", "@bea"]);
   expect(r.code).toBe(0);
-  expect(r.out).toContain("Bea is now an admin of equipo (v3).");
+  expect(r.out).toContain("Bea is now an admin of team (v3).");
   expect(r.out).toContain("The daemon is not running");
   expect(config(h).groups[gid].admins).toContain(bea.np);
-  const off = await cli(h, ["group", "admin", "equipo", "@bea", "--off"]);
-  expect(off.out).toContain("Bea is no longer an admin of equipo (v4).");
+  const off = await cli(h, ["group", "admin", "team", "@bea", "--off"]);
+  expect(off.out).toContain("Bea is no longer an admin of team (v4).");
   expect(config(h).groups[gid].admins).not.toContain(bea.np);
 });
 
 test("the last admin cannot step down, and nobody outside the group can be named", async () => {
   const { h } = await withBea();
-  const r = await cli(h, ["group", "admin", "equipo", "@ana", "--off"]);
+  const r = await cli(h, ["group", "admin", "team", "@ana", "--off"]);
   expect(r.code).toBe(1);
   expect(r.err).toContain("a group needs at least one admin");
-  const nobody = await cli(h, ["group", "remove", "equipo", "@carla"]);
+  const nobody = await cli(h, ["group", "remove", "team", "@carla"]);
   expect(nobody.code).toBe(1);
-  expect(nobody.err).toContain("nobody called @carla is in equipo");
-  expect((await cli(h, ["group", "remove", "otro", "@bea"])).err).toContain("you are not in a group called otro");
+  expect(nobody.err).toContain("nobody called @carla is in team");
+  expect((await cli(h, ["group", "remove", "other", "@bea"])).err).toContain("you are not in a group called other");
 });
 
 test("contacts says which groups each contact came through", async () => {
   const { h } = await withBea();
   const r = await cli(h, ["contacts"]);
   expect(r.code).toBe(0);
-  expect(r.out.split("\n").find(l => l.startsWith("@bea"))).toEndWith("groups: equipo");
+  expect(r.out.split("\n").find(l => l.startsWith("@bea"))).toEndWith("groups: team");
 });
 
 test("leaving as the only admin asks first; then the group and the contacts it brought go", async () => {
   const { h, gid } = await withBea();
-  const ask = await cli(h, ["group", "leave", "equipo"]);
+  const ask = await cli(h, ["group", "leave", "team"]);
   expect(ask.code).toBe(1);
-  expect(ask.err).toContain("You are the only admin of equipo");
+  expect(ask.err).toContain("You are the only admin of team");
   expect(config(h).groups[gid]).toBeDefined();
-  const r = await cli(h, ["group", "leave", "equipo", "--yes"]);
+  const r = await cli(h, ["group", "leave", "team", "--yes"]);
   expect(r.code).toBe(0);
-  expect(r.out).toContain("No longer contacts (you only knew them through equipo): Bea.");
+  expect(r.out).toContain("No longer contacts (you only knew them through team): Bea.");
   expect(config(h).groups[gid]).toBeUndefined();
   expect(config(h).contacts?.bea).toBeUndefined();
 });
 
 test("owner hands the group to an admin; after it Ana cannot demote or remove Bea, and is told who can", async () => {
   const { h, gid, me, bea } = await withBea();
-  const notAdmin = await cli(h, ["group", "owner", "equipo", "@bea"]);
+  const notAdmin = await cli(h, ["group", "owner", "team", "@bea"]);
   expect(notAdmin.code).toBe(1);
   expect(notAdmin.err).toContain("a group can only be handed to someone who is already an admin");
-  expect((await cli(h, ["group", "admin", "equipo", "@bea"])).code).toBe(0);
-  const r = await cli(h, ["group", "owner", "equipo", "@bea"]);
+  expect((await cli(h, ["group", "admin", "team", "@bea"])).code).toBe(0);
+  const r = await cli(h, ["group", "owner", "team", "@bea"]);
   expect(r.code).toBe(0);
-  expect(r.out).toContain("Bea now owns equipo (v4). You stay an admin, one Bea can demote.");
+  expect(r.out).toContain("Bea now owns team (v4). You stay an admin, one Bea can demote.");
   const g = config(h).groups[gid] as G.Roster;
   expect(g.owner).toBe(bea.np);
   expect(G.checkRoster(g, me.pk)).toBe(true);
@@ -152,12 +152,12 @@ test("owner hands the group to an admin; after it Ana cannot demote or remove Be
   const list = (await cli(h, ["group", "list"])).out.split("\n");
   expect(list).toContain("  Ana (you, admin)");
   expect(list).toContain("  Bea (admin, owner)");
-  for (const args of [["admin", "equipo", "@bea", "--off"], ["remove", "equipo", "@bea"]]) {
+  for (const args of [["admin", "team", "@bea", "--off"], ["remove", "team", "@bea"]]) {
     const no = await cli(h, ["group", ...args]);
     expect(no.code).toBe(1);
-    expect(no.err).toContain("Bea owns equipo, and the owner stays a member and an admin");
+    expect(no.err).toContain("Bea owns team, and the owner stays a member and an admin");
   }
-  expect((await cli(h, ["group", "owner", "equipo", "@ana"])).err).toContain("only Bea, the owner of equipo, can hand it to someone else");
+  expect((await cli(h, ["group", "owner", "team", "@ana"])).err).toContain("only Bea, the owner of team, can hand it to someone else");
   expect(config(h).groups[gid].v).toBe(4);
 });
 
@@ -170,19 +170,19 @@ test("a second admin cannot demote another admin, and the message names the owne
   c.groups[gid] = G.signRoster({ ...held, v: held.v + 1, owner: bea.np, admins: [me.np, bea.np, carla.np],
     members: [...held.members.map(m => m.np === bea.np ? { ...m, pk: beaKeys.pub } : m), carla], by: bea.np }, beaKeys.priv);
   put(h, c);
-  const r = await cli(h, ["group", "admin", "equipo", "@carla", "--off"]);
+  const r = await cli(h, ["group", "admin", "team", "@carla", "--off"]);
   expect(r.code).toBe(1);
-  expect(r.err).toContain("only Bea, the owner of equipo, can remove an admin or take their admin away");
+  expect(r.err).toContain("only Bea, the owner of team, can remove an admin or take their admin away");
   // Stepping down herself is Ana's to do.
-  expect((await cli(h, ["group", "admin", "equipo", "@ana", "--off"])).code).toBe(0);
+  expect((await cli(h, ["group", "admin", "team", "@ana", "--off"])).code).toBe(0);
 });
 
 test("leaving as the owner with other admins asks first", async () => {
   const { h, gid } = await withBea();
-  expect((await cli(h, ["group", "admin", "equipo", "@bea"])).code).toBe(0);
-  const ask = await cli(h, ["group", "leave", "equipo"]);
+  expect((await cli(h, ["group", "admin", "team", "@bea"])).code).toBe(0);
+  const ask = await cli(h, ["group", "leave", "team"]);
   expect(ask.code).toBe(1);
-  expect(ask.err).toContain("You own equipo: after you leave, nobody can remove or demote an admin.");
-  expect(ask.err).toContain("spoochie group owner equipo @person");
+  expect(ask.err).toContain("You own team: after you leave, nobody can remove or demote an admin.");
+  expect(ask.err).toContain("spoochie group owner team @person");
   expect(config(h).groups[gid]).toBeDefined();
 });

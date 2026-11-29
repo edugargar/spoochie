@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { selftest } from "../src/selftest.ts";
-import { plazo } from "./wait.ts";
+import { deadline } from "./wait.ts";
 
 /**
  * A step that is green because it never ran is worse than a failure: it makes you
@@ -19,4 +19,4 @@ test("with the daemon broken, not a single step comes out green", async () => {
   } finally {
     delete process.env.SPOOCHIE_DAEMON_CMD;
   }
-}, plazo(30_000));
+}, deadline(30_000));
