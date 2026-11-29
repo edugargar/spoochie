@@ -4,7 +4,7 @@ import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { mkdtempSync, mkdirSync, existsSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hasta, plazo } from "./wait.ts";
+import { until, deadline } from "./wait.ts";
 
 /**
  * An earlier version talking to HEAD, in both directions.
@@ -25,7 +25,7 @@ const OLD = process.env.SPOOCHIE_OLD;
 const present = Boolean(OLD && existsSync(join(OLD!, "src", "daemon.ts")));
 
 const BASE = mkdtempSync(join(tmpdir(), "sp-compat-"));
-const NEW_HOME = join(BASE, "nueva"), OLD_HOME = join(BASE, "vieja"), NOSTR = join(BASE, "reles");
+const NEW_HOME = join(BASE, "newer"), OLD_HOME = join(BASE, "older"), NOSTR = join(BASE, "relays");
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 function fakeInbox(name: string) {
@@ -59,8 +59,8 @@ test.if(present)("the earlier version and HEAD understand each other in both dir
   const { myKeys } = await import("../src/nostr.ts");
   const kn = myKeys({} as any), kv = myKeys({} as any);
   const homes: [string, ReturnType<typeof fakeInbox>, typeof kn, typeof kv, string, string, string, string][] = [
-    [NEW_HOME, N, kn, kv, "Nueva", "Vieja", "U_N", join(import.meta.dir, "..", "src", "daemon.ts")],
-    [OLD_HOME, V, kv, kn, "Vieja", "Nueva", "U_V", join(OLD!, "src", "daemon.ts")],
+    [NEW_HOME, N, kn, kv, "Newer", "Older", "U_N", join(import.meta.dir, "..", "src", "daemon.ts")],
+    [OLD_HOME, V, kv, kn, "Older", "Newer", "U_V", join(OLD!, "src", "daemon.ts")],
   ];
   for (const [home, box, k, other, me, otherName, id, daemon] of homes) {
     mkdirSync(join(home, "sessions"), { recursive: true, mode: 0o700 });
@@ -68,7 +68,7 @@ test.if(present)("the earlier version and HEAD understand each other in both dir
     writeFileSync(join(home, "config.json"), JSON.stringify({
       guardian: false, transcript: false, aparte: false, human: me,
       nostr: { sk: k.sk, pk: k.pk, relays: ["wss://x"] },
-      contacts: { [otherName.toLowerCase()]: { id: otherName === "Nueva" ? "U_N" : "U_V", name: otherName, npub: other.pk, relays: ["wss://x"] } },
+      contacts: { [otherName.toLowerCase()]: { id: otherName === "Newer" ? "U_N" : "U_V", name: otherName, npub: other.pk, relays: ["wss://x"] } },
     }), { mode: 0o600 });
     writeFileSync(join(home, "sessions", `${id}.json`), JSON.stringify({ sessionId: id, name: `repo-${me.toLowerCase()}`, cwd: home, socket: box.sock, token: "t", pid: process.pid, startedAt: Date.now() }), { mode: 0o600 });
     daemons.push(spawn("bun", ["run", daemon], {
@@ -80,26 +80,26 @@ test.if(present)("the earlier version and HEAD understand each other in both dir
       stdio: "ignore",
     }));
   }
-  expect(await hasta(async () => { try { await rpc(NEW_HOME, { op: "ping" }); await rpc(OLD_HOME, { op: "ping" }); return true; } catch { return false; } })).toBe(true);
+  expect(await until(async () => { try { await rpc(NEW_HOME, { op: "ping" }); await rpc(OLD_HOME, { op: "ping" }); return true; } catch { return false; } })).toBe(true);
 
   // HEAD -> old. HEAD's envelope carries fields the old one does not know (to, ts, sv):
   // they have to be ignored without breaking anything, not drop the message.
-  const a = await rpc(NEW_HOME, { op: "open", sessionId: "U_N", to: "@vieja", subject: "backwards", body: "this comes from HEAD" });
+  const a = await rpc(NEW_HOME, { op: "open", sessionId: "U_N", to: "@older", subject: "backwards", body: "this comes from HEAD" });
   expect(a.ok).toBe(true);
-  expect(await hasta(() => V.got.some(x => x.includes("this comes from HEAD")))).toBe(true);
-  expect((await rpc(OLD_HOME, { op: "accept", sessionId: "U_V", id: a.id, by: "Vieja", aqui: true })).ok).toBe(true);
+  expect(await until(() => V.got.some(x => x.includes("this comes from HEAD")))).toBe(true);
+  expect((await rpc(OLD_HOME, { op: "accept", sessionId: "U_V", id: a.id, by: "Older", aqui: true })).ok).toBe(true);
   await rpc(OLD_HOME, { op: "say", sessionId: "U_V", id: a.id, text: "and the old one answers this" });
   // And the old one's answer, signed with v1, gets into HEAD labelled as old.
-  expect(await hasta(() => N.got.some(x => x.includes("and the old one answers this")))).toBe(true);
+  expect(await until(() => N.got.some(x => x.includes("and the old one answers this")))).toBe(true);
 
   // old -> HEAD.
-  const b = await rpc(OLD_HOME, { op: "open", sessionId: "U_V", to: "@nueva", subject: "forwards", body: "this comes from the old one" });
+  const b = await rpc(OLD_HOME, { op: "open", sessionId: "U_V", to: "@newer", subject: "forwards", body: "this comes from the old one" });
   expect(b.ok).toBe(true);
-  expect(await hasta(() => N.got.some(x => x.includes("this comes from the old one")))).toBe(true);
-  expect((await rpc(NEW_HOME, { op: "accept", sessionId: "U_N", id: b.id, by: "Nueva", here: true })).ok).toBe(true);
+  expect(await until(() => N.got.some(x => x.includes("this comes from the old one")))).toBe(true);
+  expect((await rpc(NEW_HOME, { op: "accept", sessionId: "U_N", id: b.id, by: "Newer", here: true })).ok).toBe(true);
   await rpc(NEW_HOME, { op: "say", sessionId: "U_N", id: b.id, text: "HEAD answers" });
-  expect(await hasta(() => V.got.some(x => x.includes("HEAD answers")))).toBe(true);
-}, plazo(90_000));
+  expect(await until(() => V.got.some(x => x.includes("HEAD answers")))).toBe(true);
+}, deadline(90_000));
 
 test.if(!present)("without SPOOCHIE_OLD, the version matrix does not run (and says so)", () => {
   // It must not skip silently: a test that does not exist and one that does not run look

@@ -6,7 +6,7 @@ import { verifyEvent } from "nostr-tools";
 import { wrapEnvelope, open, deletionRequest, NostrBridge, filePool, myKeys, npub, pkOf, type Pool } from "../src/nostr.ts";
 import * as Cfg from "../src/config.ts";
 import * as T from "../src/threads.ts";
-import { hasta, plazo } from "./wait.ts";
+import { until, deadline } from "./wait.ts";
 
 const keys = () => myKeys({ guardian: false, transcript: false } as any);
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -157,7 +157,7 @@ test("a file travels in encrypted chunks and the other side rebuilds it in its s
   Cfg.save(c);
   const bytes = Buffer.alloc(CHUNK * 2 + 777);
   for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 31) & 0xff;
-  const screenshot = join(mkdtempSync(join(tmpdir(), "sp-cap-")), "pantalla.png");
+  const screenshot = join(mkdtempSync(join(tmpdir(), "sp-cap-")), "capturefile.png");
   writeFileSync(screenshot, bytes);
 
   // The sender: three chunks and then the text, all wrapped for B.
@@ -171,10 +171,10 @@ test("a file travels in encrypted chunks and the other side rebuilds it in its s
   expect(opened.map(x => x.envelope.kind)).toEqual(["file", "file", "file", "msg"]);
   expect(opened.slice(0, 3).map(x => x.envelope.file!.n)).toEqual([0, 1, 2]);
   expect(opened[0].envelope.file!.total).toBe(3);
-  expect(opened[0].envelope.file!.name).toBe("pantalla.png");
+  expect(opened[0].envelope.file!.name).toBe("capturefile.png");
   expect(Buffer.concat(opened.slice(0, 3).map(x => Buffer.from(x.text, "base64"))).equals(bytes)).toBe(true);
   // The relay sees neither the name nor the bytes.
-  expect(JSON.stringify(out.published)).not.toContain("pantalla");
+  expect(JSON.stringify(out.published)).not.toContain("capturefile");
   expect(T.load("nf1")!.nostr!.sent.length).toBe(4);
 
   // The receiver: the chunks arrive out of order, and the file is announced with its local path.
@@ -184,15 +184,15 @@ test("a file travels in encrypted chunks and the other side rebuilds it in its s
   B.listen();
   const tB: T.Thread = { ...tA, id: "nf2", from: { sessionId: `nostr:${a.pk}`, name: "Ana", cwd: "(other)", human: "Ana" }, to: { sessionId: `nostr:${b.pk}`, name: "me", cwd: "(this)" }, nostr: { peer: a.pk, relays: ["wss://a"], sent: [] } };
   T.save(tB);
-  const chunks = [0, 1, 2].map(n => wrapEnvelope(a.sk, b.pk, { v: 1, id: "nf2", kind: "file", file: { fid: "f2", n, total: 3, name: "../../pantalla.png", size: bytes.length } }, bytes.subarray(n * CHUNK, (n + 1) * CHUNK).toString("base64")).wrap);
+  const chunks = [0, 1, 2].map(n => wrapEnvelope(a.sk, b.pk, { v: 1, id: "nf2", kind: "file", file: { fid: "f2", n, total: 3, name: "../../capturefile.png", size: bytes.length } }, bytes.subarray(n * CHUNK, (n + 1) * CHUNK).toString("base64")).wrap);
   inbound.inject(chunks[2]); inbound.inject(chunks[0]);
   await sleep(50);
   expect(atB.length).toBe(0);
   expect(existsSync(join(SPOOL, "nf2", ".parts", "f2"))).toBe(true);
   inbound.inject(chunks[1]);
-  await hasta(() => atB.length === 1);
+  await until(() => atB.length === 1);
   expect(atB[0].files!.length).toBe(1);
-  expect(atB[0].files![0]).toBe(join(SPOOL, "nf2", "f2-.._.._pantalla.png"));
+  expect(atB[0].files![0]).toBe(join(SPOOL, "nf2", "f2-.._.._capturefile.png"));
   expect(readFileSync(atB[0].files![0]).equals(bytes)).toBe(true);
   expect(atB[0].text).toContain("a file");
   expect(existsSync(join(SPOOL, "nf2", ".parts"))).toBe(false);
@@ -203,7 +203,7 @@ test("a file travels in encrypted chunks and the other side rebuilds it in its s
   expect(T.load("nf3")).toBeNull();
   expect(atB.length).toBe(1);
   inbound.inject(wrapEnvelope(a.sk, b.pk, { v: 1, id: "nf3", kind: "invite", subject: "the log", fromName: "Ana", relays: ["wss://a"] }, "look at the log").wrap);
-  await hasta(() => atB.length === 3);
+  await until(() => atB.length === 3);
   expect(atB[1].text).toBe("look at the log");
   expect(readFileSync(atB[2].files![0], "utf8")).toBe("abc");
 
@@ -212,7 +212,7 @@ test("a file travels in encrypted chunks and the other side rebuilds it in its s
   await sleep(50);
   expect(existsSync(join(SPOOL, "nf2", ".parts", "f9"))).toBe(false);
   B.close();
-}, plazo(20_000));
+}, deadline(20_000));
 
 test("an envelope that arrives after close does not bring the thread back or leave files in the spool", async () => {
   const { SPOOL } = await import("../src/files.ts");
@@ -281,20 +281,20 @@ test("a chunk bigger than CHUNK does not touch the disk", async () => {
   const { existsSync, readFileSync } = await import("node:fs");
   const a = keys(), b = keys();
   const c = Cfg.load();
-  Cfg.addContact(c, { id: "nostr:gordo", name: "Ana", npub: a.pk } as any);
+  Cfg.addContact(c, { id: "nostr:wide", name: "Ana", npub: a.pk } as any);
   Cfg.save(c);
   const inbound = memoryPool();
   const B = new NostrBridge(b.sk, b.pk, ["wss://b"], { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, inbound.pool);
   B.listen();
   const fat = Buffer.alloc(CHUNK * 4, 0x41);
-  inbound.inject(wrapEnvelope(a.sk, b.pk, { v: 1, id: "ngordo", kind: "file", file: { fid: "fg", n: 0, total: 1, name: "x.bin", size: fat.length } }, fat.toString("base64")).wrap);
+  inbound.inject(wrapEnvelope(a.sk, b.pk, { v: 1, id: "nwide", kind: "file", file: { fid: "fg", n: 0, total: 1, name: "x.bin", size: fat.length } }, fat.toString("base64")).wrap);
   await sleep(80);
-  expect(existsSync(join(SPOOL, "ngordo"))).toBe(false);
+  expect(existsSync(join(SPOOL, "nwide"))).toBe(false);
   // And one of the right size through the same door does get in.
   const fits = Buffer.alloc(CHUNK, 0x42);
-  inbound.inject(wrapEnvelope(a.sk, b.pk, { v: 1, id: "ncabe", kind: "file", file: { fid: "fc", n: 0, total: 1, name: "y.bin", size: fits.length } }, fits.toString("base64")).wrap);
-  await hasta(() => existsSync(join(SPOOL, "ncabe", "fc-y.bin")));
-  expect(readFileSync(join(SPOOL, "ncabe", "fc-y.bin")).equals(fits)).toBe(true);
+  inbound.inject(wrapEnvelope(a.sk, b.pk, { v: 1, id: "nfits", kind: "file", file: { fid: "fc", n: 0, total: 1, name: "y.bin", size: fits.length } }, fits.toString("base64")).wrap);
+  await until(() => existsSync(join(SPOOL, "nfits", "fc-y.bin")));
+  expect(readFileSync(join(SPOOL, "nfits", "fc-y.bin")).equals(fits)).toBe(true);
 });
 
 /**

@@ -4,7 +4,7 @@ import { cleanString, readInvite, createInvite, inviteData, codeArg, codeLine, p
 
 // An invite is worth the inviter's public keys, not any secret.
 const ME = { id: "U0EDU001", name: "Edu", np: "a".repeat(64) };
-const blob = Buffer.from(JSON.stringify({ t: "Equipo", i: ME })).toString("base64url");
+const blob = Buffer.from(JSON.stringify({ t: "Team", i: ME })).toString("base64url");
 
 test("the string is pulled out of the whole pasted command", () => {
   expect(cleanString(`spoochie join ${blob} --email ana@example.com`)).toBe(blob);
@@ -29,13 +29,13 @@ test("a long flag is not mistaken for the string", () => {
 
 test("the invite carries the inviter's key, and no secret", () => {
   expect(readInvite(blob)?.i?.np).toBe("a".repeat(64));
-  expect(readInvite(blob)?.t).toBe("Equipo");
+  expect(readInvite(blob)?.t).toBe("Team");
   expect(Buffer.from(blob, "base64url").toString()).not.toContain("xoxb-");
 });
 
 test("what is not an invite does not get through", () => {
   expect(readInvite("not-base64-of-anything")).toBeNull();
-  expect(readInvite(Buffer.from(JSON.stringify({ t: "Equipo" })).toString("base64url"))).toBeNull();
+  expect(readInvite(Buffer.from(JSON.stringify({ t: "Team" })).toString("base64url"))).toBeNull();
   // A bare token no longer makes a string valid: with no Nostr key it is not an invite.
   expect(readInvite(Buffer.from(JSON.stringify({ b: "xoxb-" + "z".repeat(40) })).toString("base64url"))).toBeNull();
 });
@@ -44,7 +44,7 @@ import { inviteText } from "../src/join.ts";
 import * as Cfg from "../src/config.ts";
 
 test("an addressed invite carries who it is for and who invites, and survives pasting", () => {
-  const blob = createInvite({ t: "Equipo", u: "U0SAM001", n: "Sam", i: ME });
+  const blob = createInvite({ t: "Team", u: "U0SAM001", n: "Sam", i: ME });
   const read = readInvite(cleanString(inviteText(blob, "Edu"))!);
   expect(read?.u).toBe("U0SAM001");
   expect(read?.n).toBe("Sam");
@@ -93,7 +93,7 @@ test("there is no way to put the bot token in an invite", async () => {
 test("an old invite with a token inside is read, but the token is dropped and reported", async () => {
   const { createInvite, readInvite } = await import("../src/join.ts");
   // What `spoochie invite --con-slack` sent up to 0.9.8.
-  const old = createInvite({ t: "Equipo", u: "U0SAM001", i: ME, ...({ b: "xoxb-" + "z".repeat(40) } as any) });
+  const old = createInvite({ t: "Team", u: "U0SAM001", i: ME, ...({ b: "xoxb-" + "z".repeat(40) } as any) });
   const read = readInvite(old);
   expect(read?.u).toBe("U0SAM001");
   expect(read?.carriedToken).toBe(true);
@@ -117,7 +117,7 @@ test("the nonce survives the whole trip: recorded on invite, carried in the stri
 
   const blob = createInvite(inviteData({
     team: "Team", to: { id: "U_SAM", name: "Sam" },
-    me: { id: "U_EDU", name: "Edu", np: "a".repeat(64), r: ["wss://uno"] }, k,
+    me: { id: "U_EDU", name: "Edu", np: "a".repeat(64), r: ["wss://one"] }, k,
   }));
   const read = readInvite(blob);
   expect(read?.k).toBe(k);
@@ -142,19 +142,19 @@ test("what comes in the string has a shape and a size, or it does not get in", (
  * them in `pendingGroups` and believes the member list only when the admin signs it.
  */
 test("an invite into a group carries its id and name, and they survive pasting", () => {
-  const blob = createInvite({ i: ME, n: "Bea", g: { id: "q3V0abcdEFGH_-12", name: "equipo" } });
-  const read = readInvite(cleanString(inviteText(blob, "Edu", { group: "equipo" }))!);
-  expect(read?.g).toEqual({ id: "q3V0abcdEFGH_-12", name: "equipo" });
-  expect(inviteText(blob, "Edu", { group: "equipo" })).toContain("the group equipo");
+  const blob = createInvite({ i: ME, n: "Bea", g: { id: "q3V0abcdEFGH_-12", name: "team" } });
+  const read = readInvite(cleanString(inviteText(blob, "Edu", { group: "team" }))!);
+  expect(read?.g).toEqual({ id: "q3V0abcdEFGH_-12", name: "team" });
+  expect(inviteText(blob, "Edu", { group: "team" })).toContain("the group team");
 });
 
 test("a group that does not fit the shape is dropped, not trimmed into another", () => {
   const g = (x: any) => readInvite(createInvite({ i: ME, g: x } as any))?.g;
-  expect(g({ id: "short", name: "equipo" })).toBeUndefined();
-  expect(g({ id: "q3V0abcdEFGH", name: "Equipo Uno" })).toBeUndefined();
+  expect(g({ id: "short", name: "team" })).toBeUndefined();
+  expect(g({ id: "q3V0abcdEFGH", name: "Team One" })).toBeUndefined();
   expect(g({ id: "q3V0abcdEFGH", name: "" })).toBeUndefined();
-  expect(g({ id: "../../etc/passwd", name: "equipo" })).toBeUndefined();
-  expect(g({ id: "q3V0abcdEFGH", name: "equipo" })).toEqual({ id: "q3V0abcdEFGH", name: "equipo" });
+  expect(g({ id: "../../etc/passwd", name: "team" })).toBeUndefined();
+  expect(g({ id: "q3V0abcdEFGH", name: "team" })).toEqual({ id: "q3V0abcdEFGH", name: "team" });
   // And an invite without a group reads as before.
   expect(readInvite(createInvite({ i: ME }))?.g).toBeUndefined();
 });
@@ -162,10 +162,10 @@ test("a group that does not fit the shape is dropped, not trimmed into another",
 test("joining with a group leaves it pending on the inviter, who becomes a direct contact", async () => {
   const { applyInvite } = await import("../src/join.ts");
   const c: Cfg.Config = { guardian: true, transcript: false };
-  const inv = readInvite(createInvite({ n: "Bea", i: { id: `nostr:${"a".repeat(64)}`, name: "Edu", np: "a".repeat(64) }, g: { id: "q3V0abcdEFGH", name: "equipo" } }))!;
+  const inv = readInvite(createInvite({ n: "Bea", i: { id: `nostr:${"a".repeat(64)}`, name: "Edu", np: "a".repeat(64) }, g: { id: "q3V0abcdEFGH", name: "team" } }))!;
   const r = applyInvite(c, inv, { username: "bea-mac", now: 5000 });
   // Only that admin can send the first list (groups.ts: judge).
-  expect(c.pendingGroups).toEqual({ q3V0abcdEFGH: { name: "equipo", admin: "a".repeat(64), at: 5000 } });
+  expect(c.pendingGroups).toEqual({ q3V0abcdEFGH: { name: "team", admin: "a".repeat(64), at: 5000 } });
   const edu = Cfg.contactByNpub(c, "a".repeat(64)) as any;
   expect(edu.id).toBe(`nostr:${"a".repeat(64)}`);
   expect(edu.direct).toBe(true);
@@ -205,7 +205,7 @@ test("the line says a code is needed, and the text tells the joiner it comes apa
   expect(readInvite(b)?.c).toBe(1);
   // An invite from before 0.10 asks for nothing.
   expect(readInvite(blob)?.c).toBeUndefined();
-  expect(inviteText(b, "Edu", { group: "equipo" })).toContain("asks for a 6-digit code. Edu tells it to you separately");
+  expect(inviteText(b, "Edu", { group: "team" })).toContain("asks for a 6-digit code. Edu tells it to you separately");
 });
 
 test("the code is read however the joiner types it", () => {

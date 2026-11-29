@@ -83,7 +83,7 @@ test("a loose daemon older than the plugin is detected and stopped, waiting for 
 /**
  * The plist is XML, and launchd rejects a malformed plist without anyone noticing.
  *
- * Paths went in as they were. A directory with `&` (one called "copias & backups", for
+ * Paths went in as they were. A directory with `&` (one called "copies & backups", for
  * one) made the file invalid: measured with `plutil -lint`, "Encountered unknown
  * ampersand-escape sequence". launchd did not load it, `launchctl` failed silently
  * because the `||` swallowed both attempts, and `installLaunchd` returned "installed"
@@ -99,12 +99,12 @@ test.if(process.platform === "darwin")("the plist stays valid XML with odd paths
   try {
     // `SPOOCHIE_DAEMON_CMD` splits on spaces (it is the tests' hook), so the odd
     // directory has none. What is under test is the escaping, not that hook.
-    process.env.SPOOCHIE_DAEMON_CMD = "/opt/copias&backups/bin/bun run <daemon>.ts";
+    process.env.SPOOCHIE_DAEMON_CMD = "/opt/copies&backups/bin/bun run <daemon>.ts";
     const { wantedPlist } = await import("../src/startup.ts");
     const f = join(mkdtempSync(join(tmpdir(), "sp-plist-")), "p.plist");
     const text = wantedPlist();
     writeFileSync(f, text);
-    expect(text).toContain("copias&amp;backups");
+    expect(text).toContain("copies&amp;backups");
     expect(text).toContain("&lt;daemon&gt;");
     const r = spawnSync("plutil", ["-lint", f], { encoding: "utf8" });
     expect((r.stdout + r.stderr).trim()).toEndWith("OK");

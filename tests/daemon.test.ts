@@ -8,7 +8,7 @@ import { register } from "../src/registry.ts";
 import * as Cfg from "../src/config.ts";
 import * as T from "../src/threads.ts";
 import { DAEMON_SOCK } from "../src/paths.ts";
-import { plazo } from "./wait.ts";
+import { deadline } from "./wait.ts";
 
 /** A fake inbox: plays a Claude session and records what gets delivered to it. */
 function fakeInbox(name: string) {
@@ -108,7 +108,7 @@ test("full cycle: open, approval gate, talk and close", async () => {
   expect((await rpc({ op: "close", sessionId: "A", id, reason: "resolved" })).ok).toBe(true);
   expect(await arrives(B, x => x.includes("closed (resolved)"))).toBe(true);
   expect((await rpc({ op: "say", sessionId: "A", id, text: "one more" })).ok).toBe(false);
-}, plazo(30_000));
+}, deadline(30_000));
 
 test("closing the screen closes your live spoochies", async () => {
   const open = await rpc({ op: "open", sessionId: "A", to: "repo-b", subject: "another", body: "hello" });
@@ -118,7 +118,7 @@ test("closing the screen closes your live spoochies", async () => {
   // By id, not by "the last message": with several live threads the order of the
   // notices isn't guaranteed and the assertion turned flaky.
   expect(B.got.some(x => x.includes(open.id) && x.includes("the other session closed"))).toBe(true);
-}, plazo(20_000));
+}, deadline(20_000));
 
 test("a remote spoochie isn't taken by the first session that starts", async () => {
   const { repoMatches } = await import("../src/match.ts");
@@ -149,7 +149,7 @@ test("several messages in a row from the same side go out as one", async () => {
   expect(B.got.length).toBe(before + 2);
   expect(await arrives(B, x => x.includes("second part"))).toBe(true);
   await rpc({ op: "close", sessionId: "A", id: open.id, reason: "done" });
-}, plazo(20_000));
+}, deadline(20_000));
 
 test("a message over the limit is rejected before going out, not truncated", async () => {
   const { MAX_MESSAGE } = await import("../src/threads.ts");
@@ -170,7 +170,7 @@ test("on close, the conversation is deleted locally and the envelope stays", asy
   expect(JSON.stringify(t)).not.toContain("this must not stay");
   // The close reached B anyway, before the deletion.
   expect(await arrives(B, x => x.includes(`[spoochie ${open.id} | deletable] closed (done)`))).toBe(true);
-}, plazo(20_000));
+}, deadline(20_000));
 
 test("a local send says delivered only if the inbox accepted it", async () => {
   const open = await rpc({ op: "open", sessionId: "A", to: "repo-b", subject: "fact", body: "hello" });
@@ -179,7 +179,7 @@ test("a local send says delivered only if the inbox accepted it", async () => {
   expect(r.delivered).toBe(true);
   expect(await arrives(B, x => x.includes("this really has to arrive"))).toBe(true);
   await rpc({ op: "close", sessionId: "A", id: open.id, reason: "done" });
-}, plazo(20_000));
+}, deadline(20_000));
 
 test("an empty message doesn't go out", async () => {
   const open = await rpc({ op: "open", sessionId: "A", to: "repo-b", subject: "empty", body: "hello" });
@@ -189,7 +189,7 @@ test("an empty message doesn't go out", async () => {
   expect(r.ok).toBe(false);
   expect(B.got.length).toBe(before);
   await rpc({ op: "close", sessionId: "A", id: open.id, reason: "done" });
-}, plazo(20_000));
+}, deadline(20_000));
 
 test("with several sessions and none matching, the whole invite goes into ONE: the most active", async () => {
   const { utimesSync } = await import("node:fs");

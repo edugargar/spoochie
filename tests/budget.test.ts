@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { LENTO, plazo } from "./wait.ts";
+import { SLOW, deadline } from "./wait.ts";
 
 /**
  * One knob for a slow machine.
  *
- * `SPOOCHIE_TEST_SLOW` scaled the polls in `hasta()` but not each test's deadline,
+ * `SPOOCHIE_TEST_SLOW` scaled the polls in `until()` but not each test's deadline,
  * which is a loose number at the end of the function. The promise was half kept: the
  * waits stretched and the cutoff stayed where it was.
  *
@@ -34,8 +34,8 @@ test("no test sets its deadline by hand: all go through the shared budget", () =
 });
 
 test("and the budget really multiplies", () => {
-  expect(plazo(1000)).toBe(1000 * LENTO);
-  expect(LENTO).toBeGreaterThanOrEqual(1);
+  expect(deadline(1000)).toBe(1000 * SLOW);
+  expect(SLOW).toBeGreaterThanOrEqual(1);
 });
 
 /**
@@ -48,8 +48,8 @@ test("the suite's default deadline also goes through the budget", async () => {
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const setup = readFileSync(join(import.meta.dir, "setup.ts"), "utf8");
-  expect(setup).toContain("setDefaultTimeout(plazo(");
+  expect(setup).toContain("setDefaultTimeout(deadline(");
   // And well above bun's 5 s, which is where the ones that start processes fell.
-  const base = Number(/setDefaultTimeout\(plazo\(([0-9_]+)\)\)/.exec(setup)?.[1].replace(/_/g, "") ?? 0);
+  const base = Number(/setDefaultTimeout\(deadline\(([0-9_]+)\)\)/.exec(setup)?.[1].replace(/_/g, "") ?? 0);
   expect(base).toBeGreaterThanOrEqual(20_000);
 });

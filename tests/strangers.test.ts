@@ -98,7 +98,7 @@ function cli(home: string, ...args: string[]) {
 }
 
 test("contacts --bind sets their key, spends their invite and removes them from the strangers", () => {
-  const home = mkdtempSync(join(tmpdir(), "sp-vinc-"));
+  const home = mkdtempSync(join(tmpdir(), "sp-bind-"));
   const pkOther = myKeys({} as any).pk;
   writeFileSync(join(home, "config.json"), JSON.stringify({
     guardian: false, transcript: false, human: "Edu",
@@ -114,7 +114,7 @@ test("contacts --bind sets their key, spends their invite and removes them from 
   expect(stolen.code).not.toBe(0);
   expect(stolen.out).toContain("not binding it");
   // Nor for someone not in the contacts.
-  expect(cli(home, "contacts", "--bind", "@nadie", "--npub", PK).code).not.toBe(0);
+  expect(cli(home, "contacts", "--bind", "@nobody", "--npub", PK).code).not.toBe(0);
 
   const ok = cli(home, "contacts", "--bind", "U01234567", "--npub", npub(PK));
   expect(ok.code).toBe(0);

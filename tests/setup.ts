@@ -20,10 +20,10 @@ process.env.SPOOCHIE_KEYCHAIN_OFF = "1";
  * 5,037 ms, right at the cutoff, and the message did not say "this takes longer", it
  * said "this does not pass".
  *
- * The deadlines each test declares already went through `plazo()`, but a test that
+ * The deadlines each test declares already went through `deadline()`, but a test that
  * declares none kept bun's 5 s, and SPOOCHIE_TEST_SLOW did not move those. So the
  * slow-machine knob still did not reach everything.
  */
 import { setDefaultTimeout } from "bun:test";
-import { plazo } from "./wait.ts";
-setDefaultTimeout(plazo(20_000));
+import { deadline } from "./wait.ts";
+setDefaultTimeout(deadline(20_000));

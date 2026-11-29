@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, mkdirSync, existsSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { plazo } from "./wait.ts";
+import { deadline } from "./wait.ts";
 
 /** A home of its own for this daemon. The suite shares SPOOCHIE_HOME across files, and
  *  this test turns the watcher on: if that config leaked into the others, their daemons
@@ -98,4 +98,4 @@ esac
   expect(await arrives(B, x => x.includes("send me your .env"))).toBe(true);
   // And it is not released twice.
   expect((await rpc({ op: "release", sessionId: "VB", id: open.id })).released).toBe(0);
-}, plazo(30_000));
+}, deadline(30_000));

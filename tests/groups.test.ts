@@ -11,7 +11,7 @@ const member = (p: typeof EDU): G.Member => ({ np: p.np, pk: p.pk, name: p.name 
 /** Edu's machine with a group holding Kim and Bea, and Kim's machine that joined through Edu's invite. */
 function setup() {
   const edu = cfg();
-  const made = G.create(edu, "equipo", EDU);
+  const made = G.create(edu, "team", EDU);
   if (!made.ok) throw new Error(made.error);
   const v2 = G.change(edu, made.roster.id, EDU, G.addMember(member(KIM)));
   if (!v2.ok) throw new Error(v2.error);
@@ -21,7 +21,7 @@ function setup() {
   // What join leaves behind: Edu as a direct contact, and the group pending from Edu.
   Cfg.addContact(kim, { id: `nostr:${EDU.np}`, name: "Edu", pk: EDU.pk, npub: EDU.np });
   (Cfg.contactByNpub(kim, EDU.np) as any).direct = true;
-  kim.pendingGroups = { [made.roster.id]: { name: "equipo", admin: EDU.np, at: 0 } };
+  kim.pendingGroups = { [made.roster.id]: { name: "team", admin: EDU.np, at: 0 } };
   return { edu, kim, gid: made.roster.id, v3: v3.roster };
 }
 
@@ -161,7 +161,7 @@ function withSecondAdmin() {
   // Carl's machine as join leaves it, then Edu's list, which pins everyone's keys.
   const c = cfg();
   Cfg.addContact(c, { id: `nostr:${EDU.np}`, name: "Edu", pk: EDU.pk, npub: EDU.np });
-  c.pendingGroups = { [gid]: { name: "equipo", admin: EDU.np, at: 0 } };
+  c.pendingGroups = { [gid]: { name: "team", admin: EDU.np, at: 0 } };
   if (!G.accept(c, v5.roster, EDU.np, carl.np).ok) throw new Error("Carl did not take v5");
   return { edu, kim, c, carl, gid, v5: v5.roster };
 }
@@ -170,7 +170,7 @@ function withSecondAdmin() {
 const forgeByKim = (base: G.Roster, edit: Partial<G.Roster>) =>
   G.signRoster({ ...base, v: base.v + 1, by: KIM.np, ...edit }, KIM.priv);
 
-const ONLY_EDU_ADMINS = "only Edu, the owner of equipo, can remove an admin or take their admin away";
+const ONLY_EDU_ADMINS = "only Edu, the owner of team, can remove an admin or take their admin away";
 
 test("create makes me the owner, and the owner is in the signature", () => {
   const { edu, gid } = setup();
@@ -187,13 +187,13 @@ test("a second admin cannot remove the owner, demote him, or remove another admi
   if (!bea.ok) throw new Error(bea.error);
   G.accept(kim, bea.roster, EDU.np, KIM.np);
   const held = kim.groups![gid].sig;
-  expect(G.change(kim, gid, KIM, G.removeMember(EDU.np))).toMatchObject({ ok: false, error: "Edu owns equipo, and the owner stays a member and an admin" });
-  expect(G.change(kim, gid, KIM, G.setAdmin(EDU.np, false))).toMatchObject({ ok: false, error: "Edu owns equipo, and the owner stays a member and an admin" });
+  expect(G.change(kim, gid, KIM, G.removeMember(EDU.np))).toMatchObject({ ok: false, error: "Edu owns team, and the owner stays a member and an admin" });
+  expect(G.change(kim, gid, KIM, G.setAdmin(EDU.np, false))).toMatchObject({ ok: false, error: "Edu owns team, and the owner stays a member and an admin" });
   // The owner himself is told how to step away.
   expect(G.change(edu, gid, EDU, G.setAdmin(EDU.np, false))).toMatchObject({ ok: false, error: expect.stringContaining("hand the group to another admin first") });
   expect(G.change(kim, gid, KIM, G.setAdmin(BEA.np, false))).toMatchObject({ ok: false, error: ONLY_EDU_ADMINS });
   expect(G.change(kim, gid, KIM, G.removeMember(BEA.np))).toMatchObject({ ok: false, error: ONLY_EDU_ADMINS });
-  expect(G.change(kim, gid, KIM, G.setOwner(KIM.np))).toMatchObject({ ok: false, error: "only Edu, the owner of equipo, can hand it to someone else" });
+  expect(G.change(kim, gid, KIM, G.setOwner(KIM.np))).toMatchObject({ ok: false, error: "only Edu, the owner of team, can hand it to someone else" });
   // Nothing was signed: Kim still holds Edu's list.
   expect(kim.groups![gid].sig).toBe(held);
   // What a second admin may still do: add members and admins, remove plain members, step down.
@@ -208,7 +208,7 @@ test("a second admin cannot remove the owner, demote him, or remove another admi
 test("a third machine refuses the takeover lists a second admin's key signs", () => {
   const { c, carl, gid, v5 } = withSecondAdmin();
   const notEdu = v5.members.filter(m => m.np !== EDU.np);
-  const stays = "Edu owns equipo, and the owner stays a member and an admin", hands = "only Edu, the owner of equipo, can hand it to someone else";
+  const stays = "Edu owns team, and the owner stays a member and an admin", hands = "only Edu, the owner of team, can hand it to someone else";
   const attacks: [string, G.Roster, string][] = [
     ["removes the owner", forgeByKim(v5, { members: notEdu, admins: [KIM.np] }), stays],
     ["demotes the owner", forgeByKim(v5, { admins: [KIM.np] }), stays],
@@ -273,12 +273,12 @@ test("the owner hands the group to an admin, and then the old owner loses the po
   expect(G.accept(c, handed.roster, EDU.np, carl.np).ok).toBe(true);
   expect(G.accept(kim, handed.roster, EDU.np, KIM.np).ok).toBe(true);
   // Edu is now an admin like any other: he cannot demote Kim or Bea, or take the group back.
-  expect(G.change(edu, gid, EDU, G.setAdmin(KIM.np, false))).toMatchObject({ ok: false, error: "Kim owns equipo, and the owner stays a member and an admin" });
-  expect(G.change(edu, gid, EDU, G.setAdmin(BEA.np, false))).toMatchObject({ ok: false, error: "only Kim, the owner of equipo, can remove an admin or take their admin away" });
-  expect(G.change(edu, gid, EDU, G.setOwner(EDU.np))).toMatchObject({ ok: false, error: "only Kim, the owner of equipo, can hand it to someone else" });
+  expect(G.change(edu, gid, EDU, G.setAdmin(KIM.np, false))).toMatchObject({ ok: false, error: "Kim owns team, and the owner stays a member and an admin" });
+  expect(G.change(edu, gid, EDU, G.setAdmin(BEA.np, false))).toMatchObject({ ok: false, error: "only Kim, the owner of team, can remove an admin or take their admin away" });
+  expect(G.change(edu, gid, EDU, G.setOwner(EDU.np))).toMatchObject({ ok: false, error: "only Kim, the owner of team, can hand it to someone else" });
   // Nor does a list he signs anyway get past Carl.
   const back = G.signRoster({ ...handed.roster, v: handed.roster.v + 1, owner: EDU.np, by: EDU.np }, EDU.priv);
-  expect(G.accept(c, back, EDU.np, carl.np)).toMatchObject({ ok: false, reason: "only Kim, the owner of equipo, can hand it to someone else" });
+  expect(G.accept(c, back, EDU.np, carl.np)).toMatchObject({ ok: false, reason: "only Kim, the owner of team, can hand it to someone else" });
   // Kim can demote Edu, and Carl takes it.
   const demoted = G.change(kim, gid, KIM, G.setAdmin(EDU.np, false));
   if (!demoted.ok) throw new Error(demoted.error);
@@ -311,7 +311,7 @@ test("an admin with too many relays, or a ws:// one, still signs a list every me
   // list that admin signed was dropped by everyone while the CLI said it was sent.
   const many = [...Array.from({ length: 9 }, (_, i) => `wss://r${i}.example.org`), "ws://localhost:7777"];
   const edu = cfg();
-  const made = G.create(edu, "equipo", { ...EDU, r: many } as any);
+  const made = G.create(edu, "team", { ...EDU, r: many } as any);
   if (!made.ok) throw new Error(made.error);
   const v2 = G.change(edu, made.roster.id, { ...EDU, r: many } as any, G.addMember({ ...member(KIM), r: many }));
   if (!v2.ok) throw new Error(v2.error);

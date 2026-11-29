@@ -5,14 +5,14 @@ import { incomingRotation } from "../src/keys.ts";
 import * as Cfg from "../src/config.ts";
 
 const withContacts = (pk?: string) => {
-  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_YO", pollMs: 20_000 }, contacts: { sam: { id: "U_SAM", name: "Sam", ...(pk ? { pk } : {}) } } });
+  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_ME", pollMs: 20_000 }, contacts: { sam: { id: "U_SAM", name: "Sam", ...(pk ? { pk } : {}) } } });
   return Cfg.load();
 };
 
 test("a rotation signed with the old key changes the pinned key", () => {
   const old = newKeys(), fresh = newKeys();
   const c = withContacts(old.pub);
-  const env = signedRotation("U_SAM", "U_YO", "Sam", fresh.pub, old.priv, old.pub);
+  const env = signedRotation("U_SAM", "U_ME", "Sam", fresh.pub, old.priv, old.pub);
   // The signed text is the new key: without that, the signature does not bind what is announced.
   const verdict = verifyEnvelope(env as any, fresh.pub);
   expect(verdict).toBe("ok");
@@ -24,7 +24,7 @@ test("a rotation signed with the old key changes the pinned key", () => {
 test("signed with another key, it does not", () => {
   const old = newKeys(), fresh = newKeys(), impostor = newKeys();
   const c = withContacts(old.pub);
-  const env = signedRotation("U_SAM", "U_YO", "Sam", fresh.pub, impostor.priv, impostor.pub);
+  const env = signedRotation("U_SAM", "U_ME", "Sam", fresh.pub, impostor.priv, impostor.pub);
   const verdict = verifyEnvelope(env as any, fresh.pub);
   expect(verdict).toBe("bad");
   expect(incomingRotation(c, "U_SAM", fresh.pub, verdict).ok).toBe(false);

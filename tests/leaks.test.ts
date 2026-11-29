@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, copyFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { plazo } from "./wait.ts";
+import { deadline } from "./wait.ts";
 
 /** A test repo with the checker inside, so `git ls-files` sees it as in the real one. */
 function repo() {
@@ -57,4 +57,4 @@ test("the leak checker lets a clean repo through and stops one with ids, tokens,
   const old = r.run("acme,lopez", base, "--desde");
   expect(old.status).toBe(1);
   expect(old.stderr).toBe(out);
-}, plazo(20_000));
+}, deadline(20_000));

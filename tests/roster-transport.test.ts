@@ -31,7 +31,7 @@ function bridge(k: { sk: string; pk: string }, pool: Pool) {
 function roster(adminNp: string): G.Roster {
   const k = newKeys();
   const c = { guardian: false, transcript: false } as Cfg.Config;
-  const made = G.create(c, "equipo", { np: adminNp, pk: k.pub, priv: k.priv, name: "Edu" });
+  const made = G.create(c, "team", { np: adminNp, pk: k.pub, priv: k.priv, name: "Edu" });
   if (!made.ok) throw new Error(made.error);
   return made.roster;
 }

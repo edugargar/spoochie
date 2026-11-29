@@ -37,12 +37,12 @@ test("what Slack touches in transit does not break the signature", () => {
 });
 
 const envelope = (x: any = {}, priv = k.priv, pub = k.pub) => {
-  const d = { id: "t1", kind: "msg", from: "U_SAM", to: "U_YO", ts: nowS(), app: "0.9.9", ...x };
-  return { ...d, fromName: "Sam", sv: 2, pk: pub, sig: makeSignature(priv, d, x.texto ?? "x") };
+  const d = { id: "t1", kind: "msg", from: "U_SAM", to: "U_ME", ts: nowS(), app: "0.9.9", ...x };
+  return { ...d, fromName: "Sam", sv: 2, pk: pub, sig: makeSignature(priv, d, x.text ?? "x") };
 };
 
 test("an id's first key is pinned, and a different one later is rejected", () => {
-  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_YO", pollMs: 20_000 } });
+  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_ME", pollMs: 20_000 } });
   // Only the key of someone already in the contacts gets pinned: I invited them or they invited me.
   const c0 = Cfg.load(); Cfg.addContact(c0, { id: "U_SAM", name: "Sam" }); Cfg.save(c0);
   const env = envelope();
@@ -55,7 +55,7 @@ test("an id's first key is pinned, and a different one later is rejected", () =>
 });
 
 test("an envelope kept and released again expires", () => {
-  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_YO", pollMs: 20_000 } });
+  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_ME", pollMs: 20_000 } });
   const c = Cfg.load(); Cfg.addContact(c, { id: "U_SAM", name: "Sam", pk: k.pub }); Cfg.save(c);
   const old = envelope({ ts: nowS() - Math.floor(WINDOW_MS / 1000) - 60 });
   expect(verifyEnvelope(old, "x")).toBe("expired");
@@ -66,23 +66,23 @@ test("an envelope kept and released again expires", () => {
 });
 
 test("an envelope signed for someone else does not count in my thread", () => {
-  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_YO", pollMs: 20_000 } });
+  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_ME", pollMs: 20_000 } });
   const c = Cfg.load(); Cfg.addContact(c, { id: "U_SAM", name: "Sam", pk: k.pub }); Cfg.save(c);
-  expect(verifyEnvelope(envelope({ to: "U_OTRO" }), "x")).toBe("misaddressed");
-  expect(verifyEnvelope(envelope({ to: "U_YO" }), "x")).toBe("ok");
+  expect(verifyEnvelope(envelope({ to: "U_OTHER" }), "x")).toBe("misaddressed");
+  expect(verifyEnvelope(envelope({ to: "U_ME" }), "x")).toBe("ok");
   // A hello is not addressed to a thread and may have no recipient.
   expect(verifyEnvelope(envelope({ to: "" }), "x")).toBe("ok");
 });
 
 test("a v1 signature still counts, but is labelled old", () => {
-  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_YO", pollMs: 20_000 } });
+  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_ME", pollMs: 20_000 } });
   const c = Cfg.load(); Cfg.addContact(c, { id: "U_SAM", name: "Sam", pk: k.pub }); Cfg.save(c);
   // An envelope from 0.9.8: no `sv`, and signed only over id, kind, from and the text.
   const v1 = { id: "t1", kind: "msg", from: "U_SAM", fromName: "Sam", pk: k.pub, sig: makeSignatureV1(k.priv, "t1", "msg", "U_SAM", "x") };
   expect(checkSignatureV1(k.pub, "t1", "msg", "U_SAM", "x", v1.sig)).toBe(true);
   expect(verifyEnvelope(v1, "x")).toBe("old");
   // And a tampered v1 is still bad.
-  expect(verifyEnvelope({ ...v1, from: "U_OTRO" }, "x")).toBe("bad");
+  expect(verifyEnvelope({ ...v1, from: "U_OTHER" }, "x")).toBe("bad");
 });
 
 test("an unsigned envelope is labelled, not dropped", () => {
@@ -97,20 +97,20 @@ test("the invite's key stays in the contacts with the name", () => {
 });
 
 test("stripping an envelope's signature does not sneak it in: attacking would just mean not signing", () => {
-  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_YO", pollMs: 20_000 } });
+  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_ME", pollMs: 20_000 } });
   // From a stranger, an unsigned envelope gets in labelled: it may be an old version.
-  expect(verifyEnvelope({ id: "t9", kind: "msg", from: "U_NADIE" }, "x")).toBe("unsigned");
+  expect(verifyEnvelope({ id: "t9", kind: "msg", from: "U_NOBODY" }, "x")).toBe("unsigned");
   // As soon as I have their key pinned, an unsigned envelope from them is an attack, not an old version.
-  const c = Cfg.load(); Cfg.addContact(c, { id: "U_NADIE", name: "Nadie", pk: k.pub }); Cfg.save(c);
-  expect(verifyEnvelope({ id: "t9", kind: "msg", from: "U_NADIE" }, "x")).toBe("downgraded");
+  const c = Cfg.load(); Cfg.addContact(c, { id: "U_NOBODY", name: "Nobody", pk: k.pub }); Cfg.save(c);
+  expect(verifyEnvelope({ id: "t9", kind: "msg", from: "U_NOBODY" }, "x")).toBe("downgraded");
 });
 
 test("a correctly signed envelope from an id not in your contacts pins no key", () => {
-  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_YO", pollMs: 20_000 } });
+  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_ME", pollMs: 20_000 } });
   // Anyone able to post with the bot token can make up an id. verifyEnvelope used to add
   // them to the contacts, under the name they gave themselves, just for seeing them write once.
-  expect(verifyEnvelope(envelope({ from: "U_INTRUSO" }), "x")).toBe("unknown");
-  expect(Cfg.contactById(Cfg.load(), "U_INTRUSO")).toBeNull();
+  expect(verifyEnvelope(envelope({ from: "U_INTRUDER" }), "x")).toBe("unknown");
+  expect(Cfg.contactById(Cfg.load(), "U_INTRUDER")).toBeNull();
 });
 
 /**

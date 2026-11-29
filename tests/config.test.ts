@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { plazo } from "./wait.ts";
+import { deadline } from "./wait.ts";
 
 test("a contact name already taken by another id is not overwritten: it gets a suffix", async () => {
   const Cfg = await import("../src/config.ts");
   const c: any = { guardian: false, transcript: false, contacts: {} };
   Cfg.addContact(c, { id: "U_EDU_REAL", name: "Edu", pk: "pk-real" });
-  Cfg.addContact(c, { id: "U_IMPOSTOR", name: "Edu", pk: "pk-otro" });
+  Cfg.addContact(c, { id: "U_IMPOSTOR", name: "Edu", pk: "pk-other" });
   expect(Cfg.contact(c, "edu")!.id).toBe("U_EDU_REAL");
   expect(Cfg.contact(c, "edu")!.pk).toBe("pk-real");
   expect(Cfg.contactById(c, "U_IMPOSTOR")!.name).toBe("Edu");
@@ -81,9 +81,9 @@ test("two processes saving at once do not erase each other's contact", async () 
   const { mkdtempSync, writeFileSync, readFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const home = mkdtempSync(join(tmpdir(), "sp-carrera-"));
+  const home = mkdtempSync(join(tmpdir(), "sp-race-"));
   const root = join(import.meta.dir, "..");
-  const script = join(home, "uno.ts");
+  const script = join(home, "one.ts");
   writeFileSync(script, `
 const Cfg = await import(${JSON.stringify(join(root, "src", "config.ts"))});
 const c = Cfg.load();
@@ -104,7 +104,7 @@ Cfg.save(c);
   // And neither key got lost on the way.
   expect(end.contacts.ana.pk).toBe("PK-Ana");
   expect(end.contacts.bea.pk).toBe("PK-Bea");
-}, plazo(20_000));
+}, deadline(20_000));
 
 /**
  * What is kept is what appeared while we had our copy in hand, not everything on disk:
@@ -113,13 +113,13 @@ Cfg.save(c);
 test("forget still forgets even if another process wrote in between", async () => {
   const Cfg = await import("../src/config.ts");
   const c = Cfg.load();
-  Cfg.addContact(c, { id: "U_OLV", name: "Olvidable", pk: "PK" } as any);
+  Cfg.addContact(c, { id: "U_GONE", name: "Forgettable", pk: "PK" } as any);
   Cfg.save(c);
 
   const d = Cfg.load();
-  delete d.contacts!["olvidable"];
+  delete d.contacts!["forgettable"];
   Cfg.save(d);
-  expect(Cfg.contactById(Cfg.load(), "U_OLV")).toBeNull();
+  expect(Cfg.contactById(Cfg.load(), "U_GONE")).toBeNull();
 });
 
 test("a stale copy does not bring back an invite the daemon killed, nor lower its wrong-code count", async () => {

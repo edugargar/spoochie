@@ -19,12 +19,12 @@ test("an invite is redeemed only once and expires after 30 days", () => {
 test("a key already in the contacts is not replaced, and one key does not hang off two ids", () => {
   const c = cfg();
   expect(bindKey(c, { id: "U_SAM", name: "Sam", npub: K_SAM })).toBe("new");
-  expect(bindKey(c, { id: "U_SAM", name: "Sam", npub: K_SAM, relays: ["wss://nuevo"] })).toBe("same");
-  expect((Cfg.contactById(c, "U_SAM") as any).relays).toEqual(["wss://nuevo"]);
+  expect(bindKey(c, { id: "U_SAM", name: "Sam", npub: K_SAM, relays: ["wss://new"] })).toBe("same");
+  expect((Cfg.contactById(c, "U_SAM") as any).relays).toEqual(["wss://new"]);
   expect(bindKey(c, { id: "U_SAM", name: "Sam", npub: K_X })).toBe("conflict");
   expect((Cfg.contactById(c, "U_SAM") as any).npub).toBe(K_SAM);
-  expect(bindKey(c, { id: "U_OTRO", name: "Otro", npub: K_SAM })).toBe("conflict");
-  expect(Cfg.contactById(c, "U_OTRO")).toBeNull();
+  expect(bindKey(c, { id: "U_OTHER", name: "Other", npub: K_SAM })).toBe("conflict");
+  expect(Cfg.contactById(c, "U_OTHER")).toBeNull();
 });
 
 test("a hello over Nostr only gets in with my invite's nonce, and is bound to what I wrote down", () => {
@@ -41,7 +41,7 @@ test("a hello over Nostr only gets in with my invite's nonce, and is bound to wh
   // The same nonce does not count twice, not even for another key.
   expect(helloByNostr(c, { from: K_X, name: "Sam", k, code })).toMatchObject({ ok: false });
   // A known key can say hello again without a nonce (relay change), but cannot change id.
-  expect(helloByNostr(c, { from: K_SAM, name: "Sam", relays: ["wss://otro"] })).toMatchObject({ ok: true, binding: "same" });
+  expect(helloByNostr(c, { from: K_SAM, name: "Sam", relays: ["wss://other"] })).toMatchObject({ ok: true, binding: "same" });
   // Even with a valid nonce, nobody replaces Sam's key.
   const { k: k2, code: c2 } = newInvite(c, { id: "U_SAM", name: "Sam" });
   expect(helloByNostr(c, { from: K_X, name: "Sam", k: k2, code: c2 })).toMatchObject({ ok: false });
@@ -60,8 +60,8 @@ test("a hello over Slack only gets in signed with the already pinned key, or fro
   expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_X, verdict: "bad" })).toMatchObject({ ok: false });
   expect((Cfg.contactById(c, "U_BEA") as any).npub).toBeUndefined();
   // An id not in the contacts does not get added just for signing correctly the first time.
-  expect(helloBySlack(c, { from: "U_NADIE", name: "Nadie", np: K_X, verdict: "new" })).toMatchObject({ ok: false });
-  expect(Cfg.contactById(c, "U_NADIE")).toBeNull();
+  expect(helloBySlack(c, { from: "U_NOBODY", name: "Nobody", np: K_X, verdict: "new" })).toMatchObject({ ok: false });
+  expect(Cfg.contactById(c, "U_NOBODY")).toBeNull();
   // Signed with Bea's pinned key: gets in.
   expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_BEA, verdict: "ok" })).toMatchObject({ ok: true, binding: "new" });
   // Sam is in the contacts with no pinned key: their first signature counts (as with their envelopes).

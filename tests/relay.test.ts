@@ -1,6 +1,6 @@
 import { expect, test, afterAll } from "bun:test";
 import { testRelay } from "./relay.ts";
-import { hasta, plazo } from "./wait.ts";
+import { until, deadline } from "./wait.ts";
 
 /**
  * The real transport, against a real relay.
@@ -31,7 +31,7 @@ test("an envelope crosses a real relay, encrypted, and reaches only its recipien
   const { wrap } = N.wrapEnvelope(ana.sk, bea.pk, { v: 1, id: "r1", kind: "msg" }, "the container's min-width");
   await Promise.all(pool.publish([relay.url], wrap));
 
-  expect(await hasta(() => forBea.length > 0)).toBe(true);
+  expect(await until(() => forBea.length > 0)).toBe(true);
   expect(forBea[0]).toBe("the container's min-width");
   // The relay stores it, but to the relay it is noise: the text is not in the event.
   expect(relay.events()).toBe(1);
@@ -56,7 +56,7 @@ test("what was published with nobody listening arrives on subscribing later", as
   const sub = pool.subscribe([relay.url], { kinds: [1059], "#p": [bea.pk] }, {
     onevent: ev => { const a = N.open(ev, bea.sk); if (a) arrived.push(a.text); },
   });
-  expect(await hasta(() => arrived.includes("look at this"))).toBe(true);
+  expect(await until(() => arrived.includes("look at this"))).toBe(true);
   sub.close();
 });
 
@@ -68,7 +68,7 @@ test("the relay answers a REQ with EOSE, which is what any Nostr client expects"
   await new Promise<void>(r => { ws.onopen = () => r(); });
   ws.onmessage = e => received.push(JSON.parse(String(e.data)));
   ws.send(JSON.stringify(["REQ", "sub-eose", { kinds: [1059], "#p": ["a".repeat(64)] }]));
-  expect(await hasta(() => received.some(m => m[0] === "EOSE" && m[1] === "sub-eose"))).toBe(true);
+  expect(await until(() => received.some(m => m[0] === "EOSE" && m[1] === "sub-eose"))).toBe(true);
   ws.close();
 });
 
@@ -92,7 +92,7 @@ test("if the relay drops and comes back, the bridge resubscribes on its own and 
   const pool = N.realPool();
   const one = N.wrapEnvelope(ana.sk, bea.pk, { v: 1, id: "hola", kind: "hola", fromName: "before" }, "before");
   await Promise.all(pool.publish([relay.url], one.wrap));
-  expect(await hasta(() => hellos.includes("before"))).toBe(true);
+  expect(await until(() => hellos.includes("before"))).toBe(true);
 
   // The relay drops with the subscription open. Whatever is published meanwhile is lost,
   // and that is fine; what must not happen is that it never recovers.
@@ -101,13 +101,13 @@ test("if the relay drops and comes back, the bridge resubscribes on its own and 
   await sleep(500);
   relay.bringUp();
   // The bridge retries after 5 s.
-  expect(await hasta(() => relay.reqs() > reqsBefore, 20000)).toBe(true);
+  expect(await until(() => relay.reqs() > reqsBefore, 20000)).toBe(true);
 
   const two = N.wrapEnvelope(ana.sk, bea.pk, { v: 1, id: "hola", kind: "hola", fromName: "after" }, "after");
   await Promise.all(N.realPool().publish([relay.url], two.wrap).map(p => p.catch(() => {})));
-  expect(await hasta(() => hellos.includes("after"), 15000)).toBe(true);
+  expect(await until(() => hellos.includes("after"), 15000)).toBe(true);
   bridge.close();
-}, plazo(60000));
+}, deadline(60000));
 
 test("a bare SimplePool subscription does not come back on its own: that is why the bridge revives it", async () => {
   const N = await import("../src/nostr.ts");
@@ -130,7 +130,7 @@ test("a bare SimplePool subscription does not come back on its own: that is why 
   expect(own.clients()).toBe(0);
   expect(closes).toBeGreaterThan(0);
   sub.close(); own.close();
-}, plazo(30000));
+}, deadline(30000));
 
 test("the same envelope twice is delivered once: relays repeat and do not keep order", async () => {
   const N = await import("../src/nostr.ts");
@@ -156,7 +156,7 @@ test("the same envelope twice is delivered once: relays repeat and do not keep o
   expect(relay.events()).toBeGreaterThanOrEqual(2);
   expect(hellos.filter(h => h === "repeated")).toHaveLength(1);
   bridge.close();
-}, plazo(20000));
+}, deadline(20000));
 
 test("two envelopes arriving in reverse order are both still delivered", async () => {
   const N = await import("../src/nostr.ts");
@@ -178,9 +178,9 @@ test("two envelopes arriving in reverse order are both still delivered", async (
   await Promise.all(pool.publish([relay.url], second.wrap));
   await Promise.all(pool.publish([relay.url], first.wrap));
 
-  expect(await hasta(() => hellos.includes("first") && hellos.includes("second"))).toBe(true);
+  expect(await until(() => hellos.includes("first") && hellos.includes("second"))).toBe(true);
   bridge.close();
-}, plazo(20000));
+}, deadline(20000));
 
 /**
  * A relay that drops while the others stay alive.
@@ -212,9 +212,9 @@ test("if one of two relays drops and comes back, what is published only there st
 
   const { wrap } = N.wrapEnvelope(ana.sk, bea.pk, { v: 1, id: "hola", kind: "hola", fromName: "only on the one that dropped" }, "x");
   await Promise.all(N.realPool().publish([drops.url], wrap).map(p => p.catch(() => {})));
-  expect(await hasta(() => hellos.includes("only on the one that dropped"), 15000)).toBe(true);
+  expect(await until(() => hellos.includes("only on the one that dropped"), 15000)).toBe(true);
   bridge.close(); drops.close(); stays.close();
-}, plazo(60000));
+}, deadline(60000));
 
 /**
  * The relay that stops sending without hanging up. The socket stays open, so there is no
@@ -237,7 +237,7 @@ test("if a relay forgets the subscription without hanging up, the bridge asks ag
 
   const { wrap } = N.wrapEnvelope(ana.sk, bea.pk, { v: 1, id: "hola", kind: "hola", fromName: "after forgetting" }, "x");
   await Promise.all(N.realPool().publish([mute.url], wrap));
-  expect(await hasta(() => hellos.includes("after forgetting"), 10000)).toBe(true);
+  expect(await until(() => hellos.includes("after forgetting"), 10000)).toBe(true);
   expect(hellos.filter(h => h === "after forgetting")).toHaveLength(1);
   bridge.close(); mute.close();
-}, plazo(30000));
+}, deadline(30000));
