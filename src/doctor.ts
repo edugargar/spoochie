@@ -64,7 +64,7 @@ export async function check(): Promise<Check[]> {
   if (brokenSockets.length) out.push({ ok: false, what: "inboxes", detail: `${brokenSockets.length} sessions without a socket` });
 
   if (!c.slack) {
-    out.push({ ok: "warn", what: "Slack", detail: "not set up: spoochie only works on this machine" });
+    out.push(noSlack());
   } else {
     const user = Cfg.slackToken(c), bot = Cfg.slackBotToken(c);
     const me = user ? await whoIs(user) : null;
@@ -125,11 +125,7 @@ export async function check(): Promise<Check[]> {
     if (noKey.length) out.push({ ok: "warn", what: "contacts without a Nostr key", detail: `${noKey.join(", ")}: with them it goes over Slack until their spoochie (>= 0.9) sends its key` });
   }
 
-  out.push({
-    ok: true,
-    what: "delete on close",
-    detail: c.eraseOnClose === false ? "off: conversations stay on disk and in Slack" : "on: closing deletes it locally and what the bot posted in Slack",
-  });
+  out.push(eraseSetting(c));
 
   out.push({
     ok: true,
@@ -188,6 +184,23 @@ export async function check(): Promise<Check[]> {
  * and `doctor` said everything was fine, because it checked that the daemon was alive and not
  * that it could do the one thing it lives for.
  */
+/** Without Slack spoochie is complete: threads, invites and groups go over Nostr. Until
+ *  0.10.1 this line said "spoochie only works on this machine", which stopped being true
+ *  in 0.9 and told an organization without Slack that the tool was not for them. */
+export function noSlack(): Check {
+  return { ok: true, what: "Slack", detail: "not used: spoochies go over Nostr. `spoochie slack webhook <url>` adds a notice line if you want one" };
+}
+
+/** What closing deletes. Slack is named only when there is a Slack to delete from. */
+export function eraseSetting(c: Cfg.Config): Check {
+  const where = c.slack ? "locally and what the bot posted in Slack" : "on this machine";
+  return {
+    ok: true,
+    what: "delete on close",
+    detail: c.eraseOnClose === false ? `off: conversations stay ${c.slack ? "on disk and in Slack" : "on disk"}` : `on: closing deletes it ${where}`,
+  };
+}
+
 export function claudeCheck(daemonPath: string | null, find: (dirs: string[]) => string | null): Check | null {
   if (!daemonPath) return null;
   const dir = find(daemonPath.split(":"));
@@ -257,7 +270,7 @@ export function audit(c: Cfg.Config, now = Date.now(), threads: T.Thread[] = T.a
   const withText = threads.filter(t => t.state === "closed" && t.messages.some(m => (m.text ?? "").trim()));
   out.push({
     ok: withText.length === 0,
-    what: "delete on close",
+    what: "closed spoochies",
     detail: withText.length
       ? `${withText.length} closed spoochie(s) that still keep the text: ${withText.map(t => t.id).join(", ")}`
       : "no closed spoochie keeps text",
