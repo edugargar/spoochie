@@ -457,11 +457,24 @@ test("a send counts as delivered only when one of the other side's relays takes 
     publish(relays) { return relays.map(r => up.has(r) ? Promise.resolve("ok") : Promise.reject(new Error("down"))); },
     subscribe() { return { close() {} }; },
   };
-  const A = new NostrBridge(a.sk, a.pk, ["wss://mine-1", "wss://mine-2"], { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, pool, { esperaPublicarMs: 200 });
+  const A = new NostrBridge(a.sk, a.pk, ["wss://mine-1", "wss://mine-2"], { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, pool, { esperaPublicarMs: 200, retryGapMs: 10 });
   expect(await A.hello(b.pk, ["wss://theirs-1", "wss://theirs-2"], "Ana")).toBe(false);
   up.add("wss://theirs-2");
   expect(await A.hello(b.pk, ["wss://theirs-1", "wss://theirs-2"], "Ana")).toBe(true);
   // No relays known for them: any relay counts, as before.
   up.delete("wss://theirs-2");
   expect(await A.hello(b.pk, [], "Ana")).toBe(true);
+});
+
+test("the join hello tries again while none of the inviter's relays has taken it", async () => {
+  // primal answered every probe and still did not keep two real hellos out of three.
+  const a = keys(), b = keys();
+  let tries = 0;
+  const pool: Pool = {
+    publish(relays) { if (relays.includes("wss://theirs")) tries++; return relays.map(r => r === "wss://theirs" && tries < 3 ? Promise.reject(new Error("dropped")) : Promise.resolve("ok")); },
+    subscribe() { return { close() {} }; },
+  };
+  const A = new NostrBridge(a.sk, a.pk, ["wss://mine"], { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, pool, { esperaPublicarMs: 100, retryGapMs: 10 });
+  expect(await A.hello(b.pk, ["wss://theirs"], "Ana")).toBe(true);
+  expect(tries).toBe(3);
 });

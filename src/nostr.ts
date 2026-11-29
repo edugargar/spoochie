@@ -36,6 +36,9 @@ import type { Roster } from "./groups.ts";
  *  time. The first three stay: a 0.10 install listens only on them, and every publish goes
  *  to the other side's relays plus mine, so old and new installs still meet. Each of the
  *  six takes events of at least 128 KB, which is what a full roster needs (groups.ts). */
+/** How many times a join sends its hello before saying the inviter's relays did not take it. */
+const HELLO_TRIES = 4;
+
 export const DEFAULT_RELAYS = [
   "wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net",
   "wss://offchain.pub", "wss://relay.snort.social", "wss://nostr.bitcoiner.social",
@@ -223,9 +226,11 @@ export class NostrBridge {
   private closed = false;
   private refreshMs: number;
   private publishWaitMs: number;
-  constructor(readonly sk: string, readonly pk: string, readonly relays: string[], private cb: Callbacks, private pool: Pool = realPool(), opts: { refrescoMs?: number; esperaPublicarMs?: number } = {}) {
+  private retryGapMs: number;
+  constructor(readonly sk: string, readonly pk: string, readonly relays: string[], private cb: Callbacks, private pool: Pool = realPool(), opts: { refrescoMs?: number; esperaPublicarMs?: number; retryGapMs?: number } = {}) {
     this.refreshMs = opts.refrescoMs ?? REFRESH_MS;
     this.publishWaitMs = opts.esperaPublicarMs ?? 8000;
+    this.retryGapMs = opts.retryGapMs ?? 5000;
     try { if (existsSync(SEEN_FILE)) for (const id of JSON.parse(readFileSync(SEEN_FILE, "utf8"))) this.seen.add(id); } catch {}
   }
 
@@ -523,10 +528,20 @@ export class NostrBridge {
    * soon as it returns, and with Promise.any the other publishes got cut off: measured on
    * 14-09, a real join's hello ended up on one relay out of three. A relay that does not
    * answer does not hang the join: after `publishWaitMs` it stops waiting.
+   *
+   * If none of the inviter's relays took it, it tries again, up to HELLO_TRIES in all. A
+   * 0.9.11 inviter reads only damus, nos.lol and primal; on 2026-11-29 the first two were
+   * down and primal, which answered every probe, did not keep two real hellos out of
+   * three. The join is the one moment the joiner is looking, so it insists there.
    */
   async hello(toPk: string, relays: string[], name: string, slackId?: string, k?: string, spk?: string, code?: string): Promise<boolean> {
     const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: "hola", kind: "hola", fromName: name, slack: slackId, relays: this.relays, k, ...(spk ? { spk } : {}), ...(code ? { code } : {}) }, `${name} is on spoochie now`);
-    return this.deliver(relays, wrap, true);
+    for (let i = 1; ; i++) {
+      if (await this.deliver(relays, wrap, true)) return true;
+      if (i >= HELLO_TRIES) return false;
+      this.cb.log("nostr", `hello not taken by the inviter's relays, try ${i} of ${HELLO_TRIES}`);
+      await new Promise(r => setTimeout(r, this.retryGapMs));
+    }
   }
 
   /**
