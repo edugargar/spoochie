@@ -226,7 +226,14 @@ export function create(c: Cfg.Config, name: string, me: Me): { ok: true; roster:
   return { ok: true, roster };
 }
 
-const self = (me: Me): Member => ({ np: me.np, pk: me.pk, name: cleanName(me.name) || "someone", ...(me.r?.length ? { r: me.r } : {}) });
+/** The relays a member entry may carry: what parseRoster accepts, so one entry cannot make
+ *  the whole list unreadable. A member's relays come from their own config or their hello
+ *  (`spoochie nostr --relays` takes any number, and ws://), and the list is signed as it is. */
+export const rosterRelays = (r: unknown): string[] =>
+  (Array.isArray(r) ? r : []).filter((u): u is string => typeof u === "string" && /^wss:\/\/[^\s]{1,200}$/.test(u)).slice(0, 8);
+const withRelays = (r: unknown) => { const ok = rosterRelays(r); return ok.length ? { r: ok } : {}; };
+
+const self = (me: Me): Member => ({ np: me.np, pk: me.pk, name: cleanName(me.name) || "someone", ...withRelays(me.r) });
 
 /**
  * An admin's change: returns the next version, signed, and stores it. The caller sends it
@@ -252,7 +259,8 @@ export function change(c: Cfg.Config, gid: string, me: Me, edit: (g: { owner: st
 }
 
 export const addMember = (m: Member) => (g: { members: Member[] }) => {
-  g.members = [...g.members.filter(x => x.np !== m.np), { ...m, name: cleanName(m.name) || "someone" }];
+  const { r: _r, ...rest } = m;
+  g.members = [...g.members.filter(x => x.np !== m.np), { ...rest, name: cleanName(m.name) || "someone", ...withRelays(m.r) }];
   return null;
 };
 

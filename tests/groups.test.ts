@@ -304,3 +304,19 @@ test("a roster whose group id is the name of an Object property is refused, not 
   expect(() => G.judge(edu, fake, MALLORY.np, EDU.np)).not.toThrow();
   expect(G.judge(edu, fake, MALLORY.np, EDU.np)).toMatchObject({ ok: false });
 });
+
+test("an admin with too many relays, or a ws:// one, still signs a list every member can read", () => {
+  // parseRoster drops a list where any member has more than 8 relays or a non-wss one. The
+  // admin's own entry came straight from `spoochie nostr --relays`, which takes both, so every
+  // list that admin signed was dropped by everyone while the CLI said it was sent.
+  const many = [...Array.from({ length: 9 }, (_, i) => `wss://r${i}.example.org`), "ws://localhost:7777"];
+  const edu = cfg();
+  const made = G.create(edu, "equipo", { ...EDU, r: many } as any);
+  if (!made.ok) throw new Error(made.error);
+  const v2 = G.change(edu, made.roster.id, { ...EDU, r: many } as any, G.addMember({ ...member(KIM), r: many }));
+  if (!v2.ok) throw new Error(v2.error);
+  const back = G.parseRoster(JSON.stringify(v2.roster));
+  expect(back).not.toBeNull();
+  for (const m of back!.members) expect(m.r?.length ?? 0).toBeLessThanOrEqual(8);
+  expect(back!.members.every(m => (m.r ?? []).every(u => u.startsWith("wss://")))).toBe(true);
+});
