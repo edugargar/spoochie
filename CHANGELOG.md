@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.1 (2026-11-29)
+
+- The names spoochie writes to disk are English: config.json keys (`aside`, `invites`, `groups`, `pendingGroups`, `transport`, `notices`, `slack.threads`, a contact's `level`, `lastSeen`, `direct`, `groups`), thread and session fields, and the files `strangers.json`, `hellos.json`, `seen.json`, `nostr-seen.json`, `audit.log`, `heartbeat`, `startup.txt`, plus the `aside/` working directory. Whatever 0.10 wrote is read on load and moved to the new name, and the next save writes only the new one: nothing to do after updating. Going back to 0.10 afterwards is not supported, since 0.10 does not know the new names.
+- `spoochie audit` shows English event names (`opened`, `held`, `released`, `key-pinned`...), for old lines too. `spoochie config` prints `threads`, `channel`, `source` and `valid`, and `spoochie search` no longer says "matches in the asunto".
+- The keychain marker in config.json is `@keychain`; `@llavero` still reads. The keychain account names do not change.
+- Nothing on the wire changes: the `hola`, `rota` and `grupo` kinds, the `aviso` id and the `pkNueva` field stay for 0.9.x and 0.10 peers. Receivers now also accept `hello`, `rotate`, `group` and `newPk`, so protocol v2 can switch.
+- The watcher says why it could not judge a message: `claude` not logged in (with "run `claude` and /login"), no quota, no `claude` on the daemon's PATH, or a timeout. Before, an expired login held every message and the log said only that the watcher did not answer. The reason is in the daemon log, and a login or quota problem is not retried for nothing.
+- docs/for-your-company.md and docs/SECURITY-MODEL.md tell the Nostr story: groups and invites with a code, Slack optional. SECURITY-MODEL.md said the guardian fails open; it fails closed, as the code always did.
+
 ## 0.10.0 (2026-11-29)
 
 - New: groups. Until now contacts were pairwise, so a newcomer knew only whoever invited them, and a team where one person invited everyone could only talk to that person. A group is a member list signed by an admin; joining one makes every member your contact. `spoochie group create|list|remove|admin|leave`, and `spoochie invite --group <name>`. A machine accepts a new list only from an admin of the one it holds (or the admin its invite named), with a higher version, signed with that admin's pinned key. Being in a group makes someone a contact and nothing more: every spoochie still needs the receiver's yes. Lists travel sealed over Nostr as a new envelope kind, `grupo`; protocol stays 1, and an older receiver drops it. At most 100 members, because 200 with three relays each measured 131,585 bytes, over nos.lol's 128 KB per event.
