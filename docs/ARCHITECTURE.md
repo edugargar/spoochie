@@ -138,8 +138,9 @@ Since 0.9, the conversation between two machines travels over [Nostr](https://no
 by default, and Slack is the notifier. There is no server of ours and no account for
 anyone: each person gets a secp256k1 key pair at join (in `~/.claude/spoochie/config.json`,
 mode 0600), and messages go through public relays that already exist. Anyone can run
-one; each person picks theirs (`spoochie nostr --relays wss://a,wss://b`; three free
-public relays by default).
+one; each person picks theirs (`spoochie nostr --relays wss://a,wss://b`; six free
+public relays from six operators by default, so one or two going down does not stop
+anything).
 
 What a relay sees: an event of kind 1059 addressed to a public key, signed by a random
 one-time key, with a randomised timestamp. Nothing else. Inside, the message is a NIP-17

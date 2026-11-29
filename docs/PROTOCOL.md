@@ -223,8 +223,9 @@ and resends the current one to each member at most once a day, for anyone who wa
 offline longer than the relays keep an envelope.
 
 Size, measured: a roster of 100 members with three relays each is 28 KB of JSON and a
-66 KB wrap. nos.lol takes 128 KB per event, which a roster passes at about 200 members
-with three relays each.
+66 KB wrap; with the six default relays each (0.10), 31 KB and a 77 KB wrap. nos.lol,
+offchain.pub and nostr.bitcoiner.social take 128 KB per event, which a roster passes at
+about 200 members with three relays each. A member entry carries at most 8 relays.
 
 ## Transports
 

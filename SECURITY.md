@@ -38,9 +38,12 @@ practice. In short:
   one-time credential, so whoever reads it first (a forwarded mail, a chat) used to join
   as the invited person. Now `invite` also prints a 6-digit code to say by another
   channel; it is never in the line, the mail or the printed text. The joiner's hello
-  carries it inside the encryption, the inviter compares it in constant time, a wrong
-  code spends nothing, and the third wrong code deletes the invitation. A group
-  invitation expires after 72 hours, a direct one after 30 days.
+  carries it inside the encryption and the inviter compares it in constant time. A wrong
+  code does not spend the line, so the real person can still join after one bad try; the
+  third wrong code deletes the invitation, which leaves a guesser 3 chances in a million.
+  The cost: whoever reads the line can delete it with three wrong codes. They still cannot
+  join, and the inviter gets a notice and makes a new one. A group invitation expires
+  after 72 hours, a direct one after 30 days.
 - **Groups (0.10).** A group is a member list signed with an admin's ed25519 key and sent
   sealed over Nostr. A machine accepts a new list only from an admin of the list it
   holds (or, the first time, the admin its invitation named), signed with the key it

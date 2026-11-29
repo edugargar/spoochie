@@ -15,7 +15,7 @@
  * Who can talk to me: only someone in my contacts with their key (the invite carries it).
  * An envelope from an unknown key is ignored without opening the tunnel.
  *
- * Relays are whichever each person picks; by default three public free ones. Writes go
+ * Relays are whichever each person picks; by default six public free ones. Writes go
  * to the recipient's relays and mine, reads come from mine.
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, rmdirSync, statSync } from "node:fs";
@@ -243,7 +243,7 @@ export class NostrBridge {
   /**
    * Listens for what arrives for me, with one subscription per relay.
    *
-   * A single subscription to all three does not work: SimplePool (nostr-tools 2.25.2)
+   * A single subscription to all of them does not work: SimplePool (nostr-tools 2.25.2)
    * only fires onclose once ALL of them have closed, so a relay that dropped stayed
    * unheard forever as long as the others were alive. Measured on a real machine: a new
    * join's hello lived only on nos.lol and the daemon never saw it.
