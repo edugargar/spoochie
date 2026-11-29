@@ -6,8 +6,14 @@
 git clone git@github.com:edugargar/spoochie.git && cd spoochie
 bun install --frozen-lockfile
 git config core.hooksPath .githooks   # leak check before every push
+bun run typecheck                      # strict TypeScript, no tsc build step
+bun run lint                           # Biome; rules and the reasons for what is off in biome.jsonc
 bun test
 ```
+
+CI runs all three on Linux and macOS. On Linux it also checks the keychain against a real
+GNOME Keyring and the systemd unit with `systemd-analyze verify`; those two tests skip
+on a Mac.
 
 Tests isolate all state under a temporary `SPOOCHIE_HOME`; they never touch your real
 `~/.claude/spoochie`. Two suites start real daemons (`tests/two-machines*.test.ts`) and
@@ -37,8 +43,8 @@ commit and keeps the files, and the files are what was tested.
 ## How changes land
 
 `main` is protected: no force pushes, no deletions, linear history, and every commit
-must arrive through a pull request whose checks (tests on Linux and macOS, leak check)
-are green. That applies to the maintainer too.
+must arrive through a pull request whose checks (typecheck, lint and tests on Linux and
+macOS, the previous release against this code, leak check) are green. That applies to the maintainer too.
 
 - One mechanism per commit, with the before and after in the message. A fix says what
   was observed, what was expected, and what changed. "Fix bug" is not a message.
