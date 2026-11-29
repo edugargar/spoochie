@@ -13,9 +13,10 @@ DIR="$HOME_SP/bin"
 # What this hook prints goes into THAT session's context and stays there. If it fails
 # and the person restarts, no trace is left: the spoochie someone opens to them will not
 # arrive and nobody will know why. So every start also leaves a line on disk, which
-# `doctor` reads. The file name and the status word ("ok" or "fallo") stay as they are:
-# doctor parses them.
-STATUS="$HOME_SP/arranque.txt"
+# `doctor` reads. The status word is "ok" or "failed". Up to 0.10 the file was arranque.txt
+# and the word "fallo"; doctor still reads both, and the old file goes on the first start.
+STATUS="$HOME_SP/startup.txt"
+rm -f "$HOME_SP/arranque.txt" 2>/dev/null
 note() {
   mkdir -p "$HOME_SP" 2>/dev/null && chmod 700 "$HOME_SP" 2>/dev/null
   printf '%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" > "$STATUS" 2>/dev/null
@@ -48,13 +49,13 @@ if [ ! -x "$BIN" ] && ! command -v bun >/dev/null 2>&1; then
       echo "spoochie: downloaded and verified the spoochie $VERSION binary for $os-$arch, no Bun needed."
     else
       rm -f "$BIN.tmp"
-      note fallo "the $VERSION binary for $os-$arch does not match the release SHA256SUMS (got ${got:-nothing}, expected ${want:-nothing}); not running it"
+      note failed "the $VERSION binary for $os-$arch does not match the release SHA256SUMS (got ${got:-nothing}, expected ${want:-nothing}); not running it"
       echo "spoochie: the downloaded binary for $os-$arch did NOT match the release checksum (got ${got:-nothing}, expected ${want:-nothing}). Not running it. Tell the user; installing Bun (curl -fsSL https://bun.sh/install | bash) works as an alternative."
       exit 0
     fi
   else
     rm -f "$BIN.tmp" "$BIN.sums"
-    note fallo "no Bun, and could not download the $VERSION binary for $os-$arch from $base"
+    note failed "no Bun, and could not download the $VERSION binary for $os-$arch from $base"
     echo "spoochie: Bun is not installed and the $VERSION binary for $os-$arch could not be downloaded from $base. Tell the user to install Bun (curl -fsSL https://bun.sh/install | bash) and restart Claude Code."
     exit 0
   fi

@@ -42,16 +42,18 @@ import { lastStart } from "../src/doctor.ts";
 test("the hook's last start is read from disk, including when it failed", () => {
   expect(lastStart(null)).toBeNull();
   expect(lastStart("   ")).toBeNull();
-  const ok = lastStart("2026-09-10T12:00:00Z\tok\tsesion registrada con spoochie 0.9.9");
+  const ok = lastStart("2026-09-10T12:00:00Z\tok\tsession registered with spoochie 0.9.9");
   expect(ok?.ok).toBe(true);
   expect(ok?.detail).toContain("0.9.9");
   // A failure is not a warning: with no binary not a single spoochie arrives, and the
   // session where the error was printed may have closed days ago.
-  // "fallo" is the status value startup.ts writes to disk.
-  const bad = lastStart("2026-09-10T12:00:00Z\tfallo\tel binario no cuadra con el SHA256SUMS");
+  // "failed" is the status word hooks/session-start.sh writes.
+  const bad = lastStart("2026-09-10T12:00:00Z\tfailed\tthe binary does not match the SHA256SUMS");
   expect(bad?.ok).toBe(false);
   expect(bad?.detail).toContain("SHA256SUMS");
   expect(bad?.detail).toContain("2026-09-10T12:00:00Z");
+  // A hook from 0.10 or earlier wrote "fallo" (in arranque.txt): it still reads as a failure.
+  expect(lastStart("2026-09-10T12:00:00Z\tfallo\tthe binary does not match the SHA256SUMS")?.ok).toBe(false);
 });
 
 test("doctor says which of the three secrets are still in the clear in the file", () => {
