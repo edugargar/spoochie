@@ -1,0 +1,19 @@
+name: An idea or a missing piece
+description: Something spoochie should do, or do differently.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The situation
+      description: What were you or your team trying to do, and where did spoochie get in the way or fall short?
+    validations: { required: true }
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would want
+  - type: textarea
+    id: cost
+    attributes:
+      label: What it would cost
+      description: Anything it would weaken (privacy, the receiver's consent, compatibility with older installs) if you can see it.

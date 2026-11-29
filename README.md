@@ -133,7 +133,8 @@ a team can still choose Slack as the transport. The envelope format is specified
 drifting. The parts, the side Claude, Nostr, Slack and the code map are in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Every setting, and the policy file an
 organization installs to pin its own relays and keep the watcher on, are in
-[docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md). Rolling it out to a team, updating and
+uninstalling are in [docs/DEPLOYING.md](docs/DEPLOYING.md).
 
 ## What people use it for
 
