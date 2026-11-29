@@ -315,19 +315,20 @@ async function main() {
     writeFileSync(join(LAB, "ana-group-list.txt"), groups.stdout);
     console.log(groups.stdout.trim().split("\n").map(l => "        " + l).join("\n"));
   } else {
-    // 3-4. Mixed versions. An older release has no groups and cannot redeem an invite with a
-    //      code, so the one on it invites the other: someone already on spoochie bringing in a
-    //      newcomer on the new release.
+    // 3-4. Mixed versions. The one on the older release invites the other: someone already
+    //      on spoochie bringing in a newcomer on the new release. Direct, with no group, since
+    //      0.9.x has none. 0.10.0 and later print a code apart; 0.9.x prints none.
     const oldHome = OLD === "ana" ? HOME_A : HOME_B, oldName = OLD === "ana" ? "Ana" : "Bea", newName = OLD === "ana" ? "Bea" : "Ana";
     writeFileSync(join(oldHome, "config.json"), JSON.stringify({ human: oldName }), { mode: 0o600 });
     const r = cli(oldHome, "invite", "--name", newName);
     const blob = r.stdout.match(/eyJ[A-Za-z0-9_\-=+/]+/)?.[0] ?? null;
-    step(Boolean(blob), `${oldName} (${oldVersion}) invites ${newName} directly, with no code`, blob ? "" : (r.stderr || r.stdout).trim().slice(-300));
+    const code = printedCode(r.stderr);
+    step(Boolean(blob), `${oldName} (${oldVersion}) invites ${newName} directly, ${code ? "with its code apart" : "with no code"}`, blob ? "" : (r.stderr || r.stdout).trim().slice(-300));
     if (!blob) throw new Error("no invite");
     if (OLD === "ana") {
-      claudeWindow("bea", HOME_B, REPO_B, `/spoochie:join ${blob}`, rootOf("bea"));
+      claudeWindow("bea", HOME_B, REPO_B, `/spoochie:join ${blob}${code ? ` The verification code Ana told me is ${code.slice(0, 3)} ${code.slice(3)}.` : ""}`, rootOf("bea"));
     } else {
-      const j = cli(HOME_A, "join", blob);
+      const j = cli(HOME_A, "join", blob, ...(code ? ["--code", code] : []));
       // What the join said about the hello: "Sent your key", or which relays did not take it.
       const said = j.stdout.split("\n").find(l => /your key/i.test(l))?.trim() ?? "";
       step(j.status === 0, "Ana (this tree) joins Bea's invite from the CLI", j.status === 0 ? said : j.stderr.trim());
