@@ -117,7 +117,6 @@ const OLD_COMMANDS: Record<string, string> = {
 /** Flag values that are still stored in Spanish in config.json. */
 const THREADS_VALUES: Record<string, "grupo" | "canal" | "dm"> = { group: "grupo", channel: "canal", dm: "dm", grupo: "grupo", canal: "canal" };
 const LEVEL_VALUES: Record<string, "alto" | "normal"> = { high: "alto", normal: "normal", alto: "alto" };
-const LAUNCHD_RESULT: Record<string, string> = { instalado: "installed", actualizado: "updated" };
 
 function out(r: any) {
   if (r?.ok === false) { console.error(`spoochie: ${r.error}`); if (r.candidates) for (const c of r.candidates) console.error(`  - ${c}`); process.exit(1); }
@@ -254,7 +253,7 @@ async function main() {
     // On macOS the daemon moves to launchd, which keeps it alive and starts it at boot.
     // It is done here, on every session start, because the plugin path changes with
     // every version and the plist has to follow it.
-    try { const { installLaunchd } = await import("./startup.ts"); const r = installLaunchd(); if (r !== "igual" && r !== "no") console.error(`spoochie: daemon ${LAUNCHD_RESULT[r] ?? r} in launchd`); } catch {}
+    try { const { installLaunchd } = await import("./startup.ts"); const r = installLaunchd(); if (r !== "same" && r !== "no") console.error(`spoochie: daemon ${r} in launchd`); } catch {}
     await ensureDaemon();
     try { await rpc({ op: "claim", sessionId }, 5000); } catch {}
     return;
@@ -383,7 +382,7 @@ async function main() {
       const { newInvite, inviteLifetimeText } = await import("./keys.ts");
       const { k, code } = newInvite(c, { ...dest, grupo: group?.id });
       Cfg.save(c);
-      const blob = createInvite({ ...inviteData({ team: team.team, dest, yo: self, k }), ...(group ? { g: group } : {}), c: 1 });
+      const blob = createInvite({ ...inviteData({ team: team.team, to: dest, me: self, k }), ...(group ? { g: group } : {}), c: 1 });
       const im = await api("conversations.open", { users: dest.id });
       if (!im.ok) { console.error(`cannot open the DM with ${dest.name}: ${im.error}`); process.exit(1); return; }
       const post = await api("chat.postMessage", { channel: im.channel.id, text: inviteText(blob, self.name, { group: group?.name, expires: inviteLifetimeText(group?.id) }) });
@@ -453,7 +452,7 @@ async function main() {
     // Here it is thrown away: accepting a whole team's credential because it came in a
     // pasted string is exactly what we stopped doing. It is said out loud, because the
     // sender has to know they handed it out and must rotate it.
-    if (invite.traiaToken) {
+    if (invite.carriedToken) {
       console.error(`Careful: that invite carries the team's Slack bot token. I did not store it.`);
       console.error(`Tell whoever sent it: that credential travelled through a DM and has to be rotated in the Slack app.`);
     }
@@ -523,7 +522,7 @@ async function main() {
     const lines = read(n);
     if (!lines.length) { console.log(`(nothing recorded yet; the record lives in ${FILE})`); return; }
     for (const l of lines) {
-      console.log(`${l.cuando.slice(0, 19).replace("T", " ")}  ${l.hecho.padEnd(15)} ${l.id.padEnd(8)} ${l.quien.padEnd(14)} ${l.detalle}`);
+      console.log(`${l.at.slice(0, 19).replace("T", " ")}  ${l.event.padEnd(15)} ${l.id.padEnd(8)} ${l.who.padEnd(14)} ${l.detail}`);
     }
     console.log(`\n${FILE} · not erased when a spoochie closes: these are facts, not conversation.`);
     return;
@@ -731,12 +730,12 @@ async function main() {
       const pk = N.pkOf(flag(rest, "npub") ?? "");
       if (!pk) { console.error(`their key is missing: --npub npub1... or the 64 hex characters (spoochie doctor shows the one that arrived)`); process.exit(1); return; }
       const v = bindKey(c, { id: who.id, name: who.name, npub: pk, relays: N.DEFAULT_RELAYS });
-      if (v === "conflicto") { console.error(`not binding it: either ${who.name} already has another key, or that key belongs to another contact. If it has to change: spoochie contacts --forget-key ${Cfg.contactKey(who.name)}`); process.exit(1); return; }
+      if (v === "conflict") { console.error(`not binding it: either ${who.name} already has another key, or that key belongs to another contact. If it has to change: spoochie contacts --forget-key ${Cfg.contactKey(who.name)}`); process.exit(1); return; }
       // Their invite is no longer needed: leaving it alive leaves a nonce that lets keys in.
       for (const [k, inv] of Object.entries(c.invitaciones ?? {})) if (inv.id === who.id) delete c.invitaciones![k];
       Cfg.save(c);
       Strangers.forget(pk);
-      console.log(`${v === "igual" ? "Already had it" : "Bound"}: ${who.name} is the key ${pk.slice(0, 8)}...${pk.slice(-4)}. If you have not done so, check with ${who.name} that their \`spoochie nostr\` shows that same one.`);
+      console.log(`${v === "same" ? "Already had it" : "Bound"}: ${who.name} is the key ${pk.slice(0, 8)}...${pk.slice(-4)}. If you have not done so, check with ${who.name} that their \`spoochie nostr\` shows that same one.`);
       return;
     }
     const forget = flag(rest, "forget-key", "olvidar-clave");

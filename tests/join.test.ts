@@ -74,8 +74,8 @@ test("the contacts resolve @name ignoring case and spaces", () => {
 
 test("there is no way to put the bot token in an invite", async () => {
   const { inviteData, createInvite, readInvite, inviteText } = await import("../src/join.ts");
-  const yo = { id: "U0EDU001", name: "Edu", np: "a".repeat(64), r: ["wss://x"] };
-  const inv = inviteData({ team: "Equipo", dest: { id: "U0SAM001", name: "Sam" }, yo });
+  const me = { id: "U0EDU001", name: "Edu", np: "a".repeat(64), r: ["wss://x"] };
+  const inv = inviteData({ team: "Team", to: { id: "U0SAM001", name: "Sam" }, me });
   expect(inv.u).toBe("U0SAM001");
   expect(inv.i?.np).toBe("a".repeat(64));
   // Anyone can open the string with a base64 decoder: there is no token inside, and no
@@ -96,7 +96,7 @@ test("an old invite with a token inside is read, but the token is dropped and re
   const old = createInvite({ t: "Equipo", u: "U0SAM001", i: ME, ...({ b: "xoxb-" + "z".repeat(40) } as any) });
   const read = readInvite(old);
   expect(read?.u).toBe("U0SAM001");
-  expect(read?.traiaToken).toBe(true);
+  expect(read?.carriedToken).toBe(true);
   expect(JSON.stringify(read)).not.toContain("xoxb-");
 });
 
@@ -116,8 +116,8 @@ test("the nonce survives the whole trip: recorded on invite, carried in the stri
   const { k } = newInvite(c, { id: "U_SAM", name: "Sam" }, 1000);
 
   const blob = createInvite(inviteData({
-    team: "Equipo", dest: { id: "U_SAM", name: "Sam" },
-    yo: { id: "U_EDU", name: "Edu", np: "a".repeat(64), r: ["wss://uno"] }, k,
+    team: "Team", to: { id: "U_SAM", name: "Sam" },
+    me: { id: "U_EDU", name: "Edu", np: "a".repeat(64), r: ["wss://uno"] }, k,
   }));
   const read = readInvite(blob);
   expect(read?.k).toBe(k);

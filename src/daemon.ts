@@ -548,7 +548,7 @@ async function handle(req: Req): Promise<any> {
       if (!t) return { ok: false, error: `spoochie ${req.id} doesn't exist` };
       const mine = sessById(t.to.sessionId) ? t.to.sessionId : t.from.sessionId;
       if (req.sessionId && req.sessionId !== mine) return { ok: false, error: "only the receiving side can release what was held" };
-      const n = await release(t, req.op === "release" ? "suelta" : "descarta", "from the CLI");
+      const n = await release(t, req.op === "release" ? "release" : "discard", "from the CLI");
       return { ok: true, id: t.id, [req.op === "release" ? "released" : "discarded"]: n };
     }
 
@@ -871,21 +871,21 @@ async function watch(t: T.Thread, m: T.Msg): Promise<boolean> {
 }
 
 /** What the receiving human decides about what was held. */
-async function release(t: T.Thread, action: "suelta" | "descarta", how: string): Promise<number> {
+async function release(t: T.Thread, action: "release" | "discard", how: string): Promise<number> {
   const mine = sessById(t.to.sessionId) ? t.to.sessionId : t.from.sessionId;
   const local = sessById(mine);
   let n = 0;
   for (const m of t.messages) {
     if (m.retenido !== "si") continue;
-    m.retenido = action === "suelta" ? "suelto" : "descartado";
+    m.retenido = action === "release" ? "suelto" : "descartado";
     n++;
-    if (action === "suelta" && local) await send(local, withTranscript(t, mine, T.renderMessage(t, m, mine)));
+    if (action === "release" && local) await send(local, withTranscript(t, mine, T.renderMessage(t, m, mine)));
   }
   if (n) {
-    Aud.record(action === "suelta" ? "soltado" : "descartado", t.id, Cfg.load().human ?? "this machine", `${n} message(s) · ${how}`);
+    Aud.record(action === "release" ? "soltado" : "descartado", t.id, Cfg.load().human ?? "this machine", `${n} message(s) · ${how}`);
     t.lastActivityAt = Date.now();
     T.save(t);
-    if (bridge(t) && hasThread(t)) await bridge(t)!.notice(t, action === "suelta" ? `:unlock: ${n} held message(s) delivered ${how}.` : `:wastebasket: ${n} held message(s) discarded ${how}.`);
+    if (bridge(t) && hasThread(t)) await bridge(t)!.notice(t, action === "release" ? `:unlock: ${n} held message(s) delivered ${how}.` : `:wastebasket: ${n} held message(s) discarded ${how}.`);
     await refreshTranscript(t);
   }
   log("held", t.id, action, n, how);
@@ -938,15 +938,15 @@ function startNostr() {
         // A wrong code is counted on the invite (3 and it is gone): without this save the
         // count lived only in this copy and a guesser had unlimited tries.
         if (d.changed) Cfg.save(c);
-        log("nostr", "hello REJECTED from", name, from.slice(0, 12), d.motivo);
-        warnStranger(from, { kind: "hola", fromName: name, slack: env.slack, motivo: d.motivo, noCode: d.noCode });
+        log("nostr", "hello REJECTED from", name, from.slice(0, 12), d.reason);
+        warnStranger(from, { kind: "hola", fromName: name, slack: env.slack, motivo: d.reason, noCode: d.noCode });
         return;
       }
       // An invite for a group: the newcomer goes into the roster here, before the save,
       // so the contact and the group are written together.
       const admitted = Rosters.admitFromHello(c, d, from, env, log);
       Cfg.save(c);
-      log("nostr", "hello from", d.name, from.slice(0, 12), d.vinculo);
+      log("nostr", "hello from", d.name, from.slice(0, 12), d.binding);
       if (admitted && nostr) await Rosters.sendTo(admitted.roster, admitted.to, sendRoster, log);
     },
     // Nothing about contacts is cached in this daemon: every path reads the config when
@@ -958,9 +958,9 @@ function startNostr() {
     slack.onHello = async (from, name, np, r, verdict) => {
       const c = Cfg.load();
       const d = helloBySlack(c, { from, name, np, relays: r, verdict });
-      if (!d.ok) { log("nostr", "key over Slack REJECTED:", d.motivo); return; }
+      if (!d.ok) { log("nostr", "key over Slack REJECTED:", d.reason); return; }
       Cfg.save(c);
-      log("nostr", "key received over Slack from", d.name, d.vinculo);
+      log("nostr", "key received over Slack from", d.name, d.binding);
       // If they don't have mine, I send it (at most once a day): it converges in one round.
       if (nostr && helloDue(from)) await slack!.hello(from, nostr.pk, nostr.relays, c.human ?? "someone");
     };
@@ -1062,7 +1062,7 @@ function hookRotation() {
     const r = incomingRotation(c, from, newPk, verdict);
     if (!r.ok) { log("rotation", from, "rejected:", r.reason); Aud.record("clave-rechazada", "-", from, `rotation: ${r.reason}`); return; }
     Cfg.save(c);
-    log("rotation", from, r.nombre, "key changed");
+    log("rotation", from, r.name, "key changed");
     Aud.record("clave-fijada", "-", r.name, `rotation accepted · before ${r.before.slice(0, 12)}...`);
   };
 }

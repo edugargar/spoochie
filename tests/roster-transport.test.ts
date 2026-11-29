@@ -24,7 +24,7 @@ function bridge(k: { sk: string; pk: string }, pool: Pool) {
     onStranger: async from => { got.strangers.push(from); },
     onRoster: async (from, text) => { got.rosters.push({ from, text }); },
     log: (...a) => { got.logs.push(a); },
-  }, pool, { esperaPublicarMs: 50 });
+  }, pool, { publishWaitMs: 50 });
   return { b, got };
 }
 

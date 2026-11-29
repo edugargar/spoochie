@@ -230,7 +230,7 @@ test("if a relay forgets the subscription without hanging up, the bridge asks ag
     onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {},
     onHello: async (_de, _s, name) => { hellos.push(name); },
     log: () => {},
-  }, undefined, { refrescoMs: 1500 });
+  }, undefined, { refreshMs: 1500 });
   bridge.listen();
   await sleep(400);
   mute.forgetSubs();

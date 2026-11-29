@@ -10,11 +10,11 @@ test("each line of the log is when, what, which, who and a short detail", () => 
   ].join("\n") + "\n";
   const l = read(50, raw);
   expect(l).toHaveLength(3);
-  expect(l[0]).toEqual({ cuando: "2026-09-10T10:00:00.000Z", hecho: "abierto", id: "k7f", quien: "Edu", detalle: "-> Sam · the modal" });
-  expect(l[1].hecho).toBe("retenido");
-  expect(l[2].quien).toBe("Edu");
+  expect(l[0]).toEqual({ at: "2026-09-10T10:00:00.000Z", event: "abierto", id: "k7f", who: "Edu", detail: "-> Sam · the modal" });
+  expect(l[1].event).toBe("retenido");
+  expect(l[2].who).toBe("Edu");
   // The tail is read, which is what matters when the file is months old.
-  expect(read(1, raw)[0].hecho).toBe("soltado");
+  expect(read(1, raw)[0].event).toBe("soltado");
   expect(read(50, "")).toEqual([]);
 });
 
@@ -33,7 +33,7 @@ test("the log does not keep the text of the messages: erase-on-close stays true"
     expect(daemon).toContain(`Aud.record("${fact}"`);
   }
   // Release and discard come from the same place, depending on what the person typed.
-  expect(daemon).toMatch(/Aud\.record\(\w+ === "suelta" \? "soltado" : "descartado"/);
+  expect(daemon).toMatch(/Aud\.record\(\w+ === "release" \? "soltado" : "descartado"/);
 });
 
 /**

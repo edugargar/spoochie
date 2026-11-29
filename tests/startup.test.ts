@@ -73,7 +73,7 @@ test("a loose daemon older than the plugin is detected and stopped, waiting for 
  * Paths went in as they were. A directory with `&` (one called "copias & backups", for
  * one) made the file invalid: measured with `plutil -lint`, "Encountered unknown
  * ampersand-escape sequence". launchd did not load it, `launchctl` failed silently
- * because the `||` swallowed both attempts, and `installLaunchd` returned "instalado"
+ * because the `||` swallowed both attempts, and `installLaunchd` returned "installed"
  * anyway. The symptom was "nothing arrives", which is exactly what this file exists to
  * prevent.
  */

@@ -300,7 +300,7 @@ export async function whoIs(token: string): Promise<{ userId: string; user: stri
 type OnMessage = (t: T.Thread, m: T.Msg) => Promise<void>;
 type OnAccept = (t: T.Thread, how: string) => Promise<void>;
 type OnRemoteAccept = (t: T.Thread, how: string) => Promise<void>;
-type OnOrder = (t: T.Thread, order: "suelta" | "descarta") => Promise<void>;
+type OnOrder = (t: T.Thread, order: "release" | "discard") => Promise<void>;
 type OnClose = (t: T.Thread, reason: string) => Promise<void>;
 
 /**
@@ -695,13 +695,13 @@ export class SlackBridge {
   private lastDiscoverAt = 0;
 
   /** What this daemon spends right now, so `spoochie doctor` can report it. */
-  budget(): { hilos: number; historyPorMin: number; repliesPorMin: number } {
+  budget(): { threads: number; historyPerMin: number; repliesPerMin: number } {
     const live = T.all().filter(t => t.state !== "closed" && t.slack).length;
     const cadence = discoveryCadence(Object.keys(Cfg.load().contacts ?? {}).length + 1);
     return {
-      hilos: live,
-      historyPorMin: Math.round(60_000 / cadence),
-      repliesPorMin: Math.min(live, SlackBridge.MAX_THREADS) * 12,
+      threads: live,
+      historyPerMin: Math.round(60_000 / cadence),
+      repliesPerMin: Math.min(live, SlackBridge.MAX_THREADS) * 12,
     };
   }
 
@@ -853,8 +853,8 @@ export class SlackBridge {
       }
       // The receiver's "release" / "discard" for what the watcher held. The Spanish
       // words stay for people who type them.
-      if (mine && this.onOrder && /^(suelta|libera|entrega|release|deliver)[\s.!]*$/i.test(text)) { await this.onOrder(t, "suelta"); continue; }
-      if (mine && this.onOrder && /^(descarta|tira|discard|drop)[\s.!]*$/i.test(text)) { await this.onOrder(t, "descarta"); continue; }
+      if (mine && this.onOrder && /^(suelta|libera|entrega|release|deliver)[\s.!]*$/i.test(text)) { await this.onOrder(t, "release"); continue; }
+      if (mine && this.onOrder && /^(descarta|tira|discard|drop)[\s.!]*$/i.test(text)) { await this.onOrder(t, "discard"); continue; }
       // My own messages do not come back to my own session.
       if (mine) continue;
       // A bare "ok" is not a turn: forwarding it only gets the Claude on the other end

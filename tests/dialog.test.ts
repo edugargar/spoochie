@@ -57,27 +57,27 @@ afterAll(() => { daemon?.kill(); S.server.close(); });
 test("the notice says who, what they want, with what context and what happens if you open it, without labels", () => {
   const t: any = { id: "d1", subject: "the button", from: { sessionId: "slack:U1", name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: { branch: "feat/x", files: ["a.ts", "b.ts"] },
     messages: [{ at: 1, from: "slack:U1", author: "claude", kind: "text", text: "look at your Button" }] };
-  const { titular, cuerpo } = dialogParts(t);
+  const { headline, body } = dialogParts(t);
   // The first thing you read is who is calling, not a lead-in.
-  expect(titular).toBe("Ana is calling.");
+  expect(headline).toBe("Ana is calling.");
   // The subject starts with a capital even if whoever wrote it did not use one.
-  expect(cuerpo).toContain("The button");
-  expect(cuerpo).toContain("feat/x · 2 files");
-  expect(cuerpo).toContain("“look at your Button”");
-  expect(cuerpo).toContain("separate window");
+  expect(body).toContain("The button");
+  expect(body).toContain("feat/x · 2 files");
+  expect(body).toContain("“look at your Button”");
+  expect(body).toContain("separate window");
   // No form labels and no lead-ins.
-  expect(cuerpo).not.toContain("Subject:");
-  expect(cuerpo).not.toContain("Branch:");
+  expect(body).not.toContain("Subject:");
+  expect(body).not.toContain("Branch:");
   expect(dialogText(t)).not.toContain("Poochie");
 });
 
 test("with no context no empty line is painted, and a long body is cut at sentences", () => {
   const base = { id: "d2", subject: "s", from: { sessionId: "slack:U1", name: "Ana", human: "Ana", cwd: "x" }, to: {} };
   const bare: any = { ...base, context: {}, messages: [{ at: 1, from: "slack:U1", author: "claude", kind: "text", text: "short" }] };
-  expect(dialogParts(bare).cuerpo.split("\n")[1]).toBe("");
+  expect(dialogParts(bare).body.split("\n")[1]).toBe("");
   const long = "A sentence that takes up some room and ends here. ".repeat(12);
   const withLong: any = { ...base, context: {}, messages: [{ at: 1, from: "slack:U1", author: "claude", kind: "text", text: long }] };
-  const c = dialogParts(withLong).cuerpo;
+  const c = dialogParts(withLong).body;
   expect(c).toContain("…");
   // Cut after a period, not mid-word.
   expect(c).toMatch(/\.\s…”/);
@@ -115,7 +115,7 @@ test("the Slack button is there only when the thread lives in Slack", () => {
 test("the subject starts with a capital even if whoever wrote it did not use one", () => {
   const t: any = { id: "d4", subject: "saving blows up", from: { sessionId: "slack:U1", name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: {},
     messages: [{ at: 1, from: "slack:U1", author: "claude", kind: "text", text: "x" }] };
-  expect(dialogParts(t).cuerpo).toStartWith("Saving blows up");
+  expect(dialogParts(t).body).toStartWith("Saving blows up");
 });
 
 test("the notice goes to a dialog: the session gets nothing; accepting opens the aside, declining closes", async () => {

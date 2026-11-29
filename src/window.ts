@@ -46,7 +46,7 @@ const MARGIN = 26;
 
 /** What the notice shows, already in pieces. The window, the Slack DM and the aside's
  *  first turn share it, so the three say the same thing. */
-export type Parts = { quien: string; asunto: string; contexto: string; cita: string; pie: string };
+export type Parts = { who: string; subject: string; context: string; quote: string; footer: string };
 
 /** The quote is trimmed by sentences, not by characters: cutting mid-word and pasting
  *  "[...]" is what makes a notice look like a log instead of a message. */
@@ -63,15 +63,15 @@ export function clip(text: string): string {
 export function parts(t: T.Thread): Parts {
   const subject = t.subject.trim();
   return {
-    quien: `${t.from.human ?? t.from.name} is calling.`,
-    asunto: subject.charAt(0).toUpperCase() + subject.slice(1),
+    who: `${t.from.human ?? t.from.name} is calling.`,
+    subject: subject.charAt(0).toUpperCase() + subject.slice(1),
     // Only what really exists: an empty label ("Branch: -") is worse than none.
-    contexto: [
+    context: [
       t.context.branch,
       t.context.files?.length ? `${t.context.files.length} ${t.context.files.length === 1 ? "file" : "files"}` : null,
     ].filter(Boolean).join(" · "),
-    cita: clip(t.messages[0]?.text ?? ""),
-    pie: "A read-only Claude answers, in a separate window.\nYour own sessions never see it.",
+    quote: clip(t.messages[0]?.text ?? ""),
+    footer: "A read-only Claude answers, in a separate window.\nYour own sessions never see it.",
   };
 }
 
@@ -173,13 +173,13 @@ var F = {
 // The icon takes room from the first two lines and no others.
 var GAP = D.icon ? 56 : 0;
 var rows = [];
-rows.push({ kind: 'text', view: label(D.quien, F.who, $.NSColor.labelColor, COL - GAP), space: 5 });
-rows.push({ kind: 'text', view: label(D.asunto, F.subject, $.NSColor.secondaryLabelColor, COL - GAP), space: 18 });
+rows.push({ kind: 'text', view: label(D.who, F.who, $.NSColor.labelColor, COL - GAP), space: 5 });
+rows.push({ kind: 'text', view: label(D.subject, F.subject, $.NSColor.secondaryLabelColor, COL - GAP), space: 18 });
 rows.push({ kind: 'line', space: 16 });
-rows.push({ kind: 'quote', view: label(D.cita ? '“' + D.cita + '”' : '', F.quote, $.NSColor.labelColor, COL - 16), space: D.contexto ? 10 : 16 });
-if (D.contexto) rows.push({ kind: 'text', view: label(D.contexto, F.meta, $.NSColor.tertiaryLabelColor, COL), space: 16 });
+rows.push({ kind: 'quote', view: label(D.quote ? '“' + D.quote + '”' : '', F.quote, $.NSColor.labelColor, COL - 16), space: D.context ? 10 : 16 });
+if (D.context) rows.push({ kind: 'text', view: label(D.context, F.meta, $.NSColor.tertiaryLabelColor, COL), space: 16 });
 rows.push({ kind: 'line', space: 13 });
-rows.push({ kind: 'text', view: label(D.pie, F.footer, $.NSColor.tertiaryLabelColor, COL), space: 20 });
+rows.push({ kind: 'text', view: label(D.footer, F.footer, $.NSColor.tertiaryLabelColor, COL), space: 20 });
 
 var height = PAD * 2 + 28;
 for (var i = 0; i < rows.length; i++) height += (rows[i].view ? rows[i].view.frame.size.height : 1) + rows[i].space;
