@@ -256,7 +256,10 @@ export function addContact(c: Config, p: { id: string; name: string; pk?: string
   c.contacts = { ...(c.contacts ?? {}), [key]: { ...prev, ...p, pk: p.pk ?? prev?.pk, npub: p.npub ?? prev?.npub, relays: p.relays ?? prev?.relays } };
 }
 
-export function contactById(c: Config, id: string): { id: string; name: string; pk?: string } | null {
+/** One entry of the contact list, with everything spoochie knows about that person. */
+export type Contact = NonNullable<Config["contacts"]>[string];
+
+export function contactById(c: Config, id: string): Contact | null {
   return Object.values(c.contacts ?? {}).find(x => x.id === id) ?? null;
 }
 
@@ -269,7 +272,7 @@ export function own<T>(map: Record<string, T> | undefined, key: string | undefin
 
 export const contactKey = (n: string) => n.toLowerCase().replace(/\s+/g, "");
 
-export function contact(c: Config, needle: string): { id: string; name: string; pk?: string } | null {
+export function contact(c: Config, needle: string): Contact | null {
   return own(c.contacts, contactKey(needle)) ?? null;
 }
 

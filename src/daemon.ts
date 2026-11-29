@@ -28,7 +28,6 @@ import { publishTranscript, transcriptPath } from "./transcript.ts";
 import { SPOOL, sweepOrphans } from "./files.ts";
 import { helloDue } from "./hellos.ts";
 import { helloByNostr, helloBySlack } from "./keys.ts";
-import { join } from "node:path";
 import { SlackBridge } from "./slack.ts";
 import { NostrBridge, filePool, pkOf, DEFAULT_RELAYS } from "./nostr.ts";
 import { repoMatches } from "./match.ts";

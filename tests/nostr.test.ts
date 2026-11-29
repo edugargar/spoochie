@@ -247,7 +247,7 @@ test("a closed bridge does not resubscribe or deliver anything, even if the rela
   let deliver: ((ev: any) => void) | null = null, onClose: (() => void) | null = null;
   const pool: Pool = {
     publish() { return [Promise.resolve()]; },
-    subscribe(_r, _f, cb) { subscriptions++; deliver = cb.onevent; onClose = () => cb.onclose?.(["bye"]); return { close() { deliver = null; } }; },
+    subscribe(_r, _f, cb) { subscriptions++; deliver = cb.onevent; onClose = () => cb.onclose?.(); return { close() { deliver = null; } }; },
   };
   const atB: T.Msg[] = [];
   const B = new NostrBridge(b.sk, b.pk, ["wss://b"], { onMessage: async (_t, m) => { atB.push(m); }, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, pool);

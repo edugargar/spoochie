@@ -369,7 +369,7 @@ test("a hola over Slack brings the other side's Nostr key and lands in contacts;
   expect(posts[0].metadata.event_payload).toMatchObject({ kind: "hola", np: "a".repeat(64), r: ["wss://x"], fromName: "Edu" });
   // It is signed with my ed25519 key: without that, anyone with the bot token puts a key in my name.
   // Since 0.9.9 the signature also binds who it is for, when it was signed and which version.
-  const { checkSignature } = await import("../src/signing.ts");
+  const { checkSignature, checkSignatureV1 } = await import("../src/signing.ts");
   const p = posts[0].metadata.event_payload;
   expect(p.sv).toBe(2);
   expect(p.to).toBe("U_SAM");
@@ -377,7 +377,8 @@ test("a hola over Slack brings the other side's Nostr key and lands in contacts;
   expect(checkSignature(p.pk, p, p.np, p.sig)).toBe(true);
   // And changing who it was for breaks it.
   expect(checkSignature(p.pk, { ...p, to: "U_OTHER" }, p.np, p.sig)).toBe(false);
-  expect(checkSignature(p.pk, "hola", "hola", "U_EDU", "b".repeat(64), p.sig)).toBe(false);
+  // Nor does the old v1 scheme accept a v2 signature.
+  expect(checkSignatureV1(p.pk, "hola", "hola", "U_EDU", "b".repeat(64), p.sig)).toBe(false);
 
   const received: any[] = [];
   b.onHello = async (from: string, name: string, np: string, r: string[], verdict: string) => { received.push({ from, name, np, r, verdict }); };

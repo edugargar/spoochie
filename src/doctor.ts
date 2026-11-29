@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { ROOT, SESSIONS_DIR, THREADS_DIR, DAEMON_SOCK, DAEMON_LOCK, OUTBOX_FILE } from "./paths.ts";
 import { liveSessions, loosePermissions } from "./registry.ts";
 import * as Cfg from "./config.ts";
+import type { SlackReply } from "./slack.ts";
 import { isMarker } from "./keychain.ts";
 import * as T from "./threads.ts";
 import * as Des from "./strangers.ts";
@@ -76,7 +77,7 @@ export async function check(): Promise<Check[]> {
       // Without a user token, looking people up depends on the app having bot
       // users:read. If it doesn't, opening a spoochie by name or email fails in the only
       // place where it hurts: when writing to someone for the first time.
-      const r = await fetch("https://slack.com/api/users.list?limit=1", { headers: { authorization: `Bearer ${bot}` } }).then(x => x.json()).catch(() => ({ ok: false }));
+      const r = await fetch("https://slack.com/api/users.list?limit=1", { headers: { authorization: `Bearer ${bot}` } }).then(x => x.json() as Promise<SlackReply>).catch((): SlackReply => ({ ok: false }));
       out.push({
         ok: r.ok === true, what: "people lookup",
         detail: r.ok ? "the bot can, no user token needed"
