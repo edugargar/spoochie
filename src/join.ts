@@ -11,7 +11,7 @@ export type Invite = {
   /** Only when reading: the string carried a bot token (an invite from 0.9.7 or earlier
    *  made with --con-slack). Not stored; it is reported, because whoever sent it should
    *  know they handed out a team credential in a DM. */
-  traiaToken?: boolean;
+  carriedToken?: boolean;
   /** Single-use nonce: the joiner's hello sends it back, and without it no key gets into
    *  the inviter's contacts (keys.ts). */
   k?: string;
@@ -39,8 +39,8 @@ export type Invite = {
  * What is lost: someone joining today cannot talk to someone still on the Slack
  * transport from before 0.9. That person updates; the token does not travel.
  */
-export function inviteData(x: { team?: string; dest: { id: string; name: string }; yo: Invite["i"]; k?: string }): Invite {
-  return { t: x.team, u: x.dest.id, n: x.dest.name, i: x.yo, k: x.k };
+export function inviteData(x: { team?: string; to: { id: string; name: string }; me: Invite["i"]; k?: string }): Invite {
+  return { t: x.team, u: x.to.id, n: x.to.name, i: x.me, k: x.k };
 }
 
 export function createInvite(inv: Invite): string {
@@ -70,7 +70,7 @@ export function readInvite(blob: string): Invite | null {
     const hasNostr = typeof j?.i?.np === "string" && /^[0-9a-f]{64}$/.test(j.i.np);
     if (!hasNostr) return null;
     const inv: Invite = {};
-    if (typeof j?.b === "string" && j.b) inv.traiaToken = true;
+    if (typeof j?.b === "string" && j.b) inv.carriedToken = true;
     if (typeof j.t === "string") inv.t = j.t;
     if (typeof j.u === "string" && /^[UW][A-Z0-9]{6,}$/.test(j.u)) inv.u = j.u;
     // The joiner's name, so they do not sign with their Mac username.

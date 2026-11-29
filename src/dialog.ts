@@ -44,19 +44,19 @@ export function noticeMode(): Mode {
  * which is what the fallback (`display dialog`) and the test program get. Both come
  * from `V.parts`, so they cannot say different things.
  */
-export function dialogParts(t: T.Thread): { titular: string; cuerpo: string } {
+export function dialogParts(t: T.Thread): { headline: string; body: string } {
   const p = V.parts(t);
   return {
-    titular: p.quien,
-    cuerpo: [p.asunto, p.contexto || null, ``, `“${p.cita}”`, ``, p.pie.replace(/\n/g, " ")]
+    headline: p.who,
+    body: [p.subject, p.context || null, ``, `“${p.quote}”`, ``, p.footer.replace(/\n/g, " ")]
       .filter(x => x !== null).join("\n"),
   };
 }
 
 /** All in one piece, for the box that does not separate headline from body (and for the tests). */
 export function dialogText(t: T.Thread): string {
-  const { titular, cuerpo } = dialogParts(t);
-  return `${titular}\n\n${cuerpo}`;
+  const { headline, body } = dialogParts(t);
+  return `${headline}\n\n${body}`;
 }
 
 const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -161,9 +161,9 @@ export function ask(t: T.Thread, waitSec = 3600): Notice {
   const custom = envVar("SPOOCHIE_NOTICE", "SPOOCHIE_AVISO");
   let live: ChildProcess | null = null;
   let killed = false;
-  const cerrar = () => { killed = true; try { live?.kill(); } catch {} };
+  const close = () => { killed = true; try { live?.kill(); } catch {} };
 
-  const respuesta = (async (): Promise<Answer> => {
+  const answer = (async (): Promise<Answer> => {
     if (custom && custom !== "dialog") {
       const { child, done } = run(custom, [dialogText(t)]);
       live = child;
@@ -184,10 +184,10 @@ export function ask(t: T.Thread, waitSec = 3600): Notice {
     return interpret(r2.output, r2.code);
   })();
 
-  const timer = setTimeout(cerrar, waitSec * 1000);
+  const timer = setTimeout(close, waitSec * 1000);
   if (typeof (timer as any).unref === "function") (timer as any).unref();
-  void respuesta.then(() => clearTimeout(timer));
-  return { close: cerrar, answer: respuesta };
+  void answer.then(() => clearTimeout(timer));
+  return { close, answer };
 }
 
 /**

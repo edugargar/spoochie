@@ -334,7 +334,7 @@ test("hola counts the hello as good if it reaches one relay, even if another fai
   };
   const bridge = new NostrBridge(a.sk, a.pk, ["wss://a", "wss://b", "wss://c"], {
     onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {},
-  }, pool, { esperaPublicarMs: 200 });
+  }, pool, { publishWaitMs: 200 });
   const t0 = Date.now();
   expect(await bridge.hello(b.pk, [], "Adrian")).toBe(true);
   // The one that does not answer does not hang the join.
@@ -457,7 +457,7 @@ test("a send counts as delivered only when one of the other side's relays takes 
     publish(relays) { return relays.map(r => up.has(r) ? Promise.resolve("ok") : Promise.reject(new Error("down"))); },
     subscribe() { return { close() {} }; },
   };
-  const A = new NostrBridge(a.sk, a.pk, ["wss://mine-1", "wss://mine-2"], { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, pool, { esperaPublicarMs: 200, retryGapMs: 10 });
+  const A = new NostrBridge(a.sk, a.pk, ["wss://mine-1", "wss://mine-2"], { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, pool, { publishWaitMs: 200, retryGapMs: 10 });
   expect(await A.hello(b.pk, ["wss://theirs-1", "wss://theirs-2"], "Ana")).toBe(false);
   up.add("wss://theirs-2");
   expect(await A.hello(b.pk, ["wss://theirs-1", "wss://theirs-2"], "Ana")).toBe(true);
@@ -474,7 +474,7 @@ test("the join hello tries again while none of the inviter's relays has taken it
     publish(relays) { if (relays.includes("wss://theirs")) tries++; return relays.map(r => r === "wss://theirs" && tries < 3 ? Promise.reject(new Error("dropped")) : Promise.resolve("ok")); },
     subscribe() { return { close() {} }; },
   };
-  const A = new NostrBridge(a.sk, a.pk, ["wss://mine"], { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, pool, { esperaPublicarMs: 100, retryGapMs: 10 });
+  const A = new NostrBridge(a.sk, a.pk, ["wss://mine"], { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, pool, { publishWaitMs: 100, retryGapMs: 10 });
   expect(await A.hello(b.pk, ["wss://theirs"], "Ana")).toBe(true);
   expect(tries).toBe(3);
 });

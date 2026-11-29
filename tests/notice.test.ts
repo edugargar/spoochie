@@ -20,17 +20,17 @@ function data(script: string): any {
 
 test("the notice says who is calling first, and only paints the context that exists", () => {
   const p = parts(thread());
-  expect(p.quien).toBe("Ana is calling.");
+  expect(p.who).toBe("Ana is calling.");
   // The subject starts with a capital even if whoever wrote it did not use one.
-  expect(p.asunto).toBe("Saving blows up");
-  expect(p.contexto).toBe("feat/x · 2 files");
-  expect(p.cita).toBe("look at your Button");
+  expect(p.subject).toBe("Saving blows up");
+  expect(p.context).toBe("feat/x · 2 files");
+  expect(p.quote).toBe("look at your Button");
   // No form labels and no jokey lead-ins.
   expect(JSON.stringify(p)).not.toContain("Subject:");
   expect(JSON.stringify(p)).not.toContain("Poochie");
   // With no branch or files there is no empty line waiting for text.
-  expect(parts(thread({ context: {} })).contexto).toBe("");
-  expect(parts(thread({ context: { files: ["only.ts"] } })).contexto).toBe("1 file");
+  expect(parts(thread({ context: {} })).context).toBe("");
+  expect(parts(thread({ context: { files: ["only.ts"] } })).context).toBe("1 file");
 });
 
 test("a long body is cut after a period, not mid-word", () => {
@@ -53,8 +53,8 @@ test("another person's text travels as data, not as code", () => {
   const poison = `"; $.NSApplication.sharedApplication.terminate(null); //`;
   const g = windowScript(thread({ subject: poison, messages: [{ at: 1, from: "x", author: "claude", kind: "text", text: poison }] }), null);
   const d = data(g);
-  expect(d.asunto).toContain("terminate");
-  expect(d.cita).toContain("terminate");
+  expect(d.subject).toContain("terminate");
+  expect(d.quote).toContain("terminate");
   // And outside the data literal, not a trace: nothing from outside reaches the body.
   const body = g.split("\n").filter(l => !l.startsWith("var D = ")).join("\n");
   expect(body).not.toContain("terminate");

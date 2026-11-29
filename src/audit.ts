@@ -34,12 +34,12 @@ export function record(event: Event, id: string, who: string, detail = "") {
   } catch {}
 }
 
-export type Line = { cuando: string; hecho: string; id: string; quien: string; detalle: string };
+export type Line = { at: string; event: string; id: string; who: string; detail: string };
 
 export function read(n = 50, text?: string): Line[] {
   const raw = text ?? (existsSync(FILE) ? readFileSync(FILE, "utf8") : "");
   return raw.split("\n").filter(Boolean).slice(-n).map(l => {
-    const [cuando, hecho, id, quien, detalle] = l.split("\t");
-    return { cuando: cuando ?? "", hecho: hecho ?? "", id: id ?? "", quien: quien ?? "", detalle: detalle ?? "" };
+    const [at, event, id, who, detail] = l.split("\t");
+    return { at: at ?? "", event: event ?? "", id: id ?? "", who: who ?? "", detail: detail ?? "" };
   });
 }

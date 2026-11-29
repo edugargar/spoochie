@@ -18,12 +18,12 @@ test("an invite is redeemed only once and expires after 30 days", () => {
 
 test("a key already in the contacts is not replaced, and one key does not hang off two ids", () => {
   const c = cfg();
-  expect(bindKey(c, { id: "U_SAM", name: "Sam", npub: K_SAM })).toBe("nueva");
-  expect(bindKey(c, { id: "U_SAM", name: "Sam", npub: K_SAM, relays: ["wss://nuevo"] })).toBe("igual");
+  expect(bindKey(c, { id: "U_SAM", name: "Sam", npub: K_SAM })).toBe("new");
+  expect(bindKey(c, { id: "U_SAM", name: "Sam", npub: K_SAM, relays: ["wss://nuevo"] })).toBe("same");
   expect((Cfg.contactById(c, "U_SAM") as any).relays).toEqual(["wss://nuevo"]);
-  expect(bindKey(c, { id: "U_SAM", name: "Sam", npub: K_X })).toBe("conflicto");
+  expect(bindKey(c, { id: "U_SAM", name: "Sam", npub: K_X })).toBe("conflict");
   expect((Cfg.contactById(c, "U_SAM") as any).npub).toBe(K_SAM);
-  expect(bindKey(c, { id: "U_OTRO", name: "Otro", npub: K_SAM })).toBe("conflicto");
+  expect(bindKey(c, { id: "U_OTRO", name: "Otro", npub: K_SAM })).toBe("conflict");
   expect(Cfg.contactById(c, "U_OTRO")).toBeNull();
 });
 
@@ -36,12 +36,12 @@ test("a hello over Nostr only gets in with my invite's nonce, and is bound to wh
   // I invite Sam; their hello carries the nonce: it is bound to the id I wrote down, even if the hello says another name.
   const { k, code } = newInvite(c, { id: "U_SAM", name: "Sam" });
   const d = helloByNostr(c, { from: K_SAM, name: "Samuel", k, code, relays: ["wss://sam"] });
-  expect(d).toMatchObject({ ok: true, id: "U_SAM", name: "Sam", vinculo: "nueva" });
+  expect(d).toMatchObject({ ok: true, id: "U_SAM", name: "Sam", binding: "new" });
   expect((Cfg.contactById(c, "U_SAM") as any).npub).toBe(K_SAM);
   // The same nonce does not count twice, not even for another key.
   expect(helloByNostr(c, { from: K_X, name: "Sam", k, code })).toMatchObject({ ok: false });
   // A known key can say hello again without a nonce (relay change), but cannot change id.
-  expect(helloByNostr(c, { from: K_SAM, name: "Sam", relays: ["wss://otro"] })).toMatchObject({ ok: true, vinculo: "igual" });
+  expect(helloByNostr(c, { from: K_SAM, name: "Sam", relays: ["wss://otro"] })).toMatchObject({ ok: true, binding: "same" });
   // Even with a valid nonce, nobody replaces Sam's key.
   const { k: k2, code: c2 } = newInvite(c, { id: "U_SAM", name: "Sam" });
   expect(helloByNostr(c, { from: K_X, name: "Sam", k: k2, code: c2 })).toMatchObject({ ok: false });
@@ -63,7 +63,7 @@ test("a hello over Slack only gets in signed with the already pinned key, or fro
   expect(helloBySlack(c, { from: "U_NADIE", name: "Nadie", np: K_X, verdict: "nueva" })).toMatchObject({ ok: false });
   expect(Cfg.contactById(c, "U_NADIE")).toBeNull();
   // Signed with Bea's pinned key: gets in.
-  expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_BEA, verdict: "ok" })).toMatchObject({ ok: true, vinculo: "nueva" });
+  expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_BEA, verdict: "ok" })).toMatchObject({ ok: true, binding: "new" });
   // Sam is in the contacts with no pinned key: their first signature counts (as with their envelopes).
   expect(helloBySlack(c, { from: "U_SAM", name: "Sam", np: K_SAM, verdict: "nueva" })).toMatchObject({ ok: true });
   // And once there is a key, nobody changes it over Slack even with a good signature.
@@ -122,7 +122,7 @@ test("three wrong codes delete the invite, and then not even the right one gets 
   expect(helloByNostr(c, { from: K_X, name: "Ana", k, code: wrong(2) })).toMatchObject({ ok: false, changed: true });
   const third = helloByNostr(c, { from: K_X, name: "Ana", k, code: wrong(3) });
   expect(third).toMatchObject({ ok: false, changed: true });
-  expect((third as { motivo: string }).motivo).toContain("the invite is deleted");
+  expect((third as { reason: string }).reason).toContain("the invite is deleted");
   expect(c.invitaciones?.[k]).toBeUndefined();
   expect(helloByNostr(c, { from: K_BEA, name: "Ana", k, code })).toMatchObject({ ok: false });
   expect(Cfg.contactByNpub(c, K_BEA)).toBeNull();

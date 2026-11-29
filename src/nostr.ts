@@ -227,9 +227,9 @@ export class NostrBridge {
   private refreshMs: number;
   private publishWaitMs: number;
   private retryGapMs: number;
-  constructor(readonly sk: string, readonly pk: string, readonly relays: string[], private cb: Callbacks, private pool: Pool = realPool(), opts: { refrescoMs?: number; esperaPublicarMs?: number; retryGapMs?: number } = {}) {
-    this.refreshMs = opts.refrescoMs ?? REFRESH_MS;
-    this.publishWaitMs = opts.esperaPublicarMs ?? 8000;
+  constructor(readonly sk: string, readonly pk: string, readonly relays: string[], private cb: Callbacks, private pool: Pool = realPool(), opts: { refreshMs?: number; publishWaitMs?: number; retryGapMs?: number } = {}) {
+    this.refreshMs = opts.refreshMs ?? REFRESH_MS;
+    this.publishWaitMs = opts.publishWaitMs ?? 8000;
     this.retryGapMs = opts.retryGapMs ?? 5000;
     try { if (existsSync(SEEN_FILE)) for (const id of JSON.parse(readFileSync(SEEN_FILE, "utf8"))) this.seen.add(id); } catch {}
   }

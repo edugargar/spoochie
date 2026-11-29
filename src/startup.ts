@@ -61,7 +61,7 @@ const plistPath = () => join(homedir(), "Library", "LaunchAgents", `${LABEL}.pli
 
 /** A plist is XML. A path with `&` (a "copies & backups" directory, for one) made it
  *  malformed: launchd rejected it, `launchctl` failed silently and `installLaunchd`
- *  returned "instalado" anyway. The symptom was "nothing arrives", which is exactly what
+ *  returned "installed" anyway. The symptom was "nothing arrives", which is exactly what
  *  this file exists to prevent. Measured with `plutil -lint`: "Encountered unknown
  *  ampersand-escape sequence". */
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -208,8 +208,8 @@ export function daemonBehind(): boolean {
 /** Puts the daemon under launchd. Idempotent: if the plist already says the same, it
  *  touches nothing. If it changed (the plugin updated and the path is different), it
  *  reloads it. With SPOOCHIE_HOME set nothing is installed: that is a lab, not your
- *  machine. The return values stay Spanish; callers compare against them. */
-export function installLaunchd(): "instalado" | "actualizado" | "igual" | "no" {
+ *  machine. */
+export function installLaunchd(): "installed" | "updated" | "same" | "no" {
   if (process.platform !== "darwin" || process.env.SPOOCHIE_HOME) return "no";
   ensureDirs();
   if (retireOldLaunchd()) console.error("spoochie: stopped and retired the old daemon (spochie)");
@@ -218,10 +218,10 @@ export function installLaunchd(): "instalado" | "actualizado" | "igual" | "no" {
   const current = existsSync(p) ? readFileSync(p, "utf8") : null;
   if (current === wanted) {
     // The plist is already this one, but the beating process may be the pre-update one.
-    if (!daemonBehind()) return "igual";
+    if (!daemonBehind()) return "same";
     stopDaemon();
     launchctl(["kickstart", `gui/${uid()}/${LABEL}`]);
-    return "actualizado";
+    return "updated";
   }
   // A session with the old plugin does not downgrade the daemon: seen live, a 0.5.1
   // hook put launchd back on 0.5.1 80 s after it had been upgraded, in the middle of a
@@ -234,14 +234,14 @@ export function installLaunchd(): "instalado" | "actualizado" | "igual" | "no" {
   // (loose, holding the lock): otherwise the new one dies at once and launchd retries forever.
   if (current !== null) launchctl(["bootout", `gui/${uid()}/${LABEL}`]);
   stopDaemon();
-  // If launchd does not take it, say so. It used to return "instalado" no matter what:
+  // If launchd does not take it, say so. It used to return "installed" no matter what:
   // the `||` swallowed both failures and whoever ran it read that it was in place while
   // the daemon did not start on any reboot.
   if (!launchctl(["bootstrap", `gui/${uid()}`, p]) && !launchctl(["load", "-w", p])) {
     console.error(`spoochie: launchd did not accept ${p}. The daemon still starts from the hook, but it does not survive a reboot. Try: launchctl bootstrap gui/${uid()} ${p}`);
     return "no";
   }
-  return current === null ? "instalado" : "actualizado";
+  return current === null ? "installed" : "updated";
 }
 
 /** Starts the daemon the right way: through launchd if it is there, by hand if not. */
