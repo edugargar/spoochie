@@ -26,17 +26,17 @@ test("signed with another key, it does not", () => {
   const c = withContacts(old.pub);
   const env = signedRotation("U_SAM", "U_YO", "Sam", fresh.pub, impostor.priv, impostor.pub);
   const verdict = verifyEnvelope(env as any, fresh.pub);
-  expect(verdict).toBe("mala");
+  expect(verdict).toBe("bad");
   expect(incomingRotation(c, "U_SAM", fresh.pub, verdict).ok).toBe(false);
   expect(Cfg.contactById(c, "U_SAM")?.pk).toBe(old.pub);
 });
 
 test("a rotation from someone with no pinned key is not accepted", () => {
   // It would be someone we knew nothing about debuting with a key change. It is stopped
-  // twice: by the verdict ("nueva" is not "ok") and, just in case, by checking there was
+  // twice: by the verdict ("new" is not "ok") and, just in case, by checking there was
   // a key to replace.
   const c = withContacts();
-  const byVerdict = incomingRotation(c, "U_SAM", newKeys().pub, "nueva");
+  const byVerdict = incomingRotation(c, "U_SAM", newKeys().pub, "new");
   expect(byVerdict.ok).toBe(false);
   if (byVerdict.ok) throw new Error("impossible");
   expect(byVerdict.reason).toContain("does not match the pinned key");

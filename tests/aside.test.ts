@@ -130,7 +130,7 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$SPOOCHIE_HOME/aside-rece
 
 test("the first turn carries who it is, how to answer and what was said so far", () => {
   const t: any = { id: "z9", subject: "the button", from: { sessionId: "A", name: "a", cwd: "/a", human: "Ana" }, to: { sessionId: "ap-z9", name: "aside", cwd: "/b", human: "Edu" }, context: {}, state: "open",
-    messages: [{ at: 1, from: "A", author: "claude", kind: "text", text: "look at your Button" }, { at: 2, from: "A", author: "claude", kind: "text", text: "not this one", retenido: "si" }] };
+    messages: [{ at: 1, from: "A", author: "claude", kind: "text", text: "look at your Button" }, { at: 2, from: "A", author: "claude", kind: "text", text: "not this one", hold: "held" }] };
   const p = firstTurn(t, "ap-z9", "/x/spoochie");
   expect(p).toContain("/x/spoochie say z9");
   expect(p).toContain("look at your Button");

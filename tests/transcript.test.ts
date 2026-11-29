@@ -47,7 +47,7 @@ test("highlights diff lines without breaking escaping", () => {
 
 test("the watcher notice shows as a chip and does not hide the message", () => {
   const html = renderHtml({ ...base, messages: [
-    { at: 0, from: "B", author: "claude", kind: "text", text: "about lunch", offTopic: { verdict: "fuera", why: "food" } },
+    { at: 0, from: "B", author: "claude", kind: "text", text: "about lunch", offTopic: { verdict: "off", why: "food" } },
   ]});
   expect(html).toContain("off topic");
   expect(html).toContain("about lunch");

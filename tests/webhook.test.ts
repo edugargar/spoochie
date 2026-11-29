@@ -3,10 +3,10 @@ import { noticeText, post } from "../src/webhook.ts";
 import type * as T from "../src/threads.ts";
 
 const thread = (subject: string, held = false): T.Thread => ({
-  id: "w1", subject, state: "pending", createdAt: 0, lastActivityAt: 0, context: {} as any, transporte: "nostr",
-  from: { sessionId: "nostr:aa", name: "Kim", cwd: "(otra maquina)", human: "Kim" },
-  to: { sessionId: "nostr:bb", name: "yo", cwd: "(esta maquina)" },
-  messages: [{ at: 0, from: "nostr:aa", author: "claude", kind: "text", text: "look at your Button", ...(held ? { retenido: "si" as const } : {}) }],
+  id: "w1", subject, state: "pending", createdAt: 0, lastActivityAt: 0, context: {} as any, transport: "nostr",
+  from: { sessionId: "nostr:aa", name: "Kim", cwd: "(other machine)", human: "Kim" },
+  to: { sessionId: "nostr:bb", name: "me", cwd: "(this machine)" },
+  messages: [{ at: 0, from: "nostr:aa", author: "claude", kind: "text", text: "look at your Button", ...(held ? { hold: "held" as const } : {}) }],
 });
 
 test("the Slack line says who and the subject, and where to answer; never the message itself", () => {

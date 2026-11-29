@@ -52,7 +52,7 @@ function msgHtml(t: Thread, m: Msg): string {
     m.author === "human" ? `<span class="chip">in person</span>` : "",
     m.kind === "patch" ? `<span class="chip">patch</span>` : "",
     m.kind === "branch" ? `<span class="chip">branch</span>` : "",
-    m.offTopic && m.offTopic.verdict !== "dentro"
+    m.offTopic && m.offTopic.verdict !== "on"
       ? `<span class="chip warn">${esc(verdictLabel(m.offTopic.verdict))}</span>` : "",
   ].filter(Boolean).join(" ");
 

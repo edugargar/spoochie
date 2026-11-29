@@ -76,15 +76,15 @@ test("the bridge materializes an invite from a contact, delivers their turns, ig
   expect(atB.length).toBe(1);
   const t = T.load("nz1")!;
   expect(t.state).toBe("pending");
-  expect(t.transporte).toBe("nostr");
-  expect(t.nostr!.otro).toBe(a.pk);
+  expect(t.transport).toBe("nostr");
+  expect(t.nostr!.peer).toBe(a.pk);
   expect(t.nostr!.relays).toEqual(["wss://a"]);
   expect(t.from.sessionId).toBe(`nostr:${a.pk}`);
   expect(t.from.human).toBe("Ana");
   expect(t.from.slackUser).toBe("U_A");
   expect(t.context.branch).toBe("feat/x");
   expect(atB[0].m.text).toBe("look at your Button");
-  expect(atB[0].m.firma).toBe("ok");
+  expect(atB[0].m.signature).toBe("ok");
 
   // A stranger (not in the contacts) opens nothing even if the envelope is perfect.
   inject(wrapEnvelope(x.sk, b.pk, { v: 1, id: "nz2", kind: "invite", subject: "sneak in", fromName: "Ana" }, "hello?").wrap);
@@ -118,7 +118,7 @@ test("the bridge materializes an invite from a contact, delivers their turns, ig
   expect(open(published[0], a.sk)!.envelope.kind).toBe("accept");
   expect(open(published[1], a.sk)!.text).toBe("it's the container");
   expect(open(published[1], x.sk)).toBeNull();
-  expect(T.load("nz1")!.nostr!.enviados.length).toBe(2);
+  expect(T.load("nz1")!.nostr!.sent.length).toBe(2);
 
   // Ana closes: the reason arrives. And the deletion asks to remove each of B's sends with its one-time key.
   inject(wrapEnvelope(a.sk, b.pk, { v: 1, id: "nz1", kind: "close" }, "resolved").wrap);
@@ -138,7 +138,7 @@ test("a close notice from threads.ts goes out as a close envelope", async () => 
   const B = new NostrBridge(b.sk, b.pk, ["wss://b"], {
     onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {},
   }, pool);
-  const t: T.Thread = { id: "nzc", subject: "s", from: { sessionId: `nostr:${a.pk}`, name: "Ana", cwd: "(otra)" }, to: { sessionId: `nostr:${b.pk}`, name: "yo", cwd: "(esta)" }, state: "closed", closeReason: "resolved", createdAt: 1, lastActivityAt: 1, context: {}, transporte: "nostr", nostr: { otro: a.pk, relays: ["wss://a"], enviados: [] }, messages: [] };
+  const t: T.Thread = { id: "nzc", subject: "s", from: { sessionId: `nostr:${a.pk}`, name: "Ana", cwd: "(other)" }, to: { sessionId: `nostr:${b.pk}`, name: "me", cwd: "(this)" }, state: "closed", closeReason: "resolved", createdAt: 1, lastActivityAt: 1, context: {}, transport: "nostr", nostr: { peer: a.pk, relays: ["wss://a"], sent: [] }, messages: [] };
   T.save(t);
   await B.post(t, T.renderClose(t));
   const r = open(published[0], a.sk)!;
@@ -164,7 +164,7 @@ test("a file travels in encrypted chunks and the other side rebuilds it in its s
   const A = new NostrBridge(a.sk, a.pk, ["wss://a"], { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, memoryPool().pool);
   const out = memoryPool();
   (A as any).pool = out.pool;
-  const tA: T.Thread = { id: "nf1", subject: "screenshot", from: { sessionId: "A1", name: "a", cwd: "/a" }, to: { sessionId: `nostr:${b.pk}`, name: "Bea", cwd: "(otra)" }, state: "open", createdAt: 1, lastActivityAt: 1, context: {}, transporte: "nostr", nostr: { otro: b.pk, relays: ["wss://b"], enviados: [] }, messages: [] };
+  const tA: T.Thread = { id: "nf1", subject: "screenshot", from: { sessionId: "A1", name: "a", cwd: "/a" }, to: { sessionId: `nostr:${b.pk}`, name: "Bea", cwd: "(other)" }, state: "open", createdAt: 1, lastActivityAt: 1, context: {}, transport: "nostr", nostr: { peer: b.pk, relays: ["wss://b"], sent: [] }, messages: [] };
   T.save(tA);
   expect(await A.post(tA, "", { at: 2, from: "A1", author: "claude", kind: "text", text: "look at the screenshot", files: [screenshot] })).toBe(true);
   const opened = out.published.map(ev => open(ev, b.sk)!);
@@ -175,14 +175,14 @@ test("a file travels in encrypted chunks and the other side rebuilds it in its s
   expect(Buffer.concat(opened.slice(0, 3).map(x => Buffer.from(x.text, "base64"))).equals(bytes)).toBe(true);
   // The relay sees neither the name nor the bytes.
   expect(JSON.stringify(out.published)).not.toContain("pantalla");
-  expect(T.load("nf1")!.nostr!.enviados.length).toBe(4);
+  expect(T.load("nf1")!.nostr!.sent.length).toBe(4);
 
   // The receiver: the chunks arrive out of order, and the file is announced with its local path.
   const atB: T.Msg[] = [];
   const inbound = memoryPool();
   const B = new NostrBridge(b.sk, b.pk, ["wss://b"], { onMessage: async (_t, m) => { atB.push(m); }, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, inbound.pool);
   B.listen();
-  const tB: T.Thread = { ...tA, id: "nf2", from: { sessionId: `nostr:${a.pk}`, name: "Ana", cwd: "(otra)", human: "Ana" }, to: { sessionId: `nostr:${b.pk}`, name: "yo", cwd: "(esta)" }, nostr: { otro: a.pk, relays: ["wss://a"], enviados: [] } };
+  const tB: T.Thread = { ...tA, id: "nf2", from: { sessionId: `nostr:${a.pk}`, name: "Ana", cwd: "(other)", human: "Ana" }, to: { sessionId: `nostr:${b.pk}`, name: "me", cwd: "(this)" }, nostr: { peer: a.pk, relays: ["wss://a"], sent: [] } };
   T.save(tB);
   const chunks = [0, 1, 2].map(n => wrapEnvelope(a.sk, b.pk, { v: 1, id: "nf2", kind: "file", file: { fid: "f2", n, total: 3, name: "../../pantalla.png", size: bytes.length } }, bytes.subarray(n * CHUNK, (n + 1) * CHUNK).toString("base64")).wrap);
   inbound.inject(chunks[2]); inbound.inject(chunks[0]);
@@ -226,7 +226,7 @@ test("an envelope that arrives after close does not bring the thread back or lea
   const inbound = memoryPool();
   const B = new NostrBridge(b.sk, b.pk, ["wss://b"], { onMessage: async (_t, m) => { atB.push(m); }, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: (...x) => { logLines.push(x.join(" ")); } }, inbound.pool);
   B.listen();
-  const t: T.Thread = { id: "nc1", subject: "late", from: { sessionId: `nostr:${a.pk}`, name: "Ana", cwd: "(otra)", human: "Ana" }, to: { sessionId: `nostr:${b.pk}`, name: "yo", cwd: "(esta)" }, state: "closed", closeReason: "resolved", createdAt: 1, lastActivityAt: 1, context: {}, transporte: "nostr", nostr: { otro: a.pk, relays: ["wss://a"], enviados: [] }, messages: [] };
+  const t: T.Thread = { id: "nc1", subject: "late", from: { sessionId: `nostr:${a.pk}`, name: "Ana", cwd: "(other)", human: "Ana" }, to: { sessionId: `nostr:${b.pk}`, name: "me", cwd: "(this)" }, state: "closed", closeReason: "resolved", createdAt: 1, lastActivityAt: 1, context: {}, transport: "nostr", nostr: { peer: a.pk, relays: ["wss://a"], sent: [] }, messages: [] };
   T.save(t);
   inbound.inject(wrapEnvelope(a.sk, b.pk, { v: 1, id: "nc1", kind: "msg" }, "this arrives late").wrap);
   inbound.inject(wrapEnvelope(a.sk, b.pk, { v: 1, id: "nc1", kind: "file", file: { fid: "f1", n: 0, total: 1, name: "late.png", size: 3 } }, Buffer.from("abc").toString("base64")).wrap);
@@ -253,7 +253,7 @@ test("a closed bridge does not resubscribe or deliver anything, even if the rela
   const B = new NostrBridge(b.sk, b.pk, ["wss://b"], { onMessage: async (_t, m) => { atB.push(m); }, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, pool);
   B.listen();
   expect(subscriptions).toBe(1);
-  const t: T.Thread = { id: "nx1", subject: "x", from: { sessionId: `nostr:${a.pk}`, name: "Ana", cwd: "(otra)" }, to: { sessionId: `nostr:${b.pk}`, name: "yo", cwd: "(esta)" }, state: "open", createdAt: 1, lastActivityAt: 1, context: {}, transporte: "nostr", nostr: { otro: a.pk, relays: ["wss://a"], enviados: [] }, messages: [] };
+  const t: T.Thread = { id: "nx1", subject: "x", from: { sessionId: `nostr:${a.pk}`, name: "Ana", cwd: "(other)" }, to: { sessionId: `nostr:${b.pk}`, name: "me", cwd: "(this)" }, state: "open", createdAt: 1, lastActivityAt: 1, context: {}, transport: "nostr", nostr: { peer: a.pk, relays: ["wss://a"], sent: [] }, messages: [] };
   T.save(t);
   deliver!(wrapEnvelope(a.sk, b.pk, { v: 1, id: "nx1", kind: "msg" }, "one").wrap);
   await sleep(50);
@@ -392,7 +392,7 @@ test("and that close reaches whoever opened: their spoochie closes with the reas
   const c = Cfg.load(); c.human = "Edu";
   Cfg.addContact(c, { id: "U_EDU_ND", name: "Edu", npub: b.pk, relays: ["wss://b"] });
   Cfg.save(c);
-  const tA: T.Thread = { id: "nd4", subject: "the playbook", from: { sessionId: "A1", name: "a", cwd: "/a" }, to: { sessionId: `nostr:${b.pk}`, name: "Edu", cwd: "(otra)" }, state: "pending", createdAt: 1, lastActivityAt: 1, context: {}, transporte: "nostr", nostr: { otro: b.pk, relays: ["wss://b"], enviados: [] }, messages: [] };
+  const tA: T.Thread = { id: "nd4", subject: "the playbook", from: { sessionId: "A1", name: "a", cwd: "/a" }, to: { sessionId: `nostr:${b.pk}`, name: "Edu", cwd: "(other)" }, state: "pending", createdAt: 1, lastActivityAt: 1, context: {}, transport: "nostr", nostr: { peer: b.pk, relays: ["wss://b"], sent: [] }, messages: [] };
   T.save(tA);
 
   // B does not have A in its contacts: it answers by closing.

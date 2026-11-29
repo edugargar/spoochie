@@ -18,7 +18,7 @@
  * - Since 0.10 the nonce is not enough either: the hello has to carry the invite's
  *   verification code, which the inviter says by another channel (`newInvite`).
  * - A hello over Slack only counts signed with the ed25519 key already pinned for that id
- *   ("ok"), or from an id already in your contacts with no pinned key ("nueva").
+ *   ("ok"), or from an id already in your contacts with no pinned key ("new").
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import * as Cfg from "./config.ts";
@@ -156,8 +156,8 @@ export function helloByNostr(c: Cfg.Config, x: { from: string; name: string; k?:
 /** A hello arriving over Slack: `from` is the Slack id the envelope claims, and it only counts if signed. */
 export function helloBySlack(c: Cfg.Config, x: { from: string; name: string; np: string; relays?: string[]; verdict: Verdict }): Decision {
   const known = Cfg.contactById(c, x.from);
-  if (x.verdict === "mala" || x.verdict === "sin-firma") return { ok: false, reason: `hello from ${x.from} ${x.verdict === "mala" ? "with a signature that is not theirs" : "unsigned"}` };
-  if (x.verdict === "nueva" && !known) return { ok: false, reason: `hello from an id that is not in your contacts (${x.from})` };
+  if (x.verdict === "bad" || x.verdict === "unsigned") return { ok: false, reason: `hello from ${x.from} ${x.verdict === "bad" ? "with a signature that is not theirs" : "unsigned"}` };
+  if (x.verdict === "new" && !known) return { ok: false, reason: `hello from an id that is not in your contacts (${x.from})` };
   const name = known?.name ?? x.name;
   const binding = bindKey(c, { id: x.from, name, npub: x.np, relays: x.relays });
   if (binding === "conflict") return { ok: false, reason: `${name} already has another key; not replacing it` };
@@ -168,7 +168,7 @@ export function helloBySlack(c: Cfg.Config, x: { from: string; name: string; np:
  * An incoming signing key rotation.
  *
  * Only accepted if the envelope was signed with the key ALREADY pinned for that id
- * ("ok"). "nueva" does not count: that would be someone we knew nothing about debuting
+ * ("ok"). "new" does not count: that would be someone we knew nothing about debuting
  * with a key change, which is exactly what we do not want.
  */
 export function incomingRotation(c: Cfg.Config, from: string, newPk: string, verdict: Verdict): { ok: false; reason: string } | { ok: true; name: string; before: string } {

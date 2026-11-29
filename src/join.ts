@@ -90,7 +90,7 @@ export function readInvite(blob: string): Invite | null {
       inv.i = { id: j.i.id.slice(0, 70), name: j.i.name.trim().slice(0, 60) };
       // The ed25519 key is the base64 of an SPKI: 44 characters. Any string used to get
       // pinned anyway, and from then on every signed envelope from that person came out
-      // "mala" without anyone knowing why.
+      // "bad" without anyone knowing why.
       if (typeof j.i.pk === "string" && /^[A-Za-z0-9+/]{40,100}={0,2}$/.test(j.i.pk)) inv.i.pk = j.i.pk;
       if (hasNostr) inv.i.np = j.i.np;
       if (Array.isArray(j.i.r)) inv.i.r = j.i.r.filter((x: unknown) => typeof x === "string" && /^wss?:\/\//.test(x)).slice(0, 8);

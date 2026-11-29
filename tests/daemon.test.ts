@@ -165,7 +165,7 @@ test("on close, the conversation is deleted locally and the envelope stays", asy
   const t = T.load(open.id)!;
   expect(t.state).toBe("closed");
   expect(t.messages).toEqual([]);
-  expect(t.borrado).toBeGreaterThan(0);
+  expect(t.erasedAt).toBeGreaterThan(0);
   expect(t.subject).toBe("deletable");
   expect(JSON.stringify(t)).not.toContain("this must not stay");
   // The close reached B anyway, before the deletion.
@@ -197,8 +197,8 @@ test("with several sessions and none matching, the whole invite goes into ONE: t
   // A spoochie that came over Slack, with no local side, with a branch no session has.
   const envelope = (id: string, subject: string): T.Thread => ({
     id, subject, state: "pending", createdAt: Date.now(), lastActivityAt: Date.now(),
-    from: { sessionId: "slack:U_ANA", name: "Ana", cwd: "(otra maquina)", human: "Ana", slackUser: "U_ANA" },
-    to: { sessionId: "slack:U_ME", name: "me", cwd: "(esta maquina)", slackUser: "U_ME" },
+    from: { sessionId: "slack:U_ANA", name: "Ana", cwd: "(other machine)", human: "Ana", slackUser: "U_ANA" },
+    to: { sessionId: "slack:U_ME", name: "me", cwd: "(this machine)", slackUser: "U_ME" },
     context: { branch: "feat/not-in-any-checkout" },
     messages: [{ at: Date.now(), from: "slack:U_ANA", author: "claude", kind: "text", text: `the question from ${id}` }],
   });

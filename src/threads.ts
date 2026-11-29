@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, readdirSync, existsSync, rmSync } from "no
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { THREADS_DIR, ensureDirs, writeAtomic } from "./paths.ts";
+import { renameKey, renameKeys, renameValue } from "./migrate.ts";
 
 /** How long a spoochie waits for the receiving human to accept. */
 export const PENDING_TTL_MS = 4 * 60 * 60 * 1000;
@@ -25,19 +26,23 @@ export type Msg = {
   /** Absolute paths on the sender's machine. The receiver opens them with its own permissions. */
   files?: string[];
   /** The topic watcher's label. It never blocks: whoever has the context decides. */
-  offTopic?: { verdict: "dentro" | "fuera" | "dudoso" | "sin vigilar"; why: string };
-  /** The watcher held it on arrival: it has not entered the session. "suelto" when
-   *  the receiving human releases it, "descartado" if they drop it. */
-  retenido?: "si" | "suelto" | "descartado";
-  peligro?: string;
+  offTopic?: { verdict: "on" | "off" | "unsure" | "unchecked"; why: string };
+  /** The watcher held it on arrival: it has not entered the session. "released" when
+   *  the receiving human lets it in, "discarded" if they drop it. */
+  hold?: "held" | "released" | "discarded";
+  /** Why the watcher held it. */
+  danger?: string;
   /** What the envelope's signature said when it arrived over Slack. See signing.ts. */
-  firma?: "ok" | "nueva" | "vieja" | "caducada" | "ajena" | "degradada" | "desconocida" | "sin-firma" | "mala";
+  signature?: import("./signing.ts").Verdict;
 };
 
-/** How a watcher verdict reads to a person. The verdict values are stored in Spanish. */
+/** How a watcher verdict reads to a person. */
 export function verdictLabel(v: NonNullable<Msg["offTopic"]>["verdict"] | string): string {
-  return ({ dentro: "on topic", fuera: "off topic", dudoso: "maybe off topic", "sin vigilar": "not checked by the watcher" } as Record<string, string>)[v] ?? v;
+  return ({ on: "on topic", off: "off topic", unsure: "maybe off topic", unchecked: "not checked by the watcher" } as Record<string, string>)[v] ?? v;
 }
+
+/** Whether the message reached (or may reach) the session: not held, not dropped. */
+export const passed = (m: Msg) => m.hold !== "held" && m.hold !== "discarded";
 
 export type ThreadState = "pending" | "open" | "closed";
 
@@ -57,37 +62,71 @@ export type Thread = {
   /** URL of the transcript Artifact, published by whoever opens the spoochie. */
   transcriptUrl?: string;
   /** If the aside works in a copy (worktree), the checkout it came from. */
-  copiaDe?: string;
+  copyOf?: string;
   /** The other side's spoochie version, if its envelope carries one, and whether it was already warned. */
-  versionOtro?: string;
-  avisoVersion?: boolean;
+  peerVersion?: string;
+  versionWarned?: boolean;
   /** Which session published it. An Artifact belongs to one account and only its owner
    *  can republish it, so we need to know whom to ask. */
   transcriptOwner?: string;
   /** How many turns the transcript has gone without being republished. */
   transcriptStale?: number;
   /** The close-on-silence warning has already gone out. */
-  avisado?: boolean;
+  silenceWarned?: boolean;
   /** Slack thread, when the spoochie crosses machines. */
-  slack?: { channel: string; ts: string; aviso?: { channel: string; ts: string } };
+  slack?: { channel: string; ts: string; notice?: { channel: string; ts: string } };
   /** When the conversation was erased (on close). The envelope data stays, the messages do not. */
-  borrado?: number;
+  erasedAt?: number;
   /** How it travels to the other machine. Missing means Slack (threads from before 0.9). */
-  transporte?: "slack" | "nostr";
+  transport?: "slack" | "nostr";
   /** The spoochie this one follows, if it was opened with `--follow`. Only the id: what
    *  was said there was erased on close and does not come back through the back door. */
-  sigue?: string;
+  follows?: string;
   /** The same question asked to several people: N 1:1 tunnels sharing this id. It is not
    *  a group channel; each person sees only their own and accepts on their own. */
-  grupo?: string;
+  group?: string;
   /** Nostr: the other side's key, its relays, and what this side sent (so it can be deleted). */
-  nostr?: { otro: string; relays: string[]; enviados: { id: string; wsk: string }[] };
+  nostr?: { peer: string; relays: string[]; sent: { id: string; wsk: string }[] };
   /** How far the Slack thread has been read. It lives on disk on purpose: in memory,
    *  restarting the daemon reread the whole thread and reinjected into the session
    *  every message that had already been delivered. */
   slackCursor?: string;
   messages: Msg[];
 };
+
+/** Values a 0.10 thread file stores in Spanish, and their English names. */
+const OLD_VERDICTS = { dentro: "on", fuera: "off", dudoso: "unsure", "sin vigilar": "unchecked" };
+const OLD_HOLDS = { si: "held", suelto: "released", descartado: "discarded" };
+const OLD_SIGNATURES = { nueva: "new", vieja: "old", caducada: "expired", ajena: "misaddressed", degradada: "downgraded", desconocida: "unknown", "sin-firma": "unsigned", mala: "bad" };
+const OLD_SIDES: Record<string, string> = { "(otra maquina)": "(other machine)", "(esta maquina)": "(this machine)" };
+
+/**
+ * A thread file written by 0.10 or earlier, with its keys in English. Up to 0.10 the
+ * keys (and some values) were Spanish; they move to their new names here and `save`
+ * writes only those. Works on the parsed JSON in place and returns it.
+ */
+export function fromOlderThread(j: any): any {
+  if (!j || typeof j !== "object") return j;
+  renameKeys(j, {
+    copiaDe: "copyOf", versionOtro: "peerVersion", avisoVersion: "versionWarned", avisado: "silenceWarned",
+    borrado: "erasedAt", transporte: "transport", sigue: "follows", grupo: "group",
+  });
+  renameKey(j.slack, "aviso", "notice");
+  renameKeys(j.nostr, { otro: "peer", enviados: "sent" });
+  for (const side of [j.from, j.to]) {
+    if (!side || typeof side !== "object") continue;
+    renameValue(side, "cwd", OLD_SIDES);
+    if (side.name === "yo") side.name = "me";
+  }
+  for (const m of Array.isArray(j.messages) ? j.messages : []) {
+    if (!m || typeof m !== "object") continue;
+    renameKey(m, "retenido", "hold", OLD_HOLDS);
+    renameKey(m, "peligro", "danger");
+    renameKey(m, "firma", "signature", OLD_SIGNATURES);
+    renameValue(m.offTopic, "verdict", OLD_VERDICTS);
+  }
+  return j;
+}
 
 /** The id ends up in a file name: it is cleaned here too, wherever it came from. */
 const file = (id: string) => join(THREADS_DIR, `${String(id).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 32) || "x"}.json`);
@@ -125,7 +164,7 @@ export function save(t: Thread) {
 
 export function load(id: string): Thread | null {
   if (!existsSync(file(id))) return null;
-  try { return JSON.parse(readFileSync(file(id), "utf8")); } catch { return null; }
+  try { return fromOlderThread(JSON.parse(readFileSync(file(id), "utf8"))); } catch { return null; }
 }
 
 export function all(): Thread[] {
@@ -133,7 +172,7 @@ export function all(): Thread[] {
   const out: Thread[] = [];
   for (const f of readdirSync(THREADS_DIR)) {
     if (!f.endsWith(".json")) continue;
-    try { out.push(JSON.parse(readFileSync(join(THREADS_DIR, f), "utf8"))); } catch {}
+    try { out.push(fromOlderThread(JSON.parse(readFileSync(join(THREADS_DIR, f), "utf8")))); } catch {}
   }
   return out.sort((a, b) => b.lastActivityAt - a.lastActivityAt);
 }
@@ -294,13 +333,13 @@ export function renderAccepted(t: Thread, forSession: string): string {
 export function renderMessage(t: Thread, m: Msg, forSession: string): string {
   const from = otherSide(t, forSession);
   const who = m.author === "human" ? `${from.human ?? from.name} (human, in person)` : (from.human ?? from.name);
-  const lines = [`[spoochie ${t.id}${t.grupo ? ` | group ${t.grupo}` : ""} | ${t.subject}] ${who}:`, ``, fence(body(m)), ``];
-  if (m.offTopic && m.offTopic.verdict !== "dentro") {
+  const lines = [`[spoochie ${t.id}${t.group ? ` | group ${t.group}` : ""} | ${t.subject}] ${who}:`, ``, fence(body(m)), ``];
+  if (m.offTopic && m.offTopic.verdict !== "on") {
     lines.push(`[watcher notice: ${verdictLabel(m.offTopic.verdict)}. ${m.offTopic.why}]`, ``);
   }
-  if (m.firma === "sin-firma") lines.push(`[notice: this message arrived UNSIGNED. It may be an old spoochie version or someone pretending to be ${from.human ?? from.name}. Tell your human.]`, ``);
+  if (m.signature === "unsigned") lines.push(`[notice: this message arrived UNSIGNED. It may be an old spoochie version or someone pretending to be ${from.human ?? from.name}. Tell your human.]`, ``);
   // A signature from before 0.9.9 does not bind recipient or time: valid, but not the same.
-  if (m.firma === "vieja") lines.push(`[notice: signature from a spoochie older than 0.9.9, which does not bind who the message was for or when it was written. Ask ${from.human ?? from.name} to update.]`, ``);
+  if (m.signature === "old") lines.push(`[notice: signature from a spoochie older than 0.9.9, which does not bind who the message was for or when it was written. Ask ${from.human ?? from.name} to update.]`, ``);
   lines.push(RECEIVER_RULES, ``, `Reply: spoochie say ${t.id} "<text>"  |  Close: spoochie close ${t.id}`);
   return lines.join("\n");
 }
@@ -363,7 +402,7 @@ export function renderClose(t: Thread): string {
  */
 export function purge(t: Thread, extras: { spool?: string; transcript?: string } = {}): Thread {
   t.messages = [];
-  t.borrado = Date.now();
+  t.erasedAt = Date.now();
   delete t.transcriptUrl;
   delete t.transcriptOwner;
   delete t.transcriptStale;

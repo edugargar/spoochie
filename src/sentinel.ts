@@ -26,7 +26,7 @@ export function judgeTurn(t: T.Thread | null, sessionId: string, alreadyBlocked:
   const mine = T.mySide(t, sessionId).sessionId;
   // Only messages that actually got in count: one held by the watcher isn't
   // waiting for an answer, it's waiting for its human to release it.
-  const delivered = t.messages.filter(m => m.retenido !== "si" && m.retenido !== "descartado");
+  const delivered = t.messages.filter(T.passed);
   const last = delivered[delivered.length - 1];
   if (!last || last.from === mine) return {};
 

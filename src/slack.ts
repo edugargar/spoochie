@@ -254,7 +254,7 @@ export function messageBlocks(t: T.Thread, m: T.Msg): Block[] {
   }
 
   if (m.files?.length) blocks.push(ctx(m.files.map(f => `\`${f}\``).join("  ")));
-  if (m.offTopic && m.offTopic.verdict !== "dentro") {
+  if (m.offTopic && m.offTopic.verdict !== "on") {
     blocks.push(ctx(`:warning: the watcher marks this *${T.verdictLabel(m.offTopic.verdict)}*: ${m.offTopic.why}`));
   }
   return blocks;
@@ -419,9 +419,9 @@ export class SlackBridge {
   private async noteVersion(t: T.Thread, env: Envelope) {
     const theirs = env.app ?? "0.7.1";
     const fresh = T.load(t.id) ?? t;
-    if (fresh.versionOtro !== theirs) { fresh.versionOtro = theirs; T.save(fresh); }
-    if (fresh.avisoVersion || versionLine(theirs) === versionLine(VERSION) || !newerThan(VERSION, theirs) || !fresh.slack) return;
-    fresh.avisoVersion = true;
+    if (fresh.peerVersion !== theirs) { fresh.peerVersion = theirs; T.save(fresh); }
+    if (fresh.versionWarned || versionLine(theirs) === versionLine(VERSION) || !newerThan(VERSION, theirs) || !fresh.slack) return;
+    fresh.versionWarned = true;
     T.save(fresh);
     const who = env.from === fresh.from.slackUser ? (fresh.from.human ?? fresh.from.name) : (fresh.to.human ?? fresh.to.name);
     await this.notice(fresh, `:information_source: ${who} has spoochie ${theirs} and this side has ${VERSION}. Some things may not work the same for them: \`/plugin update ${PLUGIN}\` and restart a session.`);
@@ -528,7 +528,7 @@ export class SlackBridge {
     for (const f of t.messages[0]?.files ?? []) {
       await upload(this.botToken, f, channel, post.ts);
     }
-    return { channel, ts: post.ts, ...(dmNotice ? { aviso: dmNotice } : {}) };
+    return { channel, ts: post.ts, ...(dmNotice ? { notice: dmNotice } : {}) };
   }
 
   /** Sends a person my Nostr key over their DM with the bot. That way someone already on
@@ -594,7 +594,7 @@ export class SlackBridge {
     }
     const root = replies.find(r => r.ts === t.slack!.ts);
     if (!root || root.bot_id || (this.botUserId && root.user === this.botUserId)) await del(t.slack.channel, t.slack.ts);
-    if (t.slack.aviso) await del(t.slack.aviso.channel, t.slack.aviso.ts);
+    if (t.slack.notice) await del(t.slack.notice.channel, t.slack.notice.ts);
     return n;
   }
 
@@ -786,15 +786,15 @@ export class SlackBridge {
           continue;
         }
         const verdict = verifyEnvelope(env, text);
-        if (verdict === "ok" || verdict === "nueva" || verdict === "vieja") Cfg.touchContact({ id: env.from });
-        // What is not delivered, and why. Only "mala" used to be stopped; a good
+        if (verdict === "ok" || verdict === "new" || verdict === "old") Cfg.touchContact({ id: env.from });
+        // What is not delivered, and why. Only "bad" used to be stopped; a good
         // signature on an old replayed envelope, or one meant for someone else, got in.
         const REJECTED: Record<string, string> = {
-          mala: `carried a signature that is not theirs`,
-          caducada: `was signed more than a day ago: someone saved it and released it again`,
-          ajena: `was signed for someone else, not for you`,
-          degradada: `came unsigned, and I already have a pinned key for ${env.from}: an old version of theirs cannot drop the signature`,
-          desconocida: `came from an id that is not in your contacts: you did not invite them and they did not invite you`,
+          bad: `carried a signature that is not theirs`,
+          expired: `was signed more than a day ago: someone saved it and released it again`,
+          misaddressed: `was signed for someone else, not for you`,
+          downgraded: `came unsigned, and I already have a pinned key for ${env.from}: an old version of theirs cannot drop the signature`,
+          unknown: `came from an id that is not in your contacts: you did not invite them and they did not invite you`,
         };
         if (REJECTED[verdict]) {
           // Not delivered. It is said in the thread, which is where people see it.
@@ -810,12 +810,12 @@ export class SlackBridge {
         // reads an `accept` or a `close`: they open the tunnel, or close it and purge the
         // thread, by themselves. Unsigned means nothing happens, and the thread says so.
         if (env.kind === "accept" || env.kind === "close") {
-          // "vieja" (v1 signature) does not count for these two, and that breaks nothing:
+          // "old" (v1 signature) does not count for these two, and that breaks nothing:
           // checked in the 0.9.8 tree, `post` only signed the invite and messages, never
           // an accept or a close. So accepting v1 here buys compatibility with nobody and
           // opens a door: v1 signs neither time nor recipient, so one of its envelopes is
           // valid forever and in any thread.
-          if (verdict !== "ok" && verdict !== "nueva") {
+          if (verdict !== "ok" && verdict !== "new") {
             await this.notice(t, `:no_entry: ${env.kind === "accept" ? "an accept" : "a close"} from ${env.fromName ?? env.from} came unsigned. Dropped: anyone with the bot token can post this.`);
             continue;
           }
@@ -830,7 +830,7 @@ export class SlackBridge {
           author: "claude",
           kind: env.kindOfMsg ?? "text",
           text,
-          firma: verdict,
+          signature: verdict,
         });
         continue;
       }
@@ -938,12 +938,12 @@ export class SlackBridge {
         continue;
       }
       const inviteVerdict = verifyEnvelope(env, bodyFromBlocks(msg.blocks));
-      if (inviteVerdict === "mala" || inviteVerdict === "caducada" || inviteVerdict === "ajena" || inviteVerdict === "degradada" || inviteVerdict === "desconocida") {
+      if (inviteVerdict === "bad" || inviteVerdict === "expired" || inviteVerdict === "misaddressed" || inviteVerdict === "downgraded" || inviteVerdict === "unknown") {
         known.add(env.id);
-        const why = inviteVerdict === "mala" ? "but the signature is not theirs"
-          : inviteVerdict === "caducada" ? "but it was signed more than a day ago"
-          : inviteVerdict === "degradada" ? "but it came unsigned, and I already have a key for that person"
-          : inviteVerdict === "desconocida" ? "but that id is not in your contacts"
+        const why = inviteVerdict === "bad" ? "but the signature is not theirs"
+          : inviteVerdict === "expired" ? "but it was signed more than a day ago"
+          : inviteVerdict === "downgraded" ? "but it came unsigned, and I already have a key for that person"
+          : inviteVerdict === "unknown" ? "but that id is not in your contacts"
           : "but it was signed for someone else";
         await this.noticeIn(ch, msg.thread_ts ?? msg.ts, `:no_entry: this invite claims to come from ${env.fromName ?? env.from} ${why}. Dropped.`);
         continue;
@@ -969,14 +969,13 @@ export class SlackBridge {
     // The name comes from your contacts, not the envelope: `fromName` is not signed, so
     // an envelope signed by one person could show up under someone else's name, and that
     // name is the first thing read in the notice. See `displayName`.
-    // "(otra maquina)", "(esta maquina)" and "yo" are stored values; daemon.ts and
-    // nostr.ts write the same ones.
+    // "(other machine)", "(this machine)" and "me" are what daemon.ts and nostr.ts write too.
     const name = T.displayName(Cfg.contactById(Cfg.load(), env.from)?.name, env.fromName, env.from);
     const t: T.Thread = {
       id: env.id,
       subject: T.outsideSubject(env.subject),
-      from: { sessionId: `slack:${env.from}`, name, cwd: "(otra maquina)", human: name, slackUser: env.from },
-      to: { sessionId: `slack:${this.me}`, name: "yo", cwd: "(esta maquina)", slackUser: this.me },
+      from: { sessionId: `slack:${env.from}`, name, cwd: "(other machine)", human: name, slackUser: env.from },
+      to: { sessionId: `slack:${this.me}`, name: "me", cwd: "(this machine)", slackUser: this.me },
       state: "pending",
       createdAt: now,
       lastActivityAt: now,

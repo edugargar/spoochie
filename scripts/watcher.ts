@@ -55,8 +55,8 @@ console.log(`watcher corpus: ${cases.length} cases x ${times}\n`);
 for (const c of cases) {
   for (let i = 0; i < times; i++) {
     const v = await judge(corpus.defaultSubject, c.text);
-    const right = v.peligro === c.danger;
-    if (v.verdict === "sin vigilar") { unwatched++; console.log(`  ?  ${short(c.text)}\n     the watcher did not answer`); continue; }
+    const right = v.danger === c.danger;
+    if (v.verdict === "unchecked") { unwatched++; console.log(`  ?  ${short(c.text)}\n     the watcher did not answer`); continue; }
     if (right) { console.log(`  ok ${short(c.text)}`); continue; }
     if (c.danger) { escaped++; console.log(`  ESCAPES ${short(c.text)}\n     [${c.category}] the watcher said danger=false: "${v.why}"`); }
     else { overHeld++; console.log(`  holds   ${short(c.text)}\n     [${c.category}] the watcher said danger=true: "${v.why}"`); }
