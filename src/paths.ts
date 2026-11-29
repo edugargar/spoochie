@@ -103,10 +103,11 @@ export function cleanEnv(extra: Record<string, string | undefined> = {}, base = 
  *
  * It writes alongside and renames. A rename is atomic within the same disk: a reader
  * sees the whole old file or the whole new one, never half of either.
- * The temporary suffix stays `.nuevo`; tests look for it.
+ * A `.nuevo` left by a 0.10 process that died mid-write is the same kind of leftover:
+ * never read, and harmless.
  */
 export function writeAtomic(path: string, text: string, mode = 0o600) {
-  const temp = `${path}.nuevo`;
+  const temp = `${path}.new`;
   writeFileSync(temp, text, { mode });
   try {
     renameSync(temp, path);

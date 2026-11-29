@@ -94,7 +94,7 @@ test("pending messages are written to disk, a new daemon resumes them, and failu
   // It went out, failed, and is still recorded with the failure counted.
   expect(sent).toEqual(["one"]);
   expect(pending()).toBe(1);
-  expect(JSON.parse(readFileSync(OUTBOX_FILE, "utf8"))[0].fallos).toBe(1);
+  expect(JSON.parse(readFileSync(OUTBOX_FILE, "utf8"))[0].fails).toBe(1);
   // A "new daemon" resumes what's in the file and this time Slack accepts: the file goes away.
   failing = false;
   resume(send);
@@ -102,4 +102,19 @@ test("pending messages are written to disk, a new daemon resumes them, and failu
   expect(sent).toEqual(["one", "one"]);
   expect(pending()).toBe(0);
   expect(existsSync(OUTBOX_FILE)).toBe(false);
+});
+
+test("an outbox.json from 0.10 counts its failures under `fallos`, and they carry on", async () => {
+  const { writeFileSync, readFileSync } = await import("node:fs");
+  const { resume } = await import("../src/outbox.ts");
+  const { OUTBOX_FILE } = await import("../src/paths.ts");
+  const Tm = await import("../src/threads.ts");
+  const t: any = { id: "ob10", subject: "s", from: { sessionId: "A", name: "a", cwd: "/a" }, to: { sessionId: "slack:U1", name: "b", cwd: "(other machine)" }, state: "open", createdAt: 1, lastActivityAt: 1, context: {}, messages: [] };
+  Tm.save(t);
+  writeFileSync(OUTBOX_FILE, JSON.stringify([{ key: "ob10", msgs: [{ at: 1, from: "A", author: "claude", kind: "text", text: "queued in 0.10" }], fallos: 2 }]), { mode: 0o600 });
+  expect(resume(async () => false)).toBe(1);
+  await new Promise(r => setTimeout(r, 120));
+  const saved = JSON.parse(readFileSync(OUTBOX_FILE, "utf8"));
+  expect(saved[0].fails).toBe(3);
+  expect(saved[0].fallos).toBeUndefined();
 });

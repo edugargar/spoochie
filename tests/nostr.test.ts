@@ -188,14 +188,14 @@ test("a file travels in encrypted chunks and the other side rebuilds it in its s
   inbound.inject(chunks[2]); inbound.inject(chunks[0]);
   await sleep(50);
   expect(atB.length).toBe(0);
-  expect(existsSync(join(SPOOL, "nf2", ".partes", "f2"))).toBe(true);
+  expect(existsSync(join(SPOOL, "nf2", ".parts", "f2"))).toBe(true);
   inbound.inject(chunks[1]);
   await hasta(() => atB.length === 1);
   expect(atB[0].files!.length).toBe(1);
   expect(atB[0].files![0]).toBe(join(SPOOL, "nf2", "f2-.._.._pantalla.png"));
   expect(readFileSync(atB[0].files![0]).equals(bytes)).toBe(true);
   expect(atB[0].text).toContain("a file");
-  expect(existsSync(join(SPOOL, "nf2", ".partes"))).toBe(false);
+  expect(existsSync(join(SPOOL, "nf2", ".parts"))).toBe(false);
 
   // A chunk that arrives before the invite waits in the spool; with the invite it is delivered.
   inbound.inject(wrapEnvelope(a.sk, b.pk, { v: 1, id: "nf3", kind: "file", file: { fid: "f3", n: 0, total: 1, name: "log.txt", size: 3 } }, Buffer.from("abc").toString("base64")).wrap);
@@ -210,7 +210,7 @@ test("a file travels in encrypted chunks and the other side rebuilds it in its s
   // A file declared over the cap does not touch the disk.
   inbound.inject(wrapEnvelope(a.sk, b.pk, { v: 1, id: "nf2", kind: "file", file: { fid: "f9", n: 0, total: 99999, name: "x", size: 1 } }, "AA==").wrap);
   await sleep(50);
-  expect(existsSync(join(SPOOL, "nf2", ".partes", "f9"))).toBe(false);
+  expect(existsSync(join(SPOOL, "nf2", ".parts", "f9"))).toBe(false);
   B.close();
 }, plazo(20_000));
 
@@ -492,4 +492,18 @@ test("nostr-vistos.json from 0.10 moves to nostr-seen.json, and an event in it i
   expect((b as any).seen.has("ev-from-before")).toBe(true);
   expect(existsSync(join(ROOT, "nostr-vistos.json"))).toBe(false);
   expect(existsSync(join(ROOT, "nostr-seen.json"))).toBe(true);
+});
+
+test("chunks half received under 0.10's spool names are finished under the new ones", async () => {
+  const { mkdirSync, writeFileSync, existsSync } = await import("node:fs");
+  const { SPOOL } = await import("../src/files.ts");
+  const { spoolPaths } = await import("../src/nostr.ts");
+  mkdirSync(join(SPOOL, "sp10", ".partes", "f1"), { recursive: true });
+  writeFileSync(join(SPOOL, "sp10", ".partes", "f1", "0"), "chunk");
+  writeFileSync(join(SPOOL, "sp10", ".listos.json"), "[]");
+  const p = spoolPaths("sp10");
+  expect(existsSync(join(p.parts, "f1", "0"))).toBe(true);
+  expect(existsSync(p.ready)).toBe(true);
+  expect(existsSync(join(SPOOL, "sp10", ".partes"))).toBe(false);
+  expect(existsSync(join(SPOOL, "sp10", ".listos.json"))).toBe(false);
 });
