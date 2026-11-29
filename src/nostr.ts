@@ -472,10 +472,10 @@ export class NostrBridge {
   private async send(t: T.Thread, envelope: Envelope, text: string): Promise<boolean> {
     if (!t.nostr) return false;
     const { wrap, wsk } = wrapEnvelope(this.sk, t.nostr.otro, envelope, text);
-    const relays = [...new Set([...t.nostr.relays, ...this.relays])];
-    try {
-      await Promise.any(this.pool.publish(relays, wrap));
-    } catch (e) { this.cb.log("nostr", "could not publish to any relay", String(e)); return false; }
+    if (!(await this.deliver(t.nostr.relays, wrap, false))) {
+      this.cb.log("nostr", "none of the other side's relays took it", t.nostr.relays.join(" "));
+      return false;
+    }
     const fresh = T.load(t.id) ?? t;
     fresh.nostr = { ...(fresh.nostr ?? t.nostr), enviados: [...(fresh.nostr?.enviados ?? []), { id: wrap.id, wsk }] };
     T.save(fresh);
@@ -526,7 +526,7 @@ export class NostrBridge {
    */
   async hello(toPk: string, relays: string[], name: string, slackId?: string, k?: string, spk?: string, code?: string): Promise<boolean> {
     const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: "hola", kind: "hola", fromName: name, slack: slackId, relays: this.relays, k, ...(spk ? { spk } : {}), ...(code ? { code } : {}) }, `${name} is on spoochie now`);
-    return this.publishAll([...relays, ...this.relays], wrap);
+    return this.deliver(relays, wrap, true);
   }
 
   /**
@@ -538,14 +538,30 @@ export class NostrBridge {
    */
   async sendRoster(toPk: string, relays: string[], roster: Roster): Promise<boolean> {
     const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: roster.id, kind: "grupo" }, JSON.stringify(roster));
-    return this.publishAll([...relays, ...this.relays], wrap);
+    return this.deliver(relays, wrap, true);
   }
 
-  /** Publishes to every relay and waits for all of them, up to `publishWaitMs`. True if one took it. */
-  private async publishAll(relays: string[], wrap: Event): Promise<boolean> {
-    let accepted = 0;
-    const all = this.pool.publish([...new Set(relays)], wrap).map(p => p.then(() => { accepted++; }, () => {}));
-    await Promise.race([Promise.all(all), new Promise(r => setTimeout(r, this.publishWaitMs).unref?.())]);
-    return accepted > 0;
+  /**
+   * Publishes to the other side's relays and mine, and says whether it was delivered: true
+   * only once one of THEIR relays took it. Mine get it too, in case they move to them, but an
+   * event that sits only on relays the other side does not read reached nobody. Measured on
+   * 2026-11-29: damus and nos.lol down, primal dropped a hello, and a 0.10 join to a 0.9.11
+   * inviter printed "Sent your key" while the hello lived only on the three new relays.
+   * With no relays known for them, any relay counts.
+   *
+   * `waitAll`: for the CLI, which closes the pool on return. It waits for every relay, up
+   * to `publishWaitMs`, so the other publishes are not cut off. The daemon's pool stays
+   * open, so a send returns at the first of their relays that takes it.
+   */
+  private async deliver(theirs: string[], wrap: Event, waitAll: boolean): Promise<boolean> {
+    const targets = [...new Set([...theirs, ...this.relays])];
+    const counts = new Set(theirs.length ? theirs : targets);
+    let delivered = false;
+    const all = this.pool.publish(targets, wrap).map((p, i) => p.then(() => { if (counts.has(targets[i])) delivered = true; }, () => {}));
+    const timeout = new Promise(r => setTimeout(r, this.publishWaitMs).unref?.());
+    if (waitAll) { await Promise.race([Promise.all(all), timeout]); return delivered; }
+    const firstOfTheirs = Promise.any(all.map(p => p.then(() => { if (!delivered) throw new Error("not theirs"); })));
+    await Promise.race([firstOfTheirs.catch(() => {}), Promise.all(all), timeout]);
+    return delivered;
   }
 }

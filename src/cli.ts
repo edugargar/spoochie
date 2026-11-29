@@ -485,7 +485,7 @@ async function main() {
       // A wrong code is refused on the inviter's side and nothing comes back over Nostr to
       // say so, so the way out is said here, while the person is still looking.
       if (ok && code) console.log(`Sent your key and the code to ${invite.i.name} over Nostr. If ${invite.i.name} says it never arrived, the code was probably wrong: run this join again with the right one (an invite takes 3 wrong codes, then it is gone).`);
-      else console.log(ok ? `Sent your key to ${invite.i.name} over Nostr.` :`Could not send your key over Nostr (no network to the relays); paste the invite again once you have network. It stays good until the invite expires (30 days, 72 hours for a group).`);
+      else console.log(ok ? `Sent your key to ${invite.i.name} over Nostr.` : `None of the relays ${invite.i.name} reads took your key just now (${(invite.i.r?.length ? invite.i.r : N.DEFAULT_RELAYS).map(u => u.replace(/^wss:\/\//, "")).join(", ")}): no network, or those relays are down. Paste the invite again in a few minutes. It stays good until it expires (30 days, 72 hours for a group).`);
     }
     try { const { installLaunchd } = await import("./startup.ts"); installLaunchd(); } catch {}
     await ensureDaemon();

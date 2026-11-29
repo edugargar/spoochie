@@ -447,3 +447,21 @@ test("an event whose handling throws is logged and dropped, and the bridge keeps
   await sleep(50);
   expect(hellos).toEqual(["Xavi"]);
 });
+
+test("a send counts as delivered only when one of the other side's relays takes it", async () => {
+  // 2026-11-29: the three relays a 0.9.11 install reads were down or dropping, the new ones
+  // took everything, and the join said "Sent your key" to someone who never got it.
+  const a = keys(), b = keys();
+  const up = new Set(["wss://mine-1", "wss://mine-2"]);
+  const pool: Pool = {
+    publish(relays) { return relays.map(r => up.has(r) ? Promise.resolve("ok") : Promise.reject(new Error("down"))); },
+    subscribe() { return { close() {} }; },
+  };
+  const A = new NostrBridge(a.sk, a.pk, ["wss://mine-1", "wss://mine-2"], { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, pool, { esperaPublicarMs: 200 });
+  expect(await A.hello(b.pk, ["wss://theirs-1", "wss://theirs-2"], "Ana")).toBe(false);
+  up.add("wss://theirs-2");
+  expect(await A.hello(b.pk, ["wss://theirs-1", "wss://theirs-2"], "Ana")).toBe(true);
+  // No relays known for them: any relay counts, as before.
+  up.delete("wss://theirs-2");
+  expect(await A.hello(b.pk, [], "Ana")).toBe(true);
+});
