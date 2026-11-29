@@ -22,6 +22,6 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "nostr-tools": "^2.25.2"
+    "nostr-tools": "2.26.1"
   }
 }
