@@ -122,7 +122,7 @@ export function helloByNostr(c: Cfg.Config, x: { from: string; name: string; k?:
   prune(c, now);
   const p = Cfg.own(pending(c), x.k);
   // An invite made with a code only lets in a hello that carries it. The reason goes to
-  // the daemon log and to desconocidos.json, so it names the invite and never the code.
+  // the daemon log and to strangers.json, so it names the invite and never the code.
   if (p?.code) {
     const who = p.name ?? p.id ?? "someone";
     // No code at all is a joiner older than 0.10: refused, but not counted, so an old

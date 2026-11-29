@@ -103,7 +103,7 @@ test("a hello with the wrong code is refused, counted, and leaves the nonce for 
   const wrong = code === "000000" ? "000001" : "000000";
   const d = helloByNostr(c, { from: K_X, name: "Ana", k, code: wrong });
   expect(d).toMatchObject({ ok: false, changed: true });
-  // The reason goes to the log and to desconocidos.json: never the code itself.
+  // The reason goes to the log and to strangers.json: never the code itself.
   expect(JSON.stringify(d)).not.toContain(code);
   expect(JSON.stringify(d)).not.toContain(wrong);
   expect(Cfg.contactByNpub(c, K_X)).toBeNull();
