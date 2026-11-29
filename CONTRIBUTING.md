@@ -52,28 +52,33 @@ are green. That applies to the maintainer too.
 
 ## Spanish names that stay
 
-spoochie was written in Spanish up to 0.9.10. Some names from then are still read by an
-older peer, by an existing install, or by a CLI and a daemon of different versions, so
-they stay. Do not rename them without reading the old name too.
+spoochie was written in Spanish up to 0.9.10, and its disk and RPC names stayed Spanish
+through 0.10. They are English now. What is still Spanish is either on the wire, where a
+0.9.x or 0.10 peer has to keep understanding a new install, or somewhere renaming it would
+mean moving someone's secrets.
 
-- On the wire: the `hola` envelope kind, the Slack notice id `aviso`, the Nostr deletion
-  text `spoochie cerrado`, and the thread placeholders `(otra maquina)`, `(esta maquina)`
-  and `yo`.
-- In config.json: `aparte`, `aparteCopia`, `borrarAlCerrar`, `transporte`,
-  `invitaciones`, `slack.hilos` (`grupo`, `canal`, `dm`), `slack.canal`, and a
-  contact's `visto` and `nivel` (`alto`, `normal`). The keychain marker `@llavero` and
-  the keychain accounts `clave-de-firma`, `clave-nostr`, `token-de-bot`.
-- Files under `~/.claude/spoochie`: `auditoria.log` with its event names and fields,
-  `desconocidos.json`, `holas.json`, `vistos.json`, `nostr-vistos.json`, `arranque.txt`,
-  `latido`, the `aparte/` directory, the `-copia` worktree suffix, and the fields stored
-  in threads and sessions (`copiaDe`, `firma` and its values, the watcher verdicts
-  `dentro`/`fuera`/`dudoso`/`sin vigilar`, `retenido`, the `aparte-` session prefix).
-- Between the CLI and the daemon: the RPC ops and fields (`olvidar`, `close-grupo`,
-  `quien`, `motivo`, `aqui`, `seguir`, `cerrados`, `donde`, ...) and the delivery states
-  `publicado`, `encolado`, `retenido`.
+- On the wire, until protocol v2: the envelope kinds `hola`, `rota` and `grupo`, the Slack
+  notice id `aviso`, the rotation field `pkNueva`, and the Nostr deletion text
+  `spoochie cerrado`. They are named by constant (`HELLO_KIND`, `GROUP_KIND`,
+  `ROTATE_KIND`, `NOTICE_ID`), and receivers also take `hello`, `group`, `rotate` and
+  `newPk`. The accept and close notices from 0.9.10 (`ha aceptado el tunel`,
+  `cerrado (`) are still recognised.
+- The macOS keychain accounts `clave-de-firma`, `clave-nostr`, `token-de-bot` and
+  `webhook-slack`: renaming one means moving a secret through `security`.
 - Aliases, kept on purpose: the old subcommands and flags (`confiar`, `--vincular`,
   `portero`, ...), the old environment variables (`SPOOCHIE_VENTANA`, ...), and the
   Spanish words a person can type in a Slack thread to accept, release or drop.
+
+Everything a 0.10 install left on disk is still read. config.json, threads/*.json,
+sessions/*.json, strangers.json and outbox.json move their old keys and values to the
+English names on load (`src/migrate.ts` has the helpers), and save only the English
+ones. Renamed files (`desconocidos.json`, `holas.json`, `vistos.json`,
+`nostr-vistos.json`, `auditoria.log`, `latido`, `arranque.txt`, the spool's `.partes`
+and `.listos.json`) are moved the first time their code reads them. The old `aparte/`
+directory is left where it is: its copies are git worktrees, and a thread stores each
+copy's full path. Between the CLI and the daemon, each side reads the other's 0.10 op
+and field names (`src/requests.ts` on the daemon side), because right after an update
+the two can be one version apart. Each of these has a test that loads what 0.10 wrote.
 
 ## Versions
 
