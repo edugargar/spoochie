@@ -20,8 +20,8 @@ function setup() {
   const kim = cfg();
   // What join leaves behind: Edu as a direct contact, and the group pending from Edu.
   Cfg.addContact(kim, { id: `nostr:${EDU.np}`, name: "Edu", pk: EDU.pk, npub: EDU.np });
-  (Cfg.contactByNpub(kim, EDU.np) as any).directo = true;
-  kim.grupoPendiente = { [made.roster.id]: { name: "equipo", admin: EDU.np, at: 0 } };
+  (Cfg.contactByNpub(kim, EDU.np) as any).direct = true;
+  kim.pendingGroups = { [made.roster.id]: { name: "equipo", admin: EDU.np, at: 0 } };
   return { edu, kim, gid: made.roster.id, v3: v3.roster };
 }
 
@@ -30,8 +30,8 @@ test("a newcomer accepts the first list only from the admin their invite named, 
   const r = G.accept(kim, v3, EDU.np, KIM.np);
   expect(r.ok).toBe(true);
   expect(Cfg.contactByNpub(kim, BEA.np)).toMatchObject({ id: `nostr:${BEA.np}`, name: "Bea", pk: BEA.pk });
-  expect((Cfg.contactByNpub(kim, BEA.np) as any).grupos).toEqual([v3.id]);
-  expect(kim.grupoPendiente?.[v3.id]).toBeUndefined();
+  expect((Cfg.contactByNpub(kim, BEA.np) as any).groups).toEqual([v3.id]);
+  expect(kim.pendingGroups?.[v3.id]).toBeUndefined();
 });
 
 test("a list from someone who is not an admin, or sealed by someone else, is refused", () => {
@@ -87,7 +87,7 @@ test("when I am removed the group and the contacts it brought go", () => {
   const v4 = G.change(edu, gid, EDU, G.removeMember(KIM.np));
   if (!v4.ok) throw new Error(v4.error);
   expect(G.accept(kim, v4.roster, EDU.np, KIM.np)).toMatchObject({ ok: true, removed: true });
-  expect(kim.grupos?.[gid]).toBeUndefined();
+  expect(kim.groups?.[gid]).toBeUndefined();
   expect(Cfg.contactByNpub(kim, BEA.np)).toBeNull();
   expect(Cfg.contactByNpub(kim, EDU.np)).not.toBeNull();
 });
@@ -104,7 +104,7 @@ test("a second admin can change the list, and only admins can", () => {
   if (!v5.ok) return;
   // Edu pinned Kim's signing key when the group made them contacts.
   expect(G.accept(edu, v5.roster, KIM.np, EDU.np).ok).toBe(true);
-  expect(edu.grupos?.[gid]?.members.map(m => m.name).sort()).toEqual(["Edu", "Kim"]);
+  expect(edu.groups?.[gid]?.members.map(m => m.name).sort()).toEqual(["Edu", "Kim"]);
 });
 
 test("the last admin cannot step down", () => {
@@ -125,7 +125,7 @@ test("two admins editing at once end on the same list on every machine", () => {
   expect(a.roster.v).toBe(b.roster.v);
   G.accept(edu, b.roster, KIM.np, EDU.np);
   G.accept(kim, a.roster, EDU.np, KIM.np);
-  expect(edu.grupos?.[gid]?.sig).toBe(kim.grupos?.[gid]?.sig);
+  expect(edu.groups?.[gid]?.sig).toBe(kim.groups?.[gid]?.sig);
 });
 
 test("parseRoster refuses what this code would not have written", () => {
@@ -161,7 +161,7 @@ function withSecondAdmin() {
   // Carl's machine as join leaves it, then Edu's list, which pins everyone's keys.
   const c = cfg();
   Cfg.addContact(c, { id: `nostr:${EDU.np}`, name: "Edu", pk: EDU.pk, npub: EDU.np });
-  c.grupoPendiente = { [gid]: { name: "equipo", admin: EDU.np, at: 0 } };
+  c.pendingGroups = { [gid]: { name: "equipo", admin: EDU.np, at: 0 } };
   if (!G.accept(c, v5.roster, EDU.np, carl.np).ok) throw new Error("Carl did not take v5");
   return { edu, kim, c, carl, gid, v5: v5.roster };
 }
@@ -174,7 +174,7 @@ const ONLY_EDU_ADMINS = "only Edu, the owner of equipo, can remove an admin or t
 
 test("create makes me the owner, and the owner is in the signature", () => {
   const { edu, gid } = setup();
-  const g = edu.grupos![gid];
+  const g = edu.groups![gid];
   expect(g.owner).toBe(EDU.np);
   expect(G.checkRoster(g, EDU.pk)).toBe(true);
   // Rewriting the owner field breaks Edu's signature.
@@ -186,7 +186,7 @@ test("a second admin cannot remove the owner, demote him, or remove another admi
   const bea = G.change(edu, gid, EDU, G.setAdmin(BEA.np, true));
   if (!bea.ok) throw new Error(bea.error);
   G.accept(kim, bea.roster, EDU.np, KIM.np);
-  const held = kim.grupos![gid].sig;
+  const held = kim.groups![gid].sig;
   expect(G.change(kim, gid, KIM, G.removeMember(EDU.np))).toMatchObject({ ok: false, error: "Edu owns equipo, and the owner stays a member and an admin" });
   expect(G.change(kim, gid, KIM, G.setAdmin(EDU.np, false))).toMatchObject({ ok: false, error: "Edu owns equipo, and the owner stays a member and an admin" });
   // The owner himself is told how to step away.
@@ -195,7 +195,7 @@ test("a second admin cannot remove the owner, demote him, or remove another admi
   expect(G.change(kim, gid, KIM, G.removeMember(BEA.np))).toMatchObject({ ok: false, error: ONLY_EDU_ADMINS });
   expect(G.change(kim, gid, KIM, G.setOwner(KIM.np))).toMatchObject({ ok: false, error: "only Edu, the owner of equipo, can hand it to someone else" });
   // Nothing was signed: Kim still holds Edu's list.
-  expect(kim.grupos![gid].sig).toBe(held);
+  expect(kim.groups![gid].sig).toBe(held);
   // What a second admin may still do: add members and admins, remove plain members, step down.
   const carlos = person("9", "Carlos"), pau = person("8", "Pau");
   expect(G.change(kim, gid, KIM, G.addMember(member(carlos))).ok).toBe(true);
@@ -219,8 +219,8 @@ test("a third machine refuses the takeover lists a second admin's key signs", ()
     const v = G.accept(c, r, KIM.np, carl.np);
     expect([what, v]).toEqual([what, { ok: false, reason }]);
   }
-  expect(c.grupos![gid].sig).toBe(v5.sig);
-  expect(c.grupos![gid].owner).toBe(EDU.np);
+  expect(c.groups![gid].sig).toBe(v5.sig);
+  expect(c.groups![gid].owner).toBe(EDU.np);
 });
 
 test("a second admin removing another admin is refused remotely, and so is winning the tie with it", () => {
@@ -228,7 +228,7 @@ test("a second admin removing another admin is refused remotely, and so is winni
   const bea = G.change(edu, gid, EDU, G.setAdmin(BEA.np, true));
   if (!bea.ok) throw new Error(bea.error);
   expect(G.accept(c, bea.roster, EDU.np, carl.np).ok).toBe(true);
-  const held = c.grupos![gid];
+  const held = c.groups![gid];
   const withoutBea = held.admins.filter(a => a !== BEA.np);
   expect(G.accept(c, forgeByKim(held, { admins: withoutBea }), KIM.np, carl.np)).toMatchObject({ ok: false, reason: ONLY_EDU_ADMINS });
   expect(G.accept(c, forgeByKim(held, { admins: withoutBea, members: held.members.filter(m => m.np !== BEA.np) }), KIM.np, carl.np))
@@ -240,7 +240,7 @@ test("a second admin removing another admin is refused remotely, and so is winni
   while (tie.sig <= held.sig) tie = stamp(++n);
   expect(tie.v).toBe(held.v);
   expect(G.accept(c, tie, KIM.np, carl.np)).toMatchObject({ ok: false, reason: ONLY_EDU_ADMINS });
-  expect(c.grupos![gid].sig).toBe(held.sig);
+  expect(c.groups![gid].sig).toBe(held.sig);
 });
 
 test("the owner can demote and remove admins, and a third machine takes it", () => {
@@ -248,15 +248,15 @@ test("the owner can demote and remove admins, and a third machine takes it", () 
   const off = G.change(edu, gid, EDU, G.setAdmin(KIM.np, false));
   if (!off.ok) throw new Error(off.error);
   expect(G.accept(c, off.roster, EDU.np, carl.np).ok).toBe(true);
-  expect(c.grupos![gid].admins).toEqual([EDU.np]);
+  expect(c.groups![gid].admins).toEqual([EDU.np]);
   const on = G.change(edu, gid, EDU, G.setAdmin(KIM.np, true));
   if (!on.ok) throw new Error(on.error);
   expect(G.accept(c, on.roster, EDU.np, carl.np).ok).toBe(true);
   const out = G.change(edu, gid, EDU, G.removeMember(KIM.np));
   if (!out.ok) throw new Error(out.error);
   expect(G.accept(c, out.roster, EDU.np, carl.np).ok).toBe(true);
-  expect(c.grupos![gid].members.some(m => m.np === KIM.np)).toBe(false);
-  expect(c.grupos![gid].admins).toEqual([EDU.np]);
+  expect(c.groups![gid].members.some(m => m.np === KIM.np)).toBe(false);
+  expect(c.groups![gid].admins).toEqual([EDU.np]);
 });
 
 test("the owner hands the group to an admin, and then the old owner loses the power", () => {
@@ -283,7 +283,7 @@ test("the owner hands the group to an admin, and then the old owner loses the po
   const demoted = G.change(kim, gid, KIM, G.setAdmin(EDU.np, false));
   if (!demoted.ok) throw new Error(demoted.error);
   expect(G.accept(c, demoted.roster, KIM.np, carl.np).ok).toBe(true);
-  expect(c.grupos![gid].admins.sort()).toEqual([KIM.np, BEA.np].sort());
+  expect(c.groups![gid].admins.sort()).toEqual([KIM.np, BEA.np].sort());
 });
 
 test("parseRoster refuses a list without a valid owner, or with one who is not an admin", () => {
@@ -297,8 +297,8 @@ test("parseRoster refuses a list without a valid owner, or with one who is not a
 });
 
 test("a roster whose group id is the name of an Object property is refused, not thrown on", () => {
-  // Edu holds a group, so his config has a `grupos` map; read back from disk it has Object's
-  // prototype, and grupos["constructor"] used to be Object itself: judge threw a TypeError.
+  // Edu holds a group, so his config has a `groups` map; read back from disk it has Object's
+  // prototype, and groups["constructor"] used to be Object itself: judge threw a TypeError.
   const edu = JSON.parse(JSON.stringify(setup().edu)) as Cfg.Config;
   const fake = G.signRoster({ id: "constructor", name: "x", v: 1, admins: [MALLORY.np], owner: MALLORY.np, members: [member(MALLORY), member(EDU)], by: MALLORY.np } as any, MALLORY.priv);
   expect(() => G.judge(edu, fake, MALLORY.np, EDU.np)).not.toThrow();

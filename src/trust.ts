@@ -7,7 +7,7 @@
  *
  * What trust DOES change:
  *
- *   level "alto"   the "off topic" labels are not posted in the thread. They are noise
+ *   level "high"   the "off topic" labels are not posted in the thread. They are noise
  *                  when the person already knows who they are talking to, and noise ends
  *                  with nobody reading the notices that do matter.
  *   auto <repo>    a spoochie from that person about that repo is accepted without
@@ -22,23 +22,23 @@
  */
 import * as Cfg from "./config.ts";
 
-export type Level = "alto" | "normal";
+export type Level = "high" | "normal";
 
 /** The contact behind a sender, whether Slack id or Nostr key. */
-export function contactOf(c: Cfg.Config, sender: { slackUser?: string; npub?: string }): { name: string; nivel?: Level; auto?: string[] } | null {
+export function contactOf(c: Cfg.Config, sender: { slackUser?: string; npub?: string }): { name: string; level?: Level; auto?: string[] } | null {
   if (sender.slackUser) {
     const byId = Cfg.contactById(c, sender.slackUser);
-    if (byId) return byId as { name: string; nivel?: Level; auto?: string[] };
+    if (byId) return byId as { name: string; level?: Level; auto?: string[] };
   }
   if (sender.npub) {
     const byKey = Cfg.contactByNpub(c, sender.npub);
-    if (byKey) return byKey as { name: string; nivel?: Level; auto?: string[] };
+    if (byKey) return byKey as { name: string; level?: Level; auto?: string[] };
   }
   return null;
 }
 
 export function levelOf(c: Cfg.Config, sender: { slackUser?: string; npub?: string }): Level {
-  return contactOf(c, sender)?.nivel === "alto" ? "alto" : "normal";
+  return contactOf(c, sender)?.level === "high" ? "high" : "normal";
 }
 
 /** A repo's short name: the last chunk of its path. It is what the person types when
@@ -71,9 +71,9 @@ export function trust(c: Cfg.Config, name: string, repo: string, remove = false)
 
 export function setLevel(c: Cfg.Config, name: string, level: Level): { ok: false; error: string } | { ok: true } {
   const key = Cfg.contactKey(name);
-  const contact = Cfg.own(c.contacts, key) as { nivel?: Level } | undefined;
+  const contact = Cfg.own(c.contacts, key) as { level?: Level } | undefined;
   if (!contact) return { ok: false, error: `"${name}" is not in your contacts` };
-  if (level === "normal") delete contact.nivel; else contact.nivel = level;
+  if (level === "normal") delete contact.level; else contact.level = level;
   return { ok: true };
 }
 

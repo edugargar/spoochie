@@ -45,7 +45,8 @@ test("the old config flags store the same config as the new ones", () => {
   expect(cli(b, ["config", "--aside", "off", "--copy", "off", "--erase", "off", "--transport", "slack", "--threads", "channel", "--channel", "C0TEST"]).code).toBe(0);
   const read = (h: string) => JSON.parse(readFileSync(join(h, "config.json"), "utf8"));
   expect(read(a)).toEqual(read(b));
-  // And the values on disk are still the ones 0.9.10 reads.
-  expect(read(b).aparte).toBe(false);
-  expect(read(b).slack?.hilos).toBe("canal");
+  // And what lands on disk has the English names, whichever flags wrote it.
+  expect(read(b).aside).toBe(false);
+  expect(read(b).slack?.threads).toBe("channel");
+  expect(read(a).aparte).toBeUndefined();
 });

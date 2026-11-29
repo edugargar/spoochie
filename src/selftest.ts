@@ -71,7 +71,7 @@ export async function selftest(): Promise<Step[]> {
         { mode: 0o600 },
       );
     }
-    writeFileSync(join(home, "config.json"), JSON.stringify({ guardian: false, transcript: false, aparte: false, human: "selftest" }), { mode: 0o600 });
+    writeFileSync(join(home, "config.json"), JSON.stringify({ guardian: false, transcript: false, aside: false, human: "selftest" }), { mode: 0o600 });
 
     const { daemonCommand } = await import("./startup.ts");
     const [cmd, ...args] = daemonCommand();

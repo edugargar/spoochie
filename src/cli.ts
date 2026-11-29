@@ -110,13 +110,13 @@ const fileList = (a: string[]) => flag(a, "files")?.split(",").map(f => rpath(f.
 const OLD_COMMANDS: Record<string, string> = {
   portero: "gatekeeper", centinela: "sentinel", rotar: "rotate", olvidar: "forget",
   llavero: "keychain", auditoria: "audit", confiar: "trust",
-  // New in 0.10 and never Spanish, but config.json stores groups as `grupos`, so it is
-  // the name someone who reads the config will try.
+  // New in 0.10 and never Spanish, but config.json stored groups as `grupos` up to 0.10,
+  // so it is the name someone who read the config will try.
   grupo: "group",
 };
-/** Flag values that are still stored in Spanish in config.json. */
-const THREADS_VALUES: Record<string, "grupo" | "canal" | "dm"> = { group: "grupo", channel: "canal", dm: "dm", grupo: "grupo", canal: "canal" };
-const LEVEL_VALUES: Record<string, "alto" | "normal"> = { high: "alto", normal: "normal", alto: "alto" };
+/** Flag values. The Spanish ones are the spellings up to 0.9.10, and still work. */
+const THREADS_VALUES: Record<string, "group" | "channel" | "dm"> = { group: "group", channel: "channel", dm: "dm", grupo: "group", canal: "channel" };
+const LEVEL_VALUES: Record<string, "high" | "normal"> = { high: "high", normal: "normal", alto: "high" };
 
 function out(r: any) {
   if (r?.ok === false) { console.error(`spoochie: ${r.error}`); if (r.candidates) for (const c of r.candidates) console.error(`  - ${c}`); process.exit(1); }
@@ -275,30 +275,30 @@ async function main() {
     if (flag(rest, "human")) c.human = flag(rest, "human");
     if (flag(rest, "guardian")) c.guardian = flag(rest, "guardian") === "on";
     if (flag(rest, "transcript")) c.transcript = flag(rest, "transcript") === "on";
-    if (flag(rest, "aside", "aparte")) c.aparte = flag(rest, "aside", "aparte") === "on";
-    if (flag(rest, "copy", "copia")) c.aparteCopia = flag(rest, "copy", "copia") === "on";
-    if (flag(rest, "erase", "borrar")) c.borrarAlCerrar = flag(rest, "erase", "borrar") === "on";
+    if (flag(rest, "aside", "aparte")) c.aside = flag(rest, "aside", "aparte") === "on";
+    if (flag(rest, "copy", "copia")) c.asideCopy = flag(rest, "copy", "copia") === "on";
+    if (flag(rest, "erase", "borrar")) c.eraseOnClose = flag(rest, "erase", "borrar") === "on";
     if (flag(rest, "transport", "transporte")) {
       const v = flag(rest, "transport", "transporte");
       if (v !== "nostr" && v !== "slack") { console.error("spoochie: --transport nostr | slack"); process.exit(1); }
-      c.transporte = v;
+      c.transport = v;
     }
     const threads = flag(rest, "threads", "hilos");
     if (threads && c.slack) {
       const stored = THREADS_VALUES[threads];
       if (!stored) { console.error("spoochie: --threads group | channel | dm"); process.exit(1); }
-      c.slack.hilos = stored;
+      c.slack.threads = stored;
     }
-    if (flag(rest, "channel", "canal") && c.slack) c.slack.canal = flag(rest, "channel", "canal");
+    if (flag(rest, "channel", "canal") && c.slack) c.slack.channel = flag(rest, "channel", "canal");
     Cfg.save(c);
     console.log(JSON.stringify({
       ...c,
       slack: c.slack ? {
         userId: c.slack.userId,
-        hilos: c.slack.hilos ?? "grupo",
-        canal: c.slack.canal,
-        origen: c.slack.tokenFile ? `${c.slack.tokenFile} (${c.slack.tokenKey})` : "token stored here",
-        valido: Boolean(Cfg.slackToken(c)),
+        threads: c.slack.threads ?? "group",
+        channel: c.slack.channel,
+        source: c.slack.tokenFile ? `${c.slack.tokenFile} (${c.slack.tokenKey})` : "token stored here",
+        valid: Boolean(Cfg.slackToken(c)),
       } : undefined,
     }, null, 2));
     return;
@@ -380,7 +380,7 @@ async function main() {
         process.exit(1); return;
       }
       const { newInvite, inviteLifetimeText } = await import("./keys.ts");
-      const { k, code } = newInvite(c, { ...dest, grupo: group?.id });
+      const { k, code } = newInvite(c, { ...dest, group: group?.id });
       Cfg.save(c);
       const blob = createInvite({ ...inviteData({ team: team.team, to: dest, me: self, k }), ...(group ? { g: group } : {}), c: 1 });
       const im = await api("conversations.open", { users: dest.id });
@@ -396,7 +396,7 @@ async function main() {
     // Any other channel. The newcomer's id is `nostr:<their key>`, which their hello
     // brings; the name is the one you give here.
     const { newInvite, inviteLifetimeText } = await import("./keys.ts");
-    const { k, code } = newInvite(c, { name, grupo: group?.id });
+    const { k, code } = newInvite(c, { name, group: group?.id });
     Cfg.save(c);
     const blob = createInvite({ n: name, i: self, k, ...(group ? { g: group } : {}), c: 1 });
     const text = inviteText(blob, self.name, { group: group?.name, expires: inviteLifetimeText(group?.id) });
@@ -510,7 +510,7 @@ async function main() {
     const relays = flag(rest, "relays");
     if (relays) { c.nostr = { ...c.nostr, relays: relays.split(",").map(s => s.trim()).filter(s => /^wss?:\/\//.test(s)) }; }
     Cfg.save(c);
-    console.log(JSON.stringify({ npub: N.npub(k.pk), pk: k.pk, relays: N.myRelays(c), transporte: c.transporte ?? "nostr (if the other side has a key)" }, null, 2));
+    console.log(JSON.stringify({ npub: N.npub(k.pk), pk: k.pk, relays: N.myRelays(c), transport: c.transport ?? "nostr (if the other side has a key)" }, null, 2));
     return;
   }
 
@@ -652,7 +652,7 @@ async function main() {
       return;
     }
     if (sub === "list" || !sub) {
-      const groups = Object.values(c.grupos ?? {});
+      const groups = Object.values(c.groups ?? {});
       for (const g of groups) {
         console.log(`${g.name}  v${g.v}  ${g.members.length} member${g.members.length === 1 ? "" : "s"}`);
         for (const m of g.members) {
@@ -660,11 +660,11 @@ async function main() {
           console.log(`  ${m.name}${tags ? ` (${tags})` : ""}`);
         }
       }
-      for (const p of Object.values(c.grupoPendiente ?? {})) {
+      for (const p of Object.values(c.pendingGroups ?? {})) {
         const admin = (Cfg.contactByNpub(c, p.admin)?.name) ?? `${p.admin.slice(0, 8)}...`;
         console.log(`${p.name}  waiting for its member list from ${admin}`);
       }
-      if (!groups.length && !Object.keys(c.grupoPendiente ?? {}).length) console.log("(no groups. Make one with  spoochie group create <name>)");
+      if (!groups.length && !Object.keys(c.pendingGroups ?? {}).length) console.log("(no groups. Make one with  spoochie group create <name>)");
       return;
     }
     if (sub === "remove" || sub === "admin") {
@@ -734,7 +734,7 @@ async function main() {
       const v = bindKey(c, { id: who.id, name: who.name, npub: pk, relays: N.DEFAULT_RELAYS });
       if (v === "conflict") { console.error(`not binding it: either ${who.name} already has another key, or that key belongs to another contact. If it has to change: spoochie contacts --forget-key ${Cfg.contactKey(who.name)}`); process.exit(1); return; }
       // Their invite is no longer needed: leaving it alive leaves a nonce that lets keys in.
-      for (const [k, inv] of Object.entries(c.invitaciones ?? {})) if (inv.id === who.id) delete c.invitaciones![k];
+      for (const [k, inv] of Object.entries(c.invites ?? {})) if (inv.id === who.id) delete c.invites![k];
       Cfg.save(c);
       Strangers.forget(pk);
       console.log(`${v === "same" ? "Already had it" : "Bound"}: ${who.name} is the key ${pk.slice(0, 8)}...${pk.slice(-4)}. If you have not done so, check with ${who.name} that their \`spoochie nostr\` shows that same one.`);
@@ -759,26 +759,26 @@ async function main() {
       const r = Trust.setLevel(c, levelOf, level);
       if (!r.ok) { console.error(r.error); process.exit(1); return; }
       Cfg.save(c);
-      console.log(level === "alto"
+      console.log(level === "high"
         ? `${levelOf} now has high trust: their off-subject messages no longer notify you in the thread. Anything that asks for action is still held the same way; that does not depend on trust.`
         : `${levelOf} is back to normal trust.`);
       return;
     }
-    const groupsOf = (ids?: string[]) => (ids ?? []).map(g => Cfg.own(c.grupos, g)?.name).filter(Boolean).join(",");
+    const groupsOf = (ids?: string[]) => (ids ?? []).map(g => Cfg.own(c.groups, g)?.name).filter(Boolean).join(",");
     for (const [k, x] of Object.entries(c.contacts ?? {})) {
       const extra = [
         // When they were last heard from. It does not say whether they are here now, it
         // says when they were: the closest thing to "presence" without inventing a poll.
-        x.visto ? `seen ${Trust.ago(x.visto)}` : null,
-        x.nivel === "alto" ? "trust:high" : null,
+        x.lastSeen ? `seen ${Trust.ago(x.lastSeen)}` : null,
+        x.level === "high" ? "trust:high" : null,
         x.auto?.length ? `auto-accepted: ${x.auto.join(",")}` : null,
         // How you know them: a group they came through. A group no longer held here shows
         // nothing rather than an id nobody can type.
-        groupsOf(x.grupos) ? `groups: ${groupsOf(x.grupos)}` : null,
+        groupsOf(x.groups) ? `groups: ${groupsOf(x.groups)}` : null,
       ].filter(Boolean).join("  ");
       console.log(`@${k.padEnd(14)} ${x.name.padEnd(16)} ${x.id.padEnd(12)} signature:${x.pk ? "pinned" : "no    "}  nostr:${x.npub ? `${x.npub.slice(0, 12)}... (${(x.relays ?? []).length} relays)` : "no key"}${extra ? "  " + extra : ""}`);
     }
-    const pending = Object.entries(c.invitaciones ?? {});
+    const pending = Object.entries(c.invites ?? {});
     if (pending.length) console.log(`\n${pending.length} unredeemed invite${pending.length === 1 ? "" : "s"}: ${pending.map(([, v]) => v.name ?? v.id ?? "?").join(", ")}`);
     return;
   }
@@ -813,7 +813,7 @@ async function main() {
     // the "Incoming Webhooks" app.
     else if (rest[0] === "webhook") {
       if (has(rest, "off")) {
-        delete c.avisos?.slackWebhook;
+        delete c.notices?.slackWebhook;
         { const L = await import("./keychain.ts"); L.remove(L.ACCOUNTS.webhook); }
         Cfg.save(c);
         console.log("No more Slack notices from your daemon. The macOS notice stays.");
@@ -825,7 +825,7 @@ async function main() {
         console.error("It is the URL of an incoming webhook of your own (Slack: Apps > Incoming Webhooks > Add to Slack, pick your DM or a channel).");
         process.exit(2); return;
       }
-      c.avisos = { ...c.avisos, slackWebhook: url };
+      c.notices = { ...c.notices, slackWebhook: url };
       // To the keychain only if you already keep your keys there (`spoochie keychain on`,
       // which is opt-in): the URL is a credential, whoever has it posts in your Slack.
       // Otherwise it sits in config.json at 0600 like the rest, and `keychain on` moves it.

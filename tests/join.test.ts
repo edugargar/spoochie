@@ -139,7 +139,7 @@ test("what comes in the string has a shape and a size, or it does not get in", (
 
 /**
  * An invite into a group carries the group's id and name, nothing else. The joiner keeps
- * them in `grupoPendiente` and believes the member list only when the admin signs it.
+ * them in `pendingGroups` and believes the member list only when the admin signs it.
  */
 test("an invite into a group carries its id and name, and they survive pasting", () => {
   const blob = createInvite({ i: ME, n: "Bea", g: { id: "q3V0abcdEFGH_-12", name: "equipo" } });
@@ -165,10 +165,10 @@ test("joining with a group leaves it pending on the inviter, who becomes a direc
   const inv = readInvite(createInvite({ n: "Bea", i: { id: `nostr:${"a".repeat(64)}`, name: "Edu", np: "a".repeat(64) }, g: { id: "q3V0abcdEFGH", name: "equipo" } }))!;
   const r = applyInvite(c, inv, { username: "bea-mac", now: 5000 });
   // Only that admin can send the first list (groups.ts: judge).
-  expect(c.grupoPendiente).toEqual({ q3V0abcdEFGH: { name: "equipo", admin: "a".repeat(64), at: 5000 } });
+  expect(c.pendingGroups).toEqual({ q3V0abcdEFGH: { name: "equipo", admin: "a".repeat(64), at: 5000 } });
   const edu = Cfg.contactByNpub(c, "a".repeat(64)) as any;
   expect(edu.id).toBe(`nostr:${"a".repeat(64)}`);
-  expect(edu.directo).toBe(true);
+  expect(edu.direct).toBe(true);
   expect(c.human).toBe("Bea");
   // No Slack id anywhere, and none needed.
   expect(r.userId).toBeUndefined();
@@ -180,9 +180,9 @@ test("joining without a group leaves nothing pending, and a Slack id is kept onl
   const c: Cfg.Config = { guardian: true, transcript: false };
   const inv = readInvite(createInvite({ i: ME }))!;
   expect(applyInvite(c, inv, { user: "U0BEA001", username: "bea" }).userId).toBe("U0BEA001");
-  expect(c.grupoPendiente).toBeUndefined();
+  expect(c.pendingGroups).toBeUndefined();
   expect(c.slack?.userId).toBe("U0BEA001");
-  expect((Cfg.contactById(c, "U0EDU001") as any).directo).toBe(true);
+  expect((Cfg.contactById(c, "U0EDU001") as any).direct).toBe(true);
 });
 
 test("an inviter without Slack keeps their whole nostr: id", () => {

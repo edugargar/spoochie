@@ -117,7 +117,7 @@ export async function check(): Promise<Check[]> {
     out.push({
       ok: c.nostr?.pk ? true : "warn",
       what: "Nostr",
-      detail: c.nostr?.pk ? `${N.npub(c.nostr.pk).slice(0, 16)}..., relays: ${N.myRelays(c).join(", ")}${c.transporte === "slack" ? " (threads go over Slack)" : ""}` : "no key yet: it's created by `spoochie nostr`, `invite` or `join`",
+      detail: c.nostr?.pk ? `${N.npub(c.nostr.pk).slice(0, 16)}..., relays: ${N.myRelays(c).join(", ")}${c.transport === "slack" ? " (threads go over Slack)" : ""}` : "no key yet: it's created by `spoochie nostr`, `invite` or `join`",
     });
     const noKey = Object.values(c.contacts ?? {}).filter(k => !k.npub).map(k => k.name);
     if (noKey.length) out.push({ ok: "warn", what: "contacts without a Nostr key", detail: `${noKey.join(", ")}: with them it goes over Slack until their spoochie (>= 0.9) sends its key` });
@@ -126,13 +126,13 @@ export async function check(): Promise<Check[]> {
   out.push({
     ok: true,
     what: "delete on close",
-    detail: c.borrarAlCerrar === false ? "off: conversations stay on disk and in Slack" : "on: closing deletes it locally and what the bot posted in Slack",
+    detail: c.eraseOnClose === false ? "off: conversations stay on disk and in Slack" : "on: closing deletes it locally and what the bot posted in Slack",
   });
 
   out.push({
     ok: true,
     what: "aside Claude",
-    detail: c.aparte === false ? "off: everything goes into your session" : `on${c.aparteCopia === false ? ", in the real checkout" : ", on a clean copy of the repo"}`,
+    detail: c.aside === false ? "off: everything goes into your session" : `on${c.asideCopy === false ? ", in the real checkout" : ", on a clean copy of the repo"}`,
   });
 
   {
@@ -212,7 +212,7 @@ export function audit(c: Cfg.Config, now = Date.now(), threads: T.Thread[] = T.a
   const out: Check[] = [];
 
   // Unredeemed invites: each one is a nonce that still lets a key in.
-  const pending = Object.values(c.invitaciones ?? {});
+  const pending = Object.values(c.invites ?? {});
   if (pending.length) {
     const names = pending.map(i => i.name ?? i.id ?? "no name").join(", ");
     out.push({

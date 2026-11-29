@@ -133,18 +133,79 @@ test("a stale copy does not bring back an invite the daemon killed, nor lower it
   const F = join(ROOT, "config.json");
   Cfg.forgetBroken();
   const c = Cfg.load();
-  c.invitaciones = { killed: { name: "Ana", at: Date.now(), code: "111111", tries: 2 }, counted: { name: "Bea", at: Date.now(), code: "222222", tries: 0 } };
+  c.invites = { killed: { name: "Ana", at: Date.now(), code: "111111", tries: 2 }, counted: { name: "Bea", at: Date.now(), code: "222222", tries: 0 } };
   Cfg.save(c);
   const cli = Cfg.load();                       // the CLI's copy, read now
   // Meanwhile the daemon: a third wrong code for Ana deletes hers, one wrong code for Bea.
   const disk = JSON.parse(readFileSync(F, "utf8"));
-  delete disk.invitaciones.killed;
-  disk.invitaciones.counted.tries = 1;
+  delete disk.invites.killed;
+  disk.invites.counted.tries = 1;
   writeFileSync(F, JSON.stringify(disk));
   cli.human = "Edu";                            // the CLI changes something unrelated and saves
   Cfg.save(cli);
   const after = JSON.parse(readFileSync(F, "utf8"));
-  expect(after.invitaciones.killed).toBeUndefined();
-  expect(after.invitaciones.counted.tries).toBe(1);
+  expect(after.invites.killed).toBeUndefined();
+  expect(after.invites.counted.tries).toBe(1);
   expect(after.human).toBe("Edu");
+});
+
+/**
+ * Up to 0.10 the keys in config.json were Spanish. A file written then has to load with
+ * nothing lost, and the next save writes only the English names.
+ */
+test("a config.json from 0.10, with its Spanish keys, loads whole and saves in English", async () => {
+  const Cfg = await import("../src/config.ts");
+  const { writeFileSync, readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { ROOT } = await import("../src/paths.ts");
+  const F = join(ROOT, "config.json");
+  const old = {
+    human: "Edu", guardian: false, transcript: false,
+    aparte: false, aparteCopia: false, borrarAlCerrar: false, transporte: "slack",
+    avisos: { slackWebhook: "https://hooks.slack.com/services/T/B/X" },
+    invitaciones: { n1: { name: "Sam", at: 5, grupo: "g1", code: "123456", tries: 1 } },
+    grupos: { g1: { id: "g1", name: "team", v: 3, owner: "o", admins: [], members: [], by: "o", sig: "s" } },
+    grupoPendiente: { g2: { name: "other", admin: "a", at: 7 } },
+    contacts: { sam: { id: "U_SAM", name: "Sam", nivel: "alto", visto: 99, directo: true, grupos: ["g1"], auto: ["repo"] } },
+    slack: { userId: "U_EDU", pollMs: 4000, hilos: "canal", canal: "C_SPOOCHIE" },
+  };
+  writeFileSync(F, JSON.stringify(old), { mode: 0o600 });
+  const c = Cfg.load();
+  expect(c.aside).toBe(false);
+  expect(c.asideCopy).toBe(false);
+  expect(c.eraseOnClose).toBe(false);
+  expect(c.transport).toBe("slack");
+  expect(c.notices?.slackWebhook).toBe("https://hooks.slack.com/services/T/B/X");
+  expect(c.invites?.n1).toEqual({ name: "Sam", at: 5, group: "g1", code: "123456", tries: 1 });
+  expect(c.groups?.g1?.v).toBe(3);
+  expect(c.pendingGroups?.g2).toEqual({ name: "other", admin: "a", at: 7 });
+  expect(c.contacts?.sam).toEqual({ id: "U_SAM", name: "Sam", level: "high", lastSeen: 99, direct: true, groups: ["g1"], auto: ["repo"] });
+  expect(c.slack?.threads).toBe("channel");
+  expect(c.slack?.channel).toBe("C_SPOOCHIE");
+
+  Cfg.save(c);
+  const text = readFileSync(F, "utf8");
+  for (const k of ["aparte", "borrarAlCerrar", "avisos", "invitaciones", "grupo", "transporte", "nivel", "visto", "directo", "hilos", "canal", "alto"]) {
+    expect(text).not.toContain(`"${k}`);
+  }
+  expect(JSON.parse(text).slack.threads).toBe("channel");
+});
+
+test("what a 0.10 process saved meanwhile, under the Spanish names, is kept by the next save", async () => {
+  const Cfg = await import("../src/config.ts");
+  const { writeFileSync, readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { ROOT } = await import("../src/paths.ts");
+  const F = join(ROOT, "config.json");
+  writeFileSync(F, JSON.stringify({ human: "Edu", contacts: {}, invites: {} }), { mode: 0o600 });
+  const c = Cfg.load();
+  // A daemon one version older adds an invite and a contact, in its own key names.
+  writeFileSync(F, JSON.stringify({ human: "Edu", contacts: { bea: { id: "U_BEA", name: "Bea" } }, invitaciones: { n9: { name: "Bea", at: 1 } } }), { mode: 0o600 });
+  c.human = "Eduardo";
+  Cfg.save(c);
+  const saved = JSON.parse(readFileSync(F, "utf8"));
+  expect(saved.human).toBe("Eduardo");
+  expect(saved.contacts.bea.id).toBe("U_BEA");
+  expect(saved.invites.n9.name).toBe("Bea");
+  expect(saved.invitaciones).toBeUndefined();
 });

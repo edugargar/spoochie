@@ -33,7 +33,7 @@ test("the three secrets that get moved are the three there are", () => {
   expect(cfg).toContain("keys?: { pub: string; priv: string }");
   expect(cfg).toContain("nostr?: { sk?: string");
   expect(cfg).toContain("botToken?: string");
-  expect(cfg).toContain("avisos?: { slackWebhook?: string }");
+  expect(cfg).toContain("notices?: { slackWebhook?: string }");
 });
 
 test("the webhook URL goes through the same four places as the other secrets", () => {

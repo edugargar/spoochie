@@ -132,8 +132,8 @@ export type Verdict = { ok: true; roster: Roster; removed: boolean } | { ok: fal
  */
 export function judge(c: Cfg.Config, r: Roster, from: string, me: string): Verdict {
   if (r.by !== from) return { ok: false, reason: "the seal and the signature name different people" };
-  const current = Cfg.own(c.grupos, r.id);
-  const pending = Cfg.own(c.grupoPendiente, r.id);
+  const current = Cfg.own(c.groups, r.id);
+  const pending = Cfg.own(c.pendingGroups, r.id);
   if (current) {
     if (!current.admins.includes(from)) return { ok: false, reason: `not an admin of ${current.name}` };
   } else if (pending?.admin !== from) {
@@ -178,15 +178,15 @@ export function syncContacts(c: Cfg.Config, before: Roster | undefined, after: R
     const x = Cfg.contactByNpub(c, m.np) as NonNullable<Cfg.Config["contacts"]>[string];
     // A contact that existed before any group knew it was met directly: a removal must
     // not take it away.
-    if (prev && !prev.grupos && prev.directo === undefined) x.directo = true;
-    x.grupos = [...new Set([...(x.grupos ?? []), gid])];
+    if (prev && !prev.groups && prev.direct === undefined) x.direct = true;
+    x.groups = [...new Set([...(x.groups ?? []), gid])];
   }
   for (const m of before?.members ?? []) {
     if (m.np === me || keep.has(m.np)) continue;
     const x = Cfg.contactByNpub(c, m.np) as NonNullable<Cfg.Config["contacts"]>[string] | null;
     if (!x) continue;
-    x.grupos = (x.grupos ?? []).filter(g => g !== gid);
-    if (!x.grupos.length && !x.directo) {
+    x.groups = (x.groups ?? []).filter(g => g !== gid);
+    if (!x.groups.length && !x.direct) {
       for (const [k, v] of Object.entries(c.contacts ?? {})) if (v === x) delete c.contacts![k];
       out.removed.push(x.name);
     }
@@ -198,21 +198,21 @@ export function syncContacts(c: Cfg.Config, before: Roster | undefined, after: R
 export function accept(c: Cfg.Config, r: Roster, from: string, me: string): Verdict & { changes?: ReturnType<typeof syncContacts> } {
   const v = judge(c, r, from, me);
   if (!v.ok) return v;
-  const before = Cfg.own(c.grupos, r.id);
-  delete c.grupoPendiente?.[r.id];
+  const before = Cfg.own(c.groups, r.id);
+  delete c.pendingGroups?.[r.id];
   if (v.removed) {
     const changes = syncContacts(c, before, null, me);
-    delete c.grupos?.[r.id];
+    delete c.groups?.[r.id];
     return { ...v, changes };
   }
   const changes = syncContacts(c, before, r, me);
-  c.grupos = { ...(c.grupos ?? {}), [r.id]: r };
+  c.groups = { ...(c.groups ?? {}), [r.id]: r };
   return { ...v, changes };
 }
 
 export function byName(c: Cfg.Config, name: string): Roster | null {
   const k = groupKey(name);
-  return Object.values(c.grupos ?? {}).find(g => g.name === k) ?? null;
+  return Object.values(c.groups ?? {}).find(g => g.name === k) ?? null;
 }
 
 type Me = { np: string; pk: string; priv: string; name: string; r?: string[] };
@@ -222,7 +222,7 @@ export function create(c: Cfg.Config, name: string, me: Me): { ok: true; roster:
   if (!k) return { ok: false, error: "a group name is letters, digits, - and _" };
   if (byName(c, k)) return { ok: false, error: `you are already in a group called ${k}` };
   const roster = signRoster({ id: randomBytes(16).toString("base64url"), name: k, v: 1, owner: me.np, admins: [me.np], members: [self(me)], by: me.np }, me.priv);
-  c.grupos = { ...(c.grupos ?? {}), [roster.id]: roster };
+  c.groups = { ...(c.groups ?? {}), [roster.id]: roster };
   return { ok: true, roster };
 }
 
@@ -240,7 +240,7 @@ const self = (me: Me): Member => ({ np: me.np, pk: me.pk, name: cleanName(me.nam
  * to every member of the new list and of the old one (a removed member learns it too).
  */
 export function change(c: Cfg.Config, gid: string, me: Me, edit: (g: { owner: string; admins: string[]; members: Member[] }) => string | null): { ok: true; roster: Roster; before: Roster } | { ok: false; error: string } {
-  const before = Cfg.own(c.grupos, gid);
+  const before = Cfg.own(c.groups, gid);
   if (!before) return { ok: false, error: "you are not in that group" };
   if (!before.admins.includes(me.np)) return { ok: false, error: `only an admin of ${before.name} can change it` };
   const draft = { owner: before.owner, admins: [...before.admins], members: before.members.map(m => m.np === me.np ? self(me) : { ...m }) };
@@ -254,7 +254,7 @@ export function change(c: Cfg.Config, gid: string, me: Me, edit: (g: { owner: st
   if (broken) return { ok: false, error: broken };
   const roster = signRoster({ id: gid, name: before.name, v: before.v + 1, owner: draft.owner, admins: draft.admins, members: draft.members, by: me.np }, me.priv);
   syncContacts(c, before, roster, me.np);
-  c.grupos![gid] = roster;
+  c.groups![gid] = roster;
   return { ok: true, roster, before };
 }
 
@@ -289,12 +289,12 @@ export const setOwner = (np: string) => (g: { owner: string; admins: string[]; m
 
 /** Leaving is local: the group and the contacts it brought go. The admins learn it when
  *  they remove you, or not at all; a list I no longer hold cannot be pushed back on me
- *  without a fresh invite, because only `grupoPendiente` or a held list let one in. */
+ *  without a fresh invite, because only `pendingGroups` or a held list let one in. */
 export function leave(c: Cfg.Config, gid: string, me: string): string[] {
-  const before = Cfg.own(c.grupos, gid);
+  const before = Cfg.own(c.groups, gid);
   if (!before) return [];
   const { removed } = syncContacts(c, before, null, me);
-  delete c.grupos![gid];
+  delete c.groups![gid];
   return removed;
 }
 

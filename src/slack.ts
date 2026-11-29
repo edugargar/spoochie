@@ -477,9 +477,9 @@ export class SlackBridge {
   private async threadHome(t: T.Thread, dm: string): Promise<{ channel: string; kind: "group" | "channel" | "dm" }> {
     const c = Cfg.load().slack;
     // "grupo" and "canal" are config values on disk.
-    const mode = c?.hilos ?? "grupo";
-    if (mode === "canal" && c?.canal) return { channel: c.canal, kind: "channel" };
-    if (mode === "grupo") {
+    const mode = c?.threads ?? "group";
+    if (mode === "channel" && c?.channel) return { channel: c.channel, kind: "channel" };
+    if (mode === "group") {
       try {
         const g = await this.call("conversations.open", { users: `${this.me},${t.to.slackUser}` });
         if (g?.channel?.id) return { channel: g.channel.id, kind: "group" };

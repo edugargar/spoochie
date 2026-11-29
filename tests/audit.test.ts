@@ -16,7 +16,7 @@ test("a clean config only says that delete on close holds", () => {
 });
 
 test("each unredeemed invite is a nonce that still lets a key in", () => {
-  const out = audit({ ...base, invitaciones: { k1: { name: "Sam", at: Date.now() }, k2: { id: "U0X", at: Date.now() } } });
+  const out = audit({ ...base, invites: { k1: { name: "Sam", at: Date.now() }, k2: { id: "U0X", at: Date.now() } } });
   const l = line(out, "unredeemed invites");
   expect(l?.ok).toBe("warn");
   expect(l?.detail).toContain("2 live");

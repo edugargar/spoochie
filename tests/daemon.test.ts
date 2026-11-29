@@ -62,7 +62,7 @@ afterAll(() => { daemon?.kill(); A.server.close(); B.server.close(); });
 
 test("full cycle: open, approval gate, talk and close", async () => {
   // The watcher calls a model; in a test we want neither network nor cost.
-  Cfg.save({ guardian: false, transcript: false, aparte: false, human: "Edu" });
+  Cfg.save({ guardian: false, transcript: false, aside: false, human: "Edu" });
   register({ sessionId: "A", name: "repo-a", cwd: "/repo/a", socket: A.sock, token: "ta", pid: process.pid, startedAt: 1 });
   register({ sessionId: "B", name: "repo-b", cwd: "/repo/b", socket: B.sock, token: "tb", pid: process.pid, startedAt: 2 });
 

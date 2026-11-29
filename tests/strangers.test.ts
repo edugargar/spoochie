@@ -103,7 +103,7 @@ test("contacts --bind sets their key, spends their invite and removes them from 
   writeFileSync(join(home, "config.json"), JSON.stringify({
     guardian: false, transcript: false, human: "Edu",
     contacts: { "adriánmartin": { id: "U01234567", name: "Adrián Martin" }, ana: { id: "U_ANA", name: "Ana", npub: pkOther } },
-    invitaciones: { "kkkkkkkkkkkkkkkkkkkk": { id: "U01234567", name: "Adrián Martin", at: Date.now() } },
+    invites: { "kkkkkkkkkkkkkkkkkkkk": { id: "U01234567", name: "Adrián Martin", at: Date.now() } },
   }), { mode: 0o600 });
   writeFileSync(join(home, "desconocidos.json"), JSON.stringify([{ pk: PK, kind: "hola", primera: Date.now(), ultima: Date.now(), veces: 1 }]), { mode: 0o600 });
 
@@ -120,7 +120,7 @@ test("contacts --bind sets their key, spends their invite and removes them from 
   expect(ok.out).toContain("Bound");
   const c = JSON.parse(readFileSync(join(home, "config.json"), "utf8"));
   expect(c.contacts["adriánmartin"].npub).toBe(PK);
-  expect(c.invitaciones ?? {}).toEqual({});
+  expect(c.invites ?? {}).toEqual({});
   expect(JSON.parse(readFileSync(join(home, "desconocidos.json"), "utf8"))).toEqual([]);
   // Again with the same one: not an error.
   expect(cli(home, "contacts", "--bind", "@adriánmartin", "--npub", PK).out).toContain("Already had it");

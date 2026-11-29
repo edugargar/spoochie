@@ -138,8 +138,8 @@ async function attendNow(t: T.Thread, cwd: string): Promise<SessionRecord | null
 
   // On a clean copy of the repo, not on the person's checkout.
   const origin = cwd;
-  const copy = Cfg.load().aparteCopia !== false ? Ap.worktreeCopy(origin, t.id) : null;
-  if (Cfg.load().aparteCopia !== false && !copy) log("aside", t.id, "no copy (not a git repo or the worktree failed); on the checkout");
+  const copy = Cfg.load().asideCopy !== false ? Ap.worktreeCopy(origin, t.id) : null;
+  if (Cfg.load().asideCopy !== false && !copy) log("aside", t.id, "no copy (not a git repo or the worktree failed); on the checkout");
   cwd = copy ?? origin;
   let ap = Ap.asideMode() === "window" ? Ap.launch(t, cwd, "window") : null;
   if (ap) asides.set(t.id, ap);
@@ -247,7 +247,7 @@ async function handle(req: Req): Promise<any> {
         // With a Nostr key on both sides, it goes over Nostr (encrypted, no server); Slack
         // stays for notifications. With --transport slack, or without a key, it goes over Slack.
         const otherNpub = (u as any).npub as string | undefined;
-        if (nostr && otherNpub && cfg.transporte !== "slack") {
+        if (nostr && otherNpub && cfg.transport !== "slack") {
           viaNostr = { pk: otherNpub, relays: (u as any).relays ?? DEFAULT_RELAYS };
           to = { sessionId: `nostr:${otherNpub}`, name: u.name, cwd: "(otra maquina)", human: u.name, slackUser: u.id.startsWith("nostr:") ? undefined : u.id };
         } else {
@@ -337,7 +337,7 @@ async function handle(req: Req): Promise<any> {
       // Claude in the same directory handles it. --here leaves it where it is.
       const me = sessById(req.sessionId);
       let asideCwd: string | undefined;
-      if (Cfg.load().aparte !== false && !req.here && me && !me.aparte && !t.from.sessionId.startsWith(me.sessionId)) {
+      if (Cfg.load().aside !== false && !req.here && me && !me.aparte && !t.from.sessionId.startsWith(me.sessionId)) {
         // Don't wait for it to start. Nothing else reaches this session: the answer
         // to this command is the last it sees of the spoochie.
         asideCwd = me.cwd;
@@ -522,7 +522,7 @@ async function handle(req: Req): Promise<any> {
       // Taking it from a session fixes the directory. If it's already accepted and an aside
       // Claude is due, it's launched there (or the existing one is kept if it's the same repo); if not, the
       // invite goes into the session so the human can accept, and the aside is born on accept.
-      if (t.state === "open" && Cfg.load().aparte !== false && !req.here) {
+      if (t.state === "open" && Cfg.load().aside !== false && !req.here) {
         const curAside = asides.get(t.id);
         const same = (curAside?.origin ?? curAside?.cwd) === me.cwd && current?.aparte;
         void attend(t, me.cwd).then(s => { if (!same) return announceWhere(t, s, me.cwd); });
@@ -574,7 +574,7 @@ async function handle(req: Req): Promise<any> {
      *  and may no longer be a contact either: their relays travel in the request. */
     case "group-send": {
       if (!nostr) return { ok: false, error: "Nostr is not set up on this machine: run `spoochie join <invite>`" };
-      const g = Cfg.load().grupos?.[String(req.gid)];
+      const g = Cfg.load().groups?.[String(req.gid)];
       if (!g) return { ok: false, error: "you are not in that group" };
       if (!Array.isArray(req.to)) return { ok: false, error: "who to send it to is missing" };
       const to = req.to
@@ -693,7 +693,7 @@ async function assign(t: T.Thread): Promise<string | null> {
   }
   // Your own Slack, if you set a webhook (webhook.ts). Only over Nostr: a spoochie on the
   // legacy Slack transport already lives in a Slack thread that notifies you.
-  const hook = Cfg.load().avisos?.slackWebhook;
+  const hook = Cfg.load().notices?.slackWebhook;
   // Only a real URL: with the keychain locked the config still says "@llavero".
   if (hook && /^https?:\/\//.test(hook) && t.transporte === "nostr") void Webhook.post(hook, Webhook.noticeText(t, Dlg.noticeMode()), log).then(ok => { if (ok) log("webhook", t.id, "notice posted to Slack"); });
   if (Dlg.noticeMode() === "dialog") {
@@ -764,7 +764,7 @@ async function onSlackAccept(t: T.Thread, by: string) {
   await sendToSide(fresh, fresh.from, T.renderAccepted(fresh, fresh.from.sessionId));
   const local = sessById(fresh.to.sessionId);
   if (local && !local.aparte) {
-    if (Cfg.load().aparte !== false && !fresh.from.sessionId.startsWith(local.sessionId)) {
+    if (Cfg.load().aside !== false && !fresh.from.sessionId.startsWith(local.sessionId)) {
       // With the notice as a dialog, the session never knew about the spoochie and there's nothing to
       // tell it. With the invite in the terminal there is: one line, and it's the last it sees;
       // without it its Claude is left with "do you accept?" hanging and runs accept or take.
@@ -864,7 +864,7 @@ async function watch(t: T.Thread, m: T.Msg): Promise<boolean> {
     // noise when you already know who you're talking to, and noise ends with nobody reading the
     // notices that do matter. Holding what asks for action (above) doesn't depend
     // on trust and won't: see trust.ts.
-    const quiet = Conf.levelOf(Cfg.load(), { slackUser: sender.slackUser, npub: t.nostr?.otro }) === "alto" && v.verdict !== "sin vigilar";
+    const quiet = Conf.levelOf(Cfg.load(), { slackUser: sender.slackUser, npub: t.nostr?.otro }) === "high" && v.verdict !== "sin vigilar";
     if (!quiet && bridge(t) && hasThread(t)) await bridge(t)!.notice(t, v.verdict === "sin vigilar" ? `:grey_question: ${v.why}.` : `:warning: the watcher rates it *${v.verdict === "fuera" ? "off topic" : v.verdict === "dudoso" ? "borderline" : v.verdict}*: ${v.why}`);
   }
   return true;
@@ -1007,7 +1007,7 @@ async function closeThread(t: T.Thread, reason: string, bySession?: string, remo
   // it's deleted, and nobody tells you there was an answer you didn't read. This proposes
   // nothing and reopens nothing: it says it arrived, from whom, when, and where the transcript is.
   await warnUnread(t, bySession);
-  if (Cfg.load().borrarAlCerrar !== false) {
+  if (Cfg.load().eraseOnClose !== false) {
     // Locally, right away: the conversation lives in the Claude that had it, not here.
     T.purge(t, { spool: join(SPOOL, t.id), transcript: transcriptPath(t.id) });
     log("erased", t.id, "local");

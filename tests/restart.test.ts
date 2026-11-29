@@ -73,7 +73,7 @@ test("a daemon that restarts with a live spoochie picks it up and the conversati
     mkdirSync(join(home, "sessions"), { recursive: true, mode: 0o700 });
     mkdirSync(join(home, "threads"), { recursive: true, mode: 0o700 });
     writeFileSync(join(home, "config.json"), JSON.stringify({
-      guardian: false, transcript: false, aparte: false, human: me,
+      guardian: false, transcript: false, aside: false, human: me,
       nostr: { sk: k.sk, pk: k.pk, relays: ["wss://x"] },
       contacts: { [otherName.toLowerCase()]: { id: otherName === "Cris" ? "U_C" : "U_D", name: otherName, npub: other.pk, relays: ["wss://x"] } },
     }), { mode: 0o600 });

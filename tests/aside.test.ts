@@ -76,7 +76,7 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$SPOOCHIE_HOME/aside-rece
   chmodSync(join(bin, "claude"), 0o755);
 
   mkdirSync(join(HOME, "sessions"), { recursive: true, mode: 0o700 });
-  writeFileSync(join(HOME, "config.json"), JSON.stringify({ guardian: false, transcript: false, aparte: true, human: "Edu" }), { mode: 0o600 });
+  writeFileSync(join(HOME, "config.json"), JSON.stringify({ guardian: false, transcript: false, aside: true, human: "Edu" }), { mode: 0o600 });
   for (const [id, box, cwd] of [["PA", A, REPO_A], ["PB", B, REPO_B]] as const) {
     writeFileSync(join(HOME, "sessions", `${id}.json`),
       JSON.stringify({ sessionId: id, name: `repo-${id.toLowerCase()}`, cwd, socket: box.sock, token: "t", pid: process.pid, startedAt: Date.now() }),
