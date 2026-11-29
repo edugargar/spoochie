@@ -85,19 +85,34 @@ export async function judge(subject: string, text: string): Promise<Verdict> {
     };
   }
   const first = await onePass(subject, text);
-  if (first) return first;
-  // One retry: most failures are timeouts, not the model.
-  const second = await onePass(subject, text);
-  if (second) return second;
-  return {
-    verdict: "unchecked",
-    danger: true,
-    why: "the watcher did not answer in two tries; the message is held until you release it",
-  };
+  if ("verdict" in first) return first;
+  // One retry: most failures are timeouts, not the model. A missing login or a spent quota
+  // will not fix itself in a second, so those are said at once.
+  const second = first.retry ? await onePass(subject, text) : first;
+  if ("verdict" in second) return second;
+  return { verdict: "unchecked", danger: true, why: `${second.why}; the message is held until you release it` };
 }
 
-/** One call. Returns null if there was no usable answer. */
-function onePass(subject: string, text: string): Promise<Verdict | null> {
+type Failure = { why: string; retry: boolean };
+
+/**
+ * Why `claude -p` gave no verdict, in words the person can act on. On 2026-11-29 the
+ * daemon's claude had an expired login ("OAuth session expired"), every message was held,
+ * and the log said only that the watcher did not answer: half an hour to find out.
+ */
+export function whyNoVerdict(err: { code?: unknown; killed?: boolean } | null, stdout: string): Failure {
+  if (err && (err as { code?: unknown }).code === "ENOENT") return { why: "the watcher could not start: there is no claude on the daemon's PATH (run spoochie doctor)", retry: false };
+  if (err?.killed) return { why: `the watcher did not answer within ${TIMEOUT_MS / 1000} s`, retry: true };
+  let said = "";
+  try { const o = JSON.parse(stdout); if (o?.is_error) said = String(o.result ?? ""); } catch {}
+  if (/authenticat|log ?in|oauth|api key|credential/i.test(said)) return { why: `the watcher's claude is not logged in ("${said.slice(0, 120)}"); run \`claude\` and /login in a normal terminal`, retry: false };
+  if (/limit|quota|credit|overloaded/i.test(said)) return { why: `the watcher's claude cannot answer now ("${said.slice(0, 120)}")`, retry: false };
+  if (said) return { why: `the watcher's claude failed: "${said.slice(0, 160)}"`, retry: true };
+  return { why: "the watcher gave no usable answer", retry: true };
+}
+
+/** One call: a verdict, or why there is none. */
+function onePass(subject: string, text: string): Promise<Verdict | Failure> {
   return new Promise(resolve => {
     const child = execFile(
       "claude",
@@ -108,17 +123,19 @@ function onePass(subject: string, text: string): Promise<Verdict | null> {
         "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-chrome", "--no-session-persistence"],
       { timeout: TIMEOUT_MS, maxBuffer: 1 << 20 },
       (err, stdout) => {
-        if (err) return resolve(null);
+        // claude -p exits non-zero on an error and still prints its JSON with is_error.
+        if (err) return resolve(whyNoVerdict(err, String(stdout ?? "")));
         try {
           const outer = JSON.parse(stdout);
+          if (outer?.is_error) return resolve(whyNoVerdict(null, stdout));
           const raw: string = outer.result ?? "";
           const m = raw.match(/\{[\s\S]*\}/);
-          if (!m) return resolve(null);
+          if (!m) return resolve(whyNoVerdict(null, ""));
           const v = JSON.parse(m[0]);
           const verdict = FROM_MODEL[v.verdict];
-          if (!verdict) return resolve(null);
+          if (!verdict) return resolve(whyNoVerdict(null, ""));
           resolve({ verdict, danger: v.danger === true, why: String(v.why ?? "").slice(0, 200) });
-        } catch { resolve(null); }
+        } catch { resolve(whyNoVerdict(null, "")); }
       },
     );
     child.stdin?.end(PROMPT(subject, text));

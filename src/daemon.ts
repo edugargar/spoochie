@@ -844,7 +844,8 @@ async function watch(t: T.Thread, m: T.Msg): Promise<boolean> {
   const started = Date.now();
   const v = await judge(t.subject, m.text);
   // The message waits for this before it reaches the session; the log says how long.
-  log("watch", t.id, v.verdict, `${Date.now() - started} ms`);
+  // The reason too when nothing was judged: "not logged in" is what the person has to fix.
+  log("watch", t.id, v.verdict, `${Date.now() - started} ms`, ...(v.verdict === "unchecked" ? [v.why] : []));
   m.offTopic = { verdict: v.verdict, why: v.why };
   const sender = T.otherSide(t, T.mySide(t, sessById(t.to.sessionId) ? t.to.sessionId : t.from.sessionId).sessionId);
   if (v.danger) {
