@@ -91,5 +91,5 @@ test("forget closes their spoochies and stops knowing them, and with no server t
   // And deletes them entirely, key included: not the same as --forget-key.
   expect(f).toContain("delete c.contacts![key]");
   // It is recorded in the log, which is where people look afterwards.
-  expect(f).toContain('Aud.record("confianza"');
+  expect(f).toContain('Aud.record("trust"');
 });
