@@ -100,8 +100,15 @@ export type Envelope = {
 export const CHUNK = 20 * 1024;
 const VALID_FID = /^[A-Za-z0-9_-]{1,32}$/;
 const safeName = (n: string) => n.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120) || "file";
-const PARTS = ".partes";
-const READY = ".listos.json";
+const PARTS = ".parts";
+const READY = ".ready.json";
+/** Their names up to 0.10. A file half received when the daemon was updated is finished
+ *  under the new names: `spoolPaths` moves what it finds. */
+const OLD_PARTS = ".partes", OLD_READY = ".listos.json";
+export function spoolPaths(id: string): { parts: string; ready: string } {
+  const dir = join(SPOOL, id);
+  return { parts: renamedFrom(join(dir, OLD_PARTS), join(dir, PARTS)), ready: renamedFrom(join(dir, OLD_READY), join(dir, READY)) };
+}
 
 const nowS = () => Math.floor(Date.now() / 1000);
 const fakeDate = () => nowS() - Math.floor(Math.random() * TWO_DAYS_S);
@@ -428,7 +435,8 @@ export class NostrBridge {
     const t = T.load(a.envelope.id);
     if (t && (t.transport !== "nostr" || t.nostr?.peer !== a.from || t.state === "closed")) return;
     if (!t && T.alreadySeen(a.envelope.id)) return;
-    const dir = join(SPOOL, a.envelope.id, PARTS, f.fid);
+    const spool = spoolPaths(a.envelope.id);
+    const dir = join(spool.parts, f.fid);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     writeFileSync(join(dir, String(f.n)), raw, { mode: 0o600 });
     const have = readdirSync(dir).filter(x => /^\d+$/.test(x)).length;
@@ -437,18 +445,18 @@ export class NostrBridge {
     for (let i = 0; i < f.total; i++) parts.push(readFileSync(join(dir, String(i))));
     const bytes = Buffer.concat(parts);
     rmSync(dir, { recursive: true, force: true });
-    try { rmdirSync(join(SPOOL, a.envelope.id, PARTS)); } catch {}
+    try { rmdirSync(spool.parts); } catch {}
     if (bytes.length !== f.size) { this.cb.log("nostr", "file rebuilt with a different size; dropped", f.name); return; }
     const dest = join(SPOOL, a.envelope.id, `${f.fid}-${safeName(f.name)}`);
     writeFileSync(dest, bytes, { mode: 0o600 });
-    const ready = join(SPOOL, a.envelope.id, READY);
+    const ready = spool.ready;
     const queue: string[] = existsSync(ready) ? JSON.parse(readFileSync(ready, "utf8")) : [];
     writeAtomic(ready, JSON.stringify([...queue, dest]));
     if (t) await this.deliverReady(t);
   }
 
   private async deliverReady(t: T.Thread) {
-    const ready = join(SPOOL, t.id, READY);
+    const ready = spoolPaths(t.id).ready;
     if (!existsSync(ready)) return;
     const paths: string[] = JSON.parse(readFileSync(ready, "utf8"));
     rmSync(ready, { force: true });

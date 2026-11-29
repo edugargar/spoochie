@@ -30,8 +30,7 @@ let retry: ReturnType<typeof setInterval> | null = null;
 
 function persist() {
   ensureDirs();
-  // `fallos` is the key already on users' disks: it stays.
-  const data = [...outbox].map(([key, b]) => ({ key, msgs: b.msgs, fallos: b.fails }));
+  const data = [...outbox].map(([key, b]) => ({ key, msgs: b.msgs, fails: b.fails }));
   try {
     if (data.length) writeAtomic(OUTBOX_FILE, JSON.stringify(data));
     else if (existsSync(OUTBOX_FILE)) unlinkSync(OUTBOX_FILE);
@@ -82,9 +81,10 @@ export function resume(send: Send): number {
   let n = 0;
   if (existsSync(OUTBOX_FILE)) {
     try {
-      for (const d of JSON.parse(readFileSync(OUTBOX_FILE, "utf8")) as { key: string; msgs: T.Msg[]; fallos?: number }[]) {
+      // `fallos` is what 0.10 called the failure count.
+      for (const d of JSON.parse(readFileSync(OUTBOX_FILE, "utf8")) as { key: string; msgs: T.Msg[]; fails?: number; fallos?: number }[]) {
         if (!d.msgs?.length || outbox.has(d.key)) continue;
-        outbox.set(d.key, { msgs: d.msgs, timer: null, fails: d.fallos ?? 0 });
+        outbox.set(d.key, { msgs: d.msgs, timer: null, fails: d.fails ?? d.fallos ?? 0 });
         n++;
       }
     } catch {}

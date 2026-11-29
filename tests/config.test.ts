@@ -57,7 +57,7 @@ test("a half-written config does not take your keys or your contacts with it", a
   const before = readFileSync(F, "utf8");
   Cfg.save(e);
   expect(readFileSync(F, "utf8")).toBe(before);
-  expect(existsSync(`${F}.nuevo`)).toBe(false);
+  expect(existsSync(`${F}.new`)).toBe(false);
 
   // Put it back as it was for the other tests in the file.
   writeFileSync(F, whole);

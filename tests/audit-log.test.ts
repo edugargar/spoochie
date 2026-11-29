@@ -89,7 +89,7 @@ test("a state file is written whole or not at all", async () => {
   writeAtomic(f, '{"a":2}');
   expect(JSON.parse(readFileSync(f, "utf8"))).toEqual({ a: 2 });
   // No temporary file is left behind.
-  expect(existsSync(`${f}.nuevo`)).toBe(false);
+  expect(existsSync(`${f}.new`)).toBe(false);
   // And the mode is still for you only: inside are inbox tokens and keys.
   const { statSync } = await import("node:fs");
   expect(statSync(f).mode & 0o077).toBe(0);
@@ -103,7 +103,7 @@ test("and no state file is written with a bare writeFileSync any more", async ()
   for (const f of ["config.ts", "threads.ts", "outbox.ts", "registry.ts"]) {
     const source = readFileSync(join(import.meta.dir, "..", "src", f), "utf8");
     for (const [i, l] of source.split("\n").entries()) {
-      if (/writeFileSync\(/.test(l) && !/\.nuevo|writeAtomic/.test(l)) suspects.push(`${f}:${i + 1}`);
+      if (/writeFileSync\(/.test(l) && !/\.new\b|writeAtomic/.test(l)) suspects.push(`${f}:${i + 1}`);
     }
   }
   expect(suspects).toEqual([]);
