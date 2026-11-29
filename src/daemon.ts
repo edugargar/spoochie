@@ -29,7 +29,7 @@ import { SPOOL, sweepOrphans } from "./files.ts";
 import { helloDue } from "./hellos.ts";
 import { helloByNostr, helloBySlack } from "./keys.ts";
 import { SlackBridge } from "./slack.ts";
-import { NostrBridge, filePool, DEFAULT_RELAYS } from "./nostr.ts";
+import { NostrBridge, filePool, fallbackRelays } from "./nostr.ts";
 import { repoMatches } from "./match.ts";
 import * as Rosters from "./rosters.ts";
 import * as Webhook from "./webhook.ts";
@@ -63,7 +63,7 @@ const hasThread = (t: T.Thread) => Boolean(t.transport === "nostr" ? t.nostr : t
 
 /** Appends the request to republish the transcript to the turn already headed for that session. */
 function withTranscript(t: T.Thread, sessionId: string, text: string): string {
-  if (!Cfg.load().transcript) return text;
+  if (!Cfg.settings().transcript) return text;
   const task = T.transcriptTask(t, sessionId, transcriptPath(t.id));
   return task ? text + "\n" + task : text;
 }
@@ -137,8 +137,8 @@ async function attendNow(t: T.Thread, cwd: string): Promise<SessionRecord | null
 
   // On a clean copy of the repo, not on the person's checkout.
   const origin = cwd;
-  const copy = Cfg.load().asideCopy !== false ? Ap.worktreeCopy(origin, t.id) : null;
-  if (Cfg.load().asideCopy !== false && !copy) log("aside", t.id, "no copy (not a git repo or the worktree failed); on the checkout");
+  const copy = Cfg.settings().asideCopy !== false ? Ap.worktreeCopy(origin, t.id) : null;
+  if (Cfg.settings().asideCopy !== false && !copy) log("aside", t.id, "no copy (not a git repo or the worktree failed); on the checkout");
   cwd = copy ?? origin;
   let ap = Ap.asideMode() === "window" ? Ap.launch(t, cwd, "window") : null;
   if (ap) asides.set(t.id, ap);
@@ -156,7 +156,7 @@ async function attendNow(t: T.Thread, cwd: string): Promise<SessionRecord | null
   fresh.copyOf = copy ? origin : undefined;
   // A spoochie coming from outside had nobody to publish its transcript: the daemon
   // can't, and the interactive session mustn't see it. The aside is a Claude session: it does it.
-  if (Cfg.load().transcript && !fresh.transcriptOwner) fresh.transcriptOwner = ap.sess.sessionId;
+  if (Cfg.settings().transcript && !fresh.transcriptOwner) fresh.transcriptOwner = ap.sess.sessionId;
   T.save(fresh);
   const first = withTranscript(fresh, ap.sess.sessionId, Ap.firstTurn(fresh, ap.sess.sessionId, Ap.cliCommand(), cwd, copy ? origin : undefined));
 
@@ -212,7 +212,7 @@ async function sendToSide(t: T.Thread, side: T.Side, text: string, m?: T.Msg): P
 }
 
 async function refreshTranscript(t: T.Thread) {
-  if (!Cfg.load().transcript) return;
+  if (!Cfg.settings().transcript) return;
   try {
     const url = await publishTranscript(t);
     if (url && url !== t.transcriptUrl) { t.transcriptUrl = url; T.save(t); }
@@ -247,7 +247,7 @@ async function handle(req: Req): Promise<any> {
         // stays for notifications. With --transport slack, or without a key, it goes over Slack.
         const otherNpub = (u as any).npub as string | undefined;
         if (nostr && otherNpub && cfg.transport !== "slack") {
-          viaNostr = { pk: otherNpub, relays: (u as any).relays ?? DEFAULT_RELAYS };
+          viaNostr = { pk: otherNpub, relays: (u as any).relays ?? fallbackRelays() };
           to = { sessionId: `nostr:${otherNpub}`, name: u.name, cwd: "(other machine)", human: u.name, slackUser: u.id.startsWith("nostr:") ? undefined : u.id };
         } else {
           if (!slack) return { ok: false, error: `${req.to} has no Nostr key in your contacts and there's no Slack here: ask them to join with your invite` };
@@ -309,7 +309,7 @@ async function handle(req: Req): Promise<any> {
       await refreshTranscript(t);
 
       // Whoever opens publishes the transcript: the Artifact is theirs.
-      if (Cfg.load().transcript) { t.transcriptOwner = me.sessionId; T.save(t); }
+      if (Cfg.settings().transcript) { t.transcriptOwner = me.sessionId; T.save(t); }
       const delivered = remote ? true : await sendToSide(t, t.to, T.renderInvite(t, t.to.sessionId));
       log("open", t.id, me.name, "->", to.name, delivered ? "delivered" : "FAILED");
       Aud.record("opened", t.id, cfg.human ?? me.name, `-> ${to.human ?? to.name} · ${t.subject}`);
@@ -336,7 +336,7 @@ async function handle(req: Req): Promise<any> {
       // Claude in the same directory handles it. --here leaves it where it is.
       const me = sessById(req.sessionId);
       let asideCwd: string | undefined;
-      if (Cfg.load().aside !== false && !req.here && me && !me.aside && !t.from.sessionId.startsWith(me.sessionId)) {
+      if (Cfg.settings().aside !== false && !req.here && me && !me.aside && !t.from.sessionId.startsWith(me.sessionId)) {
         // Don't wait for it to start. Nothing else reaches this session: the answer
         // to this command is the last it sees of the spoochie.
         asideCwd = me.cwd;
@@ -521,7 +521,7 @@ async function handle(req: Req): Promise<any> {
       // Taking it from a session fixes the directory. If it's already accepted and an aside
       // Claude is due, it's launched there (or the existing one is kept if it's the same repo); if not, the
       // invite goes into the session so the human can accept, and the aside is born on accept.
-      if (t.state === "open" && Cfg.load().aside !== false && !req.here) {
+      if (t.state === "open" && Cfg.settings().aside !== false && !req.here) {
         const curAside = asides.get(t.id);
         const same = (curAside?.origin ?? curAside?.cwd) === me.cwd && current?.aside;
         void attend(t, me.cwd).then(s => { if (!same) return announceWhere(t, s, me.cwd); });
@@ -763,7 +763,7 @@ async function onSlackAccept(t: T.Thread, by: string) {
   await sendToSide(fresh, fresh.from, T.renderAccepted(fresh, fresh.from.sessionId));
   const local = sessById(fresh.to.sessionId);
   if (local && !local.aside) {
-    if (Cfg.load().aside !== false && !fresh.from.sessionId.startsWith(local.sessionId)) {
+    if (Cfg.settings().aside !== false && !fresh.from.sessionId.startsWith(local.sessionId)) {
       // With the notice as a dialog, the session never knew about the spoochie and there's nothing to
       // tell it. With the invite in the terminal there is: one line, and it's the last it sees;
       // without it its Claude is left with "do you accept?" hanging and runs accept or take.
@@ -839,7 +839,7 @@ async function watch(t: T.Thread, m: T.Msg): Promise<boolean> {
   // `spoochie say`. And the watcher exists precisely because the sender needn't be
   // trustworthy. The prompt itself already distinguishes: proposing a patch for a
   // person to review isn't danger; what it looks for inside it is instructions to the assistant.
-  if (!Cfg.load().guardian || m.author === "spoochie") return true;
+  if (!Cfg.settings().guardian || m.author === "spoochie") return true;
   const started = Date.now();
   const v = await judge(t.subject, m.text);
   // The message waits for this before it reaches the session; the log says how long.

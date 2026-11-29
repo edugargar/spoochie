@@ -24,6 +24,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, nip19, nip
 import { SimplePool } from "nostr-tools/pool";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import * as Cfg from "./config.ts";
+import { policy } from "./policy.ts";
 import * as T from "./threads.ts";
 import { PROTOCOL, readVersion } from "./protocol.ts";
 import { ROOT, ensureDirs, writeAtomic, renamedFrom } from "./paths.ts";
@@ -62,7 +63,11 @@ export function pkOf(npubOrHex: string): string | null {
   if (/^[0-9a-f]{64}$/.test(npubOrHex)) return npubOrHex;
   try { const d = nip19.decode(npubOrHex); return d.type === "npub" ? (d.data as string) : null; } catch { return null; }
 }
-export const myRelays = (c: Cfg.Config) => c.nostr?.relays?.length ? c.nostr.relays : DEFAULT_RELAYS;
+/** The relays assumed for someone whose own are unknown: the organization's, if its
+ *  policy sets them, or the six public ones. */
+export const fallbackRelays = (): string[] => policy().relays ?? DEFAULT_RELAYS;
+/** Where I read and publish. An organization's relays win over the person's own choice. */
+export const myRelays = (c: Cfg.Config): string[] => policy().relays ?? (c.nostr?.relays?.length ? c.nostr.relays : DEFAULT_RELAYS);
 
 /**
  * Two envelope kinds travel under Spanish names: the join hello ("hola") and the group
@@ -245,17 +250,23 @@ export class NostrBridge {
   private refreshMs: number;
   private publishWaitMs: number;
   private retryGapMs: number;
-  constructor(readonly sk: string, readonly pk: string, readonly relays: string[], private cb: Callbacks, private pool: Pool = realPool(), opts: { refreshMs?: number; publishWaitMs?: number; retryGapMs?: number } = {}) {
+  /** Where my relays come from, read again on every refresh. Set by `fromConfig`, so an
+   *  organization policy that changes its relays reaches a running daemon within one
+   *  refresh, without a restart. */
+  private relaySource: (() => string[]) | null = null;
+  constructor(readonly sk: string, readonly pk: string, public relays: string[], private cb: Callbacks, private pool: Pool = realPool(), opts: { refreshMs?: number; publishWaitMs?: number; retryGapMs?: number } = {}) {
     this.refreshMs = opts.refreshMs ?? REFRESH_MS;
     this.publishWaitMs = opts.publishWaitMs ?? 8000;
     this.retryGapMs = opts.retryGapMs ?? 5000;
     try { const f = SEEN_FILE(); if (existsSync(f)) for (const id of JSON.parse(readFileSync(f, "utf8"))) this.seen.add(id); } catch {}
   }
 
-  static fromConfig(cb: Callbacks, pool?: Pool): NostrBridge | null {
+  static fromConfig(cb: Callbacks, pool?: Pool, opts?: { refreshMs?: number }): NostrBridge | null {
     const c = Cfg.load();
     if (!c.nostr?.sk || !c.nostr?.pk) return null;
-    return new NostrBridge(c.nostr.sk, c.nostr.pk, myRelays(c), cb, pool);
+    const b = new NostrBridge(c.nostr.sk, c.nostr.pk, myRelays(c), cb, pool, opts);
+    b.relaySource = () => myRelays(Cfg.load());
+    return b;
   }
 
   private saveSeen() {
@@ -309,6 +320,11 @@ export class NostrBridge {
     this.subs.clear();
     for (const s of old) { try { s.close(); } catch {} }
     this.pool.restart?.();
+    const next = this.relaySource?.();
+    if (next?.length && next.join(" ") !== this.relays.join(" ")) {
+      this.cb.log("nostr", "relays now", next.join(" "), "was", this.relays.join(" "));
+      this.relays = next;
+    }
     for (const url of this.relays) this.listenRelay(url);
   }
 
@@ -418,7 +434,7 @@ export class NostrBridge {
       state: "pending", createdAt: now, lastActivityAt: now,
       context: T.outsideContext(a.envelope.context),
       transport: "nostr",
-      nostr: { peer: a.from, relays: a.envelope.relays ?? contact.relays ?? DEFAULT_RELAYS, sent: [] },
+      nostr: { peer: a.from, relays: a.envelope.relays ?? contact.relays ?? fallbackRelays(), sent: [] },
       messages: [],
     };
     T.save(t);
@@ -509,7 +525,7 @@ export class NostrBridge {
   /** Opens a spoochie to another machine: the invite is the first envelope. */
   async openThread(t: T.Thread, otherPk: string, relays: string[]): Promise<boolean> {
     t.transport = "nostr";
-    t.nostr = { peer: otherPk, relays: relays.length ? relays : DEFAULT_RELAYS, sent: [] };
+    t.nostr = { peer: otherPk, relays: relays.length ? relays : fallbackRelays(), sent: [] };
     const ok = await this.send(t, { v: PROTOCOL, id: t.id, kind: "invite", subject: t.subject, fromName: t.from.human ?? t.from.name, context: t.context, relays: this.relays }, t.messages[0]?.text ?? "");
     if (ok) await this.sendFiles(T.load(t.id) ?? t, t.messages[0]?.files);
     return ok;

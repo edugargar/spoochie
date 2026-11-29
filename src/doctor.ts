@@ -11,6 +11,7 @@ import { ROOT, SESSIONS_DIR, THREADS_DIR, DAEMON_SOCK, DAEMON_LOCK, OUTBOX_FILE 
 import { liveSessions, loosePermissions } from "./registry.ts";
 import * as Cfg from "./config.ts";
 import type { SlackReply } from "./slack.ts";
+import { readPolicy, type PolicyState } from "./policy.ts";
 import { isMarker } from "./keychain.ts";
 import * as T from "./threads.ts";
 import * as Des from "./strangers.ts";
@@ -100,10 +101,12 @@ export async function check(): Promise<Check[]> {
     detail: `${open.length} live, ${T.all().length} in total on this machine`,
   });
 
+  out.push(policyLine(readPolicy()));
+  const eff = Cfg.settings();
   out.push({
-    ok: c.guardian ? "warn" : true,
+    ok: eff.guardian ? "warn" : true,
     what: "topic watcher",
-    detail: c.guardian
+    detail: eff.guardian
       ? "on: costs one Haiku call per message received, paid by the receiver"
       : "off",
   });
@@ -199,6 +202,15 @@ export function eraseSetting(c: Cfg.Config): Check {
     what: "delete on close",
     detail: c.eraseOnClose === false ? `off: conversations stay ${c.slack ? "on disk and in Slack" : "on disk"}` : `on: closing deletes it ${where}`,
   };
+}
+
+/** The organization's policy file: absent is fine, broken is a FAIL, because a fleet
+ *  that meant to keep the watcher on or use its own relays is not doing so. */
+export function policyLine(s: PolicyState): Check {
+  if (s.state === "none") return { ok: true, what: "organization policy", detail: `none (${s.path})` };
+  if (s.state === "invalid") return { ok: false, what: "organization policy", detail: `${s.path} is ignored: ${s.why}` };
+  const set = Object.entries(s.policy).map(([k, v]) => `${k} ${Array.isArray(v) ? v.join(", ") : v}`).join("; ");
+  return { ok: true, what: "organization policy", detail: `${s.path}: ${set || "sets nothing"}` };
 }
 
 export function claudeCheck(daemonPath: string | null, find: (dirs: string[]) => string | null): Check | null {

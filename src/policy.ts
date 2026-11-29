@@ -1,0 +1,101 @@
+/**
+ * An organization's policy: one JSON file an administrator puts on every machine (by
+ * MDM, Ansible, an install script), outside any person's home. What it sets wins over
+ * the person's own config.json, so a team can run its own relays and keep the topic
+ * watcher on without asking each person to type a command.
+ *
+ *   macOS   /Library/Application Support/spoochie/policy.json
+ *   Linux   /etc/spoochie/policy.json
+ *   any     SPOOCHIE_POLICY=<path> points somewhere else (tests, a trial)
+ *
+ *   { "relays": ["wss://relay.example.org"], "guardian": true, "aside": true, "transcript": false }
+ *
+ * Every key is optional. A key the file leaves out keeps the person's choice.
+ * The person's own values stay in their config.json untouched, so removing the
+ * policy brings them back. docs/CONFIGURATION.md lists every key.
+ */
+import { readFileSync, statSync } from "node:fs";
+
+export type Policy = {
+  /** The relays everyone reads and publishes on, and the ones assumed for a contact whose relays are unknown. */
+  relays?: string[];
+  /** The topic watcher (guardian.ts). */
+  guardian?: boolean;
+  /** The read-only Claude that answers on a clean copy of the repo (aside.ts). */
+  aside?: boolean;
+  /** Publishing a conversation's transcript as an Artifact. */
+  transcript?: boolean;
+};
+
+export type PolicyState =
+  | { state: "none"; path: string }
+  | { state: "ok"; path: string; policy: Policy }
+  | { state: "invalid"; path: string; why: string };
+
+/** Relays must be wss. ws:// is allowed only to this machine, for a relay under test. */
+const RELAY = /^(wss:\/\/[^\s/]+(\/\S*)?|ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?)$/;
+const MAX_RELAYS = 8;
+
+export function policyPath(): string {
+  const custom = process.env.SPOOCHIE_POLICY;
+  if (custom) return custom;
+  return process.platform === "darwin" ? "/Library/Application Support/spoochie/policy.json" : "/etc/spoochie/policy.json";
+}
+
+/** Checks a parsed policy. Unknown keys are an error: a typo such as "gaurdian" must not
+ *  silently leave the watcher off on a whole fleet. */
+export function parsePolicy(j: unknown): { policy: Policy } | { why: string } {
+  if (!j || typeof j !== "object" || Array.isArray(j)) return { why: "it is not a JSON object" };
+  const p: Policy = {};
+  for (const [k, v] of Object.entries(j)) {
+    if (k === "relays") {
+      if (!Array.isArray(v) || !v.length || v.length > MAX_RELAYS) return { why: `relays must be a list of 1 to ${MAX_RELAYS} URLs` };
+      const bad = v.find(u => typeof u !== "string" || !RELAY.test(u));
+      if (bad !== undefined) return { why: `relay ${JSON.stringify(bad)} is not a wss:// URL` };
+      p.relays = v as string[];
+    } else if (k === "guardian" || k === "aside" || k === "transcript") {
+      if (typeof v !== "boolean") return { why: `${k} must be true or false` };
+      p[k] = v;
+    } else if (k !== "$comment") {
+      return { why: `unknown key ${JSON.stringify(k)}` };
+    }
+  }
+  return { policy: p };
+}
+
+let cache: { path: string; mtimeMs: number; size: number; state: PolicyState } | null = null;
+
+/** The policy as it is on disk now. Re-read only when the file changes, so a daemon picks
+ *  up a new policy without a restart and a hot path pays for one stat. */
+export function readPolicy(): PolicyState {
+  const path = policyPath();
+  let st: { mtimeMs: number; size: number };
+  try { st = statSync(path); } catch { cache = null; return { state: "none", path }; }
+  if (cache && cache.path === path && cache.mtimeMs === st.mtimeMs && cache.size === st.size) return cache.state;
+  let state: PolicyState;
+  try {
+    const r = parsePolicy(JSON.parse(readFileSync(path, "utf8")));
+    state = "why" in r ? { state: "invalid", path, why: r.why } : { state: "ok", path, policy: r.policy };
+  } catch (e) {
+    state = { state: "invalid", path, why: e instanceof SyntaxError ? "it does not parse as JSON" : String((e as Error).message ?? e) };
+  }
+  cache = { path, mtimeMs: st.mtimeMs, size: st.size, state };
+  return state;
+}
+
+/** Just the rules. An invalid file sets nothing; `doctor` reports it as a FAIL. */
+export function policy(): Policy {
+  const s = readPolicy();
+  return s.state === "ok" ? s.policy : {};
+}
+
+/** What to tell a person who just changed a setting the policy decides. Their value is
+ *  saved, so it applies again if the policy goes away, but it does nothing meanwhile. */
+export function overriddenNotice(keys: (keyof Policy)[]): string | null {
+  const s = readPolicy();
+  if (s.state !== "ok") return null;
+  const set = keys.filter(k => s.policy[k] !== undefined);
+  if (!set.length) return null;
+  const shown = set.map(k => `${k} = ${JSON.stringify(s.policy[k])}`).join(", ");
+  return `spoochie: your organization's policy (${s.path}) sets ${shown}. Your choice is saved, but the policy wins while that file is there.`;
+}

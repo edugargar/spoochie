@@ -241,3 +241,40 @@ test("if a relay forgets the subscription without hanging up, the bridge asks ag
   expect(hellos.filter(h => h === "after forgetting")).toHaveLength(1);
   bridge.close(); mute.close();
 }, deadline(30000));
+
+test("when the organization moves its relays, a running bridge follows on its next refresh", async () => {
+  const { writeFileSync, utimesSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const N = await import("../src/nostr.ts");
+  const Cfg = await import("../src/config.ts");
+  const first = testRelay(), second = testRelay();
+  const file = join(process.env.SPOOCHIE_HOME!, "policy-relays.json");
+  const before = process.env.SPOOCHIE_POLICY;
+  const put = (url: string, s: number) => { writeFileSync(file, JSON.stringify({ relays: [url] })); const t = new Date(Date.now() + s * 1000); utimesSync(file, t, t); };
+  put(first.url, 1);
+  process.env.SPOOCHIE_POLICY = file;
+  try {
+    const c = Cfg.load();
+    const me = N.myKeys(c);
+    Cfg.save(c);
+    const ana = N.myKeys({} as any);
+    const hellos: string[] = [];
+    const bridge = N.NostrBridge.fromConfig({
+      onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {},
+      onHello: async (_de, _env, name) => { hellos.push(name); }, log: () => {},
+    }, N.realPool(), { refreshMs: 700 })!;
+    expect(bridge.relays).toEqual([first.url]);
+    bridge.listen();
+
+    put(second.url, 2);
+    expect(await until(() => bridge.relays[0] === second.url, 10000)).toBe(true);
+    await sleep(400);
+    const { wrap } = N.wrapEnvelope(ana.sk, me.pk, { v: 1, id: "hola", kind: "hola", fromName: "moved" }, "moved");
+    await Promise.all(N.realPool().publish([second.url], wrap));
+    expect(await until(() => hellos.includes("moved"), 10000)).toBe(true);
+    bridge.close();
+  } finally {
+    process.env.SPOOCHIE_POLICY = before;
+    first.close(); second.close();
+  }
+}, deadline(40000));

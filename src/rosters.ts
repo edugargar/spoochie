@@ -10,7 +10,7 @@ import { join } from "node:path";
 import * as Cfg from "./config.ts";
 import * as G from "./groups.ts";
 import { ROOT, ensureDirs } from "./paths.ts";
-import { DEFAULT_RELAYS, myRelays } from "./nostr.ts";
+import { fallbackRelays, myRelays } from "./nostr.ts";
 import type { Decision } from "./keys.ts";
 
 type Log = (...a: unknown[]) => void;
@@ -74,7 +74,7 @@ export function admitFromHello(c: Cfg.Config, d: Decision, from: string, hello: 
 export function relaysFor(c: Cfg.Config, np: string, known?: string[]): string[] {
   if (known?.length) return known;
   const theirs = Cfg.contactByNpub(c, np)?.relays;
-  return theirs?.length ? theirs : DEFAULT_RELAYS;
+  return theirs?.length ? theirs : fallbackRelays();
 }
 
 const SEND_AT_ONCE = 10;
