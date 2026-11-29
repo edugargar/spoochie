@@ -6,6 +6,10 @@ on:
     tags: ["v*"]
 permissions:
   contents: write
+  # Signed build provenance: GitHub's OIDC token proves which workflow, commit and tag
+  # built each binary, and anyone can check it with `gh attestation verify`.
+  id-token: write
+  attestations: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -32,6 +36,14 @@ jobs:
             bun build --compile --target=bun-$t src/cli.ts --outfile dist/spoochie-$t
           done
           (cd dist && sha256sum spoochie-* > SHA256SUMS && cat SHA256SUMS)
+      # SHA256SUMS sits in the same release as the binaries, so it only proves the download
+      # was not damaged. The attestation proves this repository's workflow built them from
+      # this tag's commit, which is what someone deciding to trust a binary needs.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/spoochie-*
+            dist/SHA256SUMS
       - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           files: |

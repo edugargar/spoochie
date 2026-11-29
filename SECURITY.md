@@ -88,6 +88,13 @@ first envelope from a Slack id nobody has heard from (its key is pinned on sight
 
 ## Advisories
 
+- **0.10.0** (2026-11-29). A stranger who knew your Nostr public key could get into your
+  contacts without an invite or a code, by sending a join hello whose nonce was
+  `constructor`, `toString` or another property every JavaScript object has: the invite
+  lookup read Object's property and counted it as a live invite. A contact could also
+  stop your daemon on demand with a group id of `constructor`. Both are in 0.9.11 and
+  earlier. Update to 0.10.0 or later, then run `spoochie contacts` and remove anyone you
+  did not invite with `spoochie forget @<name>`.
 - **0.9.8** (2026-09-07). Key exchange accepted unauthenticated hello (`hola`) messages: over
   Nostr from any key claiming a Slack id, over Slack from anyone holding the bot
   token. An attacker could bind their key to a contact's name and receive that
@@ -99,10 +106,31 @@ first envelope from a Slack id nobody has heard from (its key is pinned on sight
   Rotate the token in the Slack app if an old invitation may have reached anyone
   outside the team.
 
+## Verifying a release binary
+
+The SessionStart hook downloads a binary only when Bun is not installed, and checks it
+against the `SHA256SUMS` of the same release before running it. That catches a damaged
+download, not a tampered release, because both files come from the same place.
+
+From 0.10.2 on, every binary and `SHA256SUMS` carry a build provenance attestation,
+signed through GitHub's OIDC token. It proves that this repository's release workflow
+built the file from the tagged commit. To check one by hand:
+
+```sh
+gh attestation verify spoochie-darwin-arm64 --repo edugargar/spoochie
+```
+
+A file that did not come out of that workflow fails the check. An organization that
+installs the binary itself (MDM, an internal mirror) should run this before rolling a
+version out.
+
 ## What CI checks on every push
 
+- Strict TypeScript (`bun run typecheck`) and Biome (`bun run lint`) over the source,
+  scripts and tests.
 - The test suite on Linux and macOS, including two real daemons talking over a
-  directory that stands in for the relays.
+  directory that stands in for the relays, and on Linux the keychain against a real
+  GNOME Keyring and the systemd unit through `systemd-analyze verify`.
 - `scripts/leaks.ts`: no real Slack ids, tokens, private keys, 64-hex keys, or emails
   outside a short domain list, in the tree, in commit messages, or as author/committer.
   Plus a private word list (a repository secret) that this file will not reproduce.
