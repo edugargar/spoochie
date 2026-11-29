@@ -167,8 +167,9 @@ export async function check(): Promise<Check[]> {
   {
     // What the hook prints goes into THAT session's context and stays there; if
     // it failed and the person restarted, without this there's no way to find out later.
-    const p = join(ROOT, "arranque.txt");
-    const result = lastStart(existsSync(p) ? readFileSync(p, "utf8") : null);
+    // `arranque.txt` is the name a hook from 0.10 or earlier wrote; it is read until the next start.
+    const p = [join(ROOT, "startup.txt"), join(ROOT, "arranque.txt")].find(f => existsSync(f));
+    const result = lastStart(p ? readFileSync(p, "utf8") : null);
     if (result) out.push(result);
   }
 
@@ -196,9 +197,9 @@ export function claudeCheck(daemonPath: string | null, find: (dirs: string[]) =>
 /** What the SessionStart hook left written the last time it ran. */
 export function lastStart(text: string | null): Check | null {
   if (!text?.trim()) return null;
-  // "fallo" is what startup.ts writes to disk: it's a stored value, not text to translate.
+  // "failed" is what hooks/session-start.sh writes; "fallo" is what it wrote up to 0.10.
   const [when, status, detail] = text.trim().split("\n")[0].split("\t");
-  if (status !== "fallo") return { ok: true, what: "last hook start", detail: `${detail ?? "no detail"} (${when})` };
+  if (status !== "failed" && status !== "fallo") return { ok: true, what: "last hook start", detail: `${detail ?? "no detail"} (${when})` };
   return { ok: false, what: "last hook start", detail: `${detail ?? "failed with no detail"} (${when})` };
 }
 

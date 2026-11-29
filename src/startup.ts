@@ -21,8 +21,12 @@ const HERE = dirname(fileURLToPath(import.meta.url));
  *  the executable is spoochie itself and the daemon starts as a subcommand. */
 export const COMPILED = import.meta.path.includes("$bunfs");
 
-// The file name on disk stays Spanish: older daemons and `doctor` read it.
-export const HEARTBEAT = join(ROOT, "latido");
+export const HEARTBEAT = join(ROOT, "heartbeat");
+/** Its name up to 0.10. A 0.10 daemon still running after the update keeps writing it, and
+ *  that is how the new CLI learns the daemon is behind and restarts it. */
+const OLD_HEARTBEAT = join(ROOT, "latido");
+/** The heartbeat to read: the new one if this version's daemon has written it. */
+const heartbeatFile = () => existsSync(HEARTBEAT) ? HEARTBEAT : OLD_HEARTBEAT;
 export const HEARTBEAT_MS = 20_000;
 export const LABEL = "dev.spoochie.spoochied";
 
@@ -44,17 +48,19 @@ export function beat(version: string = VERSION) {
     if (!existsSync(HEARTBEAT) || readFileSync(HEARTBEAT, "utf8") !== version) writeFileSync(HEARTBEAT, version, { mode: 0o600 });
     const now = new Date();
     utimesSync(HEARTBEAT, now, now);
+    // The old one would otherwise be read as a stale daemon if this file is ever lost.
+    if (existsSync(OLD_HEARTBEAT)) unlinkSync(OLD_HEARTBEAT);
   } catch {}
 }
 
 /** Version of the daemon writing the heartbeat, or null if there is none or it predates 0.9.1 (empty heartbeat). */
 export function heartbeatVersion(): string | null {
-  try { return readFileSync(HEARTBEAT, "utf8").trim() || null; } catch { return null; }
+  try { return readFileSync(heartbeatFile(), "utf8").trim() || null; } catch { return null; }
 }
 
 /** Seconds since the last heartbeat, or null if there never was one. */
 export function heartbeatAge(): number | null {
-  try { return (Date.now() - statSync(HEARTBEAT).mtimeMs) / 1000; } catch { return null; }
+  try { return (Date.now() - statSync(heartbeatFile()).mtimeMs) / 1000; } catch { return null; }
 }
 
 const plistPath = () => join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);

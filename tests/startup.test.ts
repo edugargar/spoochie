@@ -40,6 +40,19 @@ test("the heartbeat carries the daemon version, and doctor compares it with the 
   expect(heartbeatVersion()).toBeNull();
 });
 
+test("a 0.10 daemon still writing `latido` is read, and the first new beat removes it", async () => {
+  const { beat, heartbeatVersion, HEARTBEAT } = await import("../src/startup.ts");
+  const { ROOT } = await import("../src/paths.ts");
+  const { writeFileSync, existsSync, rmSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  rmSync(HEARTBEAT, { force: true });
+  writeFileSync(join(ROOT, "latido"), "0.10.0");
+  expect(heartbeatVersion()).toBe("0.10.0");
+  beat("0.11.0");
+  expect(heartbeatVersion()).toBe("0.11.0");
+  expect(existsSync(join(ROOT, "latido"))).toBe(false);
+});
+
 test("a loose daemon older than the plugin is detected and stopped, waiting for it to release the lock", async () => {
   const { stopDaemon, daemonBehind, pidAlive, beat, HEARTBEAT } = await import("../src/startup.ts");
   const { DAEMON_LOCK } = await import("../src/paths.ts");
