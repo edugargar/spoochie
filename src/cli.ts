@@ -568,9 +568,11 @@ async function main() {
   if (cmd === "forget") {
     const who = (rest[0] ?? "").replace(/^@/, "");
     if (!who) { console.error('usage:  spoochie forget @sam [--reason "left the team"]'); process.exit(2); return; }
-    const r = await rpc({ op: "olvidar", sessionId: (() => { try { return whoAmI().sessionId; } catch { return undefined; } })(), quien: who, motivo: flag(rest, "reason", "motivo") });
+    const r = await rpc({ op: "forget", sessionId: (() => { try { return whoAmI().sessionId; } catch { return undefined; } })(), who, reason: flag(rest, "reason", "motivo") });
     if (r?.ok === false) { console.error(`spoochie: ${r.error}`); process.exit(1); return; }
-    console.log(`${r.quien} is no longer in your contacts${r.cerrados.length ? `, and ${r.cerrados.length} spoochie(s) were closed: ${r.cerrados.join(", ")}` : ""}.`);
+    // `quien` and `cerrados` are what a daemon one version older answers with.
+    const closed: string[] = r.closed ?? r.cerrados ?? [];
+    console.log(`${r.who ?? r.quien} is no longer in your contacts${closed.length ? `, and ${closed.length} spoochie(s) were closed: ${closed.join(", ")}` : ""}.`);
     console.log(`Whatever they send from now on is dropped: an envelope from an id that is not in the contacts does not get in.`);
     console.log(`With no server there is no team-wide revocation: each machine drops whoever it wants from its own.`);
     return;
@@ -896,17 +898,17 @@ async function main() {
         const group = `g${Date.now().toString(36)}`;
         const opened: string[] = [];
         for (const d of targets) {
-          const r = await rpc({ op: "open", sessionId: me.sessionId, to: d, subject, body, files: fileList(rest), context: autoContext(me.cwd), grupo: group });
+          const r = await rpc({ op: "open", sessionId: me.sessionId, to: d, subject, body, files: fileList(rest), context: autoContext(me.cwd), group });
           if (r?.ok) { opened.push(`${r.id} -> ${d}`); }
           else console.error(`${d}: ${r?.error ?? "could not open"}`);
         }
         if (!opened.length) process.exit(1);
-        console.log(JSON.stringify({ ok: true, grupo: group, abiertos: opened }, null, 2));
+        console.log(JSON.stringify({ ok: true, group, opened }, null, 2));
         console.log(`\nThese are ${opened.length} 1:1 tunnels, not a channel: each person sees only their own and accepts on their own.`);
         console.log(`Answers reach you tagged with the group. To close them all:  spoochie close --group ${group}`);
         break;
       }
-      const r = await rpc({ op: "open", sessionId: me.sessionId, to, subject, body, files: fileList(rest), context: autoContext(me.cwd), seguir: flag(rest, "follow", "seguir") });
+      const r = await rpc({ op: "open", sessionId: me.sessionId, to, subject, body, files: fileList(rest), context: autoContext(me.cwd), follow: flag(rest, "follow", "seguir") });
       out(r);
       // The daemon builds the HTML but cannot publish it: Artifact is a tool of the
       // Claude session, not of a standalone process. So it is asked for here, because
@@ -921,12 +923,14 @@ async function main() {
     }
     case "take":
     case "accept": {
-      const r = await rpc({ op: cmd, sessionId: whoAmI().sessionId, id: rest[0], by: Cfg.load().human, aqui: has(rest, "here", "aqui") });
+      const r = await rpc({ op: cmd, sessionId: whoAmI().sessionId, id: rest[0], by: Cfg.load().human, here: has(rest, "here", "aqui") });
       out(r);
-      if (r?.ok && r.aparte) {
-        console.log(r.ventana
-          ? `An aside Claude handles it in a NEW terminal WINDOW, in ${r.aparte}. Nothing more from this spoochie reaches this session: do nothing, carry on with your work.`
-          : `An aside Claude handles it in the background in ${r.aparte}. Nothing more from this spoochie reaches this session. It shows in Slack and with  spoochie show ${rest[0]}.`);
+      // `aparte` and `ventana` are what a daemon one version older answers with.
+      const aside = r?.aside ?? r?.aparte, inWindow = r?.window ?? r?.ventana;
+      if (r?.ok && aside) {
+        console.log(inWindow
+          ? `An aside Claude handles it in a NEW terminal WINDOW, in ${aside}. Nothing more from this spoochie reaches this session: do nothing, carry on with your work.`
+          : `An aside Claude handles it in the background in ${aside}. Nothing more from this spoochie reaches this session. It shows in Slack and with  spoochie show ${rest[0]}.`);
       }
       break;
     }
@@ -945,10 +949,12 @@ async function main() {
       out(r);
       // Over Nostr there is no Slack thread: the aside of a Nostr spoochie read "go out to
       // Slack" and told its person the message had gone somewhere it never goes.
-      const where = r?.transporte === "nostr" ? "over Nostr" : "to Slack";
-      if (r?.delivered === "publicado") console.log(`Sent ${where === "to Slack" ? "in the Slack thread" : "over Nostr, encrypted"}. The other side's answer will reach you here as one more turn; there is nothing to do.`);
-      else if (r?.delivered === "encolado") console.log(`Queued: it goes out ${where} in a few seconds. If it failed, I would tell you right here. Don't treat it as stuck.`);
-      else if (r?.delivered === "retenido") console.log("Held by the other side's guardian until their person releases it.");
+      // A daemon one version older answers `transporte`, and "publicado", "encolado", "retenido".
+      const where = (r?.transport ?? r?.transporte) === "nostr" ? "over Nostr" : "to Slack";
+      const delivered = ({ publicado: "published", encolado: "queued", retenido: "held" } as Record<string, string>)[r?.delivered] ?? r?.delivered;
+      if (delivered === "published") console.log(`Sent ${where === "to Slack" ? "in the Slack thread" : "over Nostr, encrypted"}. The other side's answer will reach you here as one more turn; there is nothing to do.`);
+      else if (delivered === "queued") console.log(`Queued: it goes out ${where} in a few seconds. If it failed, I would tell you right here. Don't treat it as stuck.`);
+      else if (delivered === "held") console.log("Held by the other side's guardian until their person releases it.");
       break;
     }
     case "patch": {
@@ -977,7 +983,7 @@ async function main() {
     case "close": {
       const group = flag(rest, "group", "grupo");
       if (group) {
-        const r = await rpc({ op: "close-grupo", sessionId: whoAmI().sessionId, grupo: group, reason: flag(rest, "reason") });
+        const r = await rpc({ op: "close-group", sessionId: whoAmI().sessionId, group, reason: flag(rest, "reason") });
         out(r);
         break;
       }
@@ -1021,10 +1027,13 @@ async function main() {
       if (!q) { console.error("search for what?\n" + USAGE); process.exit(2); }
       const r = await rpc({ op: "search", q });
       if (!r.hits.length) { console.log(`(nothing with "${q}")`); break; }
+      // A daemon one version older answers with the 0.10 field names, and `where` in Spanish.
+      const OLD_WHERE: Record<string, string> = { asunto: "subject", mensaje: "message", rama: "branch" };
       for (const h of r.hits) {
-        console.log(`${h.id}  ${h.cuando}  ${h.state.padEnd(7)} ${h.con}`);
-        console.log(`      "${h.subject}"${h.rama ? `  [${h.rama}]` : ""}  (matches in the ${h.donde})`);
-        if (h.extracto) console.log(`      ${h.extracto}`);
+        const where = h.where ?? OLD_WHERE[h.donde] ?? h.donde, branch = h.branch ?? h.rama, snippet = h.snippet ?? h.extracto;
+        console.log(`${h.id}  ${h.when ?? h.cuando}  ${h.state.padEnd(7)} ${h.with ?? h.con}`);
+        console.log(`      "${h.subject}"${branch ? `  [${branch}]` : ""}  (matches in the ${where})`);
+        if (snippet) console.log(`      ${snippet}`);
         if (h.transcript) console.log(`      ${h.transcript}`);
       }
       break;

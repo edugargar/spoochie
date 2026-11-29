@@ -34,6 +34,7 @@ import { NostrBridge, filePool, pkOf, DEFAULT_RELAYS } from "./nostr.ts";
 import { repoMatches } from "./match.ts";
 import * as Rosters from "./rosters.ts";
 import * as Webhook from "./webhook.ts";
+import { fromOlderCli, type Req } from "./requests.ts";
 
 /** With a fixed 20s tick, every hop through the tunnel ate up to 20s of waiting and a
  *  6-message conversation piled up two minutes of nothing. While a spoochie is open it
@@ -54,7 +55,6 @@ function alreadyRunning(): boolean {
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
-type Req = { op: string; [k: string]: any };
 
 let slack: SlackBridge | null = null;
 let nostr: NostrBridge | null = null;
@@ -226,7 +226,7 @@ async function handle(req: Req): Promise<any> {
       return { ok: true, pid: process.pid, slack: Boolean(slack), nostr: Boolean(nostr) };
 
     case "sessions":
-      return { ok: true, sessions: liveSessions().map(s => ({ sessionId: s.sessionId, name: s.name, cwd: s.cwd, aparte: s.aparte })) };
+      return { ok: true, sessions: liveSessions().map(s => ({ sessionId: s.sessionId, name: s.name, cwd: s.cwd, aside: s.aparte })) };
 
     case "open": {
       const me = sessById(req.sessionId);
@@ -267,11 +267,11 @@ async function handle(req: Req): Promise<any> {
       // the text was deleted on purpose and won't come back through the back door. What
       // the receiver gains is knowing they don't start from scratch.
       let follows: { id: string; subject: string; closedAt?: number; closeReason?: string } | null = null;
-      if (req.seguir) {
-        const old = T.load(String(req.seguir));
-        if (!old) return { ok: false, error: `there's no spoochie ${req.seguir} on this machine` };
+      if (req.follow) {
+        const old = T.load(String(req.follow));
+        if (!old) return { ok: false, error: `there's no spoochie ${req.follow} on this machine` };
         if (!T.isParty(old, req.sessionId) && old.from.sessionId !== req.sessionId && old.to.sessionId !== req.sessionId) {
-          return { ok: false, error: `spoochie ${req.seguir} isn't yours` };
+          return { ok: false, error: `spoochie ${req.follow} isn't yours` };
         }
         follows = { id: old.id, subject: old.subject, closedAt: old.closedAt, closeReason: old.closeReason };
       }
@@ -284,7 +284,7 @@ async function handle(req: Req): Promise<any> {
         id: T.newId(),
         subject: req.subject ?? (follows ? follows.subject : undefined),
         sigue: follows?.id,
-        grupo: req.grupo,
+        grupo: req.group,
         from: { sessionId: me.sessionId, name: me.name, cwd: me.cwd, human: cfg.human, slackUser: cfg.slack?.userId },
         to,
         state: "pending",
@@ -337,7 +337,7 @@ async function handle(req: Req): Promise<any> {
       // Claude in the same directory handles it. --here leaves it where it is.
       const me = sessById(req.sessionId);
       let asideCwd: string | undefined;
-      if (Cfg.load().aparte !== false && !req.aqui && me && !me.aparte && !t.from.sessionId.startsWith(me.sessionId)) {
+      if (Cfg.load().aparte !== false && !req.here && me && !me.aparte && !t.from.sessionId.startsWith(me.sessionId)) {
         // Don't wait for it to start. Nothing else reaches this session: the answer
         // to this command is the last it sees of the spoochie.
         asideCwd = me.cwd;
@@ -345,7 +345,7 @@ async function handle(req: Req): Promise<any> {
       }
       await refreshTranscript(t);
       log("accept", t.id, "by", t.acceptedBy, asideCwd ? `aside in ${asideCwd}` : "here");
-      return { ok: true, id: t.id, state: t.state, aparte: asideCwd, ventana: asideCwd ? Ap.asideMode() === "window" : undefined };
+      return { ok: true, id: t.id, state: t.state, aside: asideCwd, window: asideCwd ? Ap.asideMode() === "window" : undefined };
     }
 
     case "say": {
@@ -374,18 +374,18 @@ async function handle(req: Req): Promise<any> {
 
       const other = T.otherSide(t, req.sessionId);
       // "delivered" has to be a checked fact, not the intention to send.
-      // When it goes out over Slack the send is delayed, so it says "encolado" (queued):
+      // When it goes out over Slack the send is delayed, so it says "queued":
       // saying "delivered" before it goes out is exactly the lie that makes
       // nobody trust a channel.
-      let delivered: boolean | "encolado" | "publicado" | "retenido";
+      let delivered: boolean | "queued" | "published" | "held";
       if (sessById(other.sessionId)) {
         // The other side is on this machine: here we are the receiver, and the watcher
         // looks before it enters their session.
-        delivered = await watch(t, m) ? await sendToSide(t, other, T.renderMessage(t, m, other.sessionId), m) : "retenido";
+        delivered = await watch(t, m) ? await sendToSide(t, other, T.renderMessage(t, m, other.sessionId), m) : "held";
       } else {
         // It goes out over Slack with a small delay (the queue merges messages in a row). We wait
-        // for it to actually go out, up to 8 s, so we can say "publicado" (posted) and not "encolado":
-        // in the first real test the sending Claude read "encolado" as "stuck" and
+        // for it to actually go out, up to 8 s, so we can say "published" and not "queued":
+        // in the first real test the sending Claude read "queued" as "stuck" and
         // closed the tunnel, giving up on messages that had gone out in 3 s.
         let signalSent: (ok: boolean) => void = () => {};
         const sent = new Promise<boolean>(r => { signalSent = r; });
@@ -401,11 +401,11 @@ async function handle(req: Req): Promise<any> {
           }
         });
         const result = await Promise.race([sent, new Promise<null>(r => setTimeout(() => r(null), 8_000))]);
-        delivered = result === true ? "publicado" : result === false ? false : "encolado";
+        delivered = result === true ? "published" : result === false ? false : "queued";
       }
       await refreshTranscript(t);
       log("say", t.id, req.sessionId, m.kind, m.offTopic?.verdict ?? "-", delivered ? "delivered" : "FAILED");
-      return { ok: true, id: t.id, state: t.state, delivered, offTopic: m.offTopic, transcript: t.transcriptUrl, transporte: t.transporte === "nostr" ? "nostr" : "slack" };
+      return { ok: true, id: t.id, state: t.state, delivered, offTopic: m.offTopic, transcript: t.transcriptUrl, transport: t.transporte === "nostr" ? "nostr" : "slack" };
     }
 
     /**
@@ -417,30 +417,30 @@ async function handle(req: Req): Promise<any> {
      * included) and keep whatever arrives afterwards out, because since 0.9.9 an envelope from an
      * id that isn't in the contacts is dropped.
      */
-    case "olvidar": {
+    case "forget": {
       const c = Cfg.load();
-      const who = String(req.quien ?? "").replace(/^@/, "");
+      const who = String(req.who ?? "").replace(/^@/, "");
       const key = Cfg.contactKey(who);
       const x = Cfg.own(c.contacts, key);
       if (!x) return { ok: false, error: `"${who}" isn't in your contacts` };
       const theirs = T.all().filter(t => t.state !== "closed" && (t.from.slackUser === x.id || t.to.slackUser === x.id || t.nostr?.otro === x.npub));
-      for (const t of theirs) await closeThread(t, req.motivo ?? `${x.name} removed from contacts`, req.sessionId);
+      for (const t of theirs) await closeThread(t, req.reason ?? `${x.name} removed from contacts`, req.sessionId);
       delete c.contacts![key];
       Cfg.save(c);
-      Aud.record("confianza", "-", Cfg.load().human ?? "this machine", `forgot ${x.name} (${x.id})${req.motivo ? ` · ${req.motivo}` : ""}`);
+      Aud.record("confianza", "-", Cfg.load().human ?? "this machine", `forgot ${x.name} (${x.id})${req.reason ? ` · ${req.reason}` : ""}`);
       log("forget", x.id, x.name, `${theirs.length} spoochies closed`);
-      return { ok: true, quien: x.name, cerrados: theirs.map(t => t.id) };
+      return { ok: true, who: x.name, closed: theirs.map(t => t.id) };
     }
 
     // Close the N tunnels of the same question in one go. Each one closes like
     // any other: the other side is told and it's deleted. The group only bundles them.
-    case "close-grupo": {
-      const group = String(req.grupo ?? "");
+    case "close-group": {
+      const group = String(req.group ?? "");
       if (!group) return { ok: false, error: "the group is missing" };
       const theirs = T.all().filter(t => t.grupo === group && t.state !== "closed" && T.isParty(t, req.sessionId));
       if (!theirs.length) return { ok: false, error: `there's no open spoochie in group ${group}` };
       for (const t of theirs) await closeThread(t, req.reason ?? "group closed", req.sessionId);
-      return { ok: true, grupo: group, cerrados: theirs.map(t => t.id) };
+      return { ok: true, group, closed: theirs.map(t => t.id) };
     }
 
     case "close": {
@@ -469,11 +469,11 @@ async function handle(req: Req): Promise<any> {
       return {
         ok: true,
         hits: T.search(req.q).map(h => ({
-          id: h.t.id, subject: h.t.subject, state: h.t.state, donde: h.donde,
-          con: (h.t.from.human ?? h.t.from.name) + " and " + (h.t.to.human ?? h.t.to.name),
-          cuando: new Date(h.t.createdAt).toISOString().slice(0, 16).replace("T", " "),
-          rama: h.t.context.branch,
-          extracto: h.msg ? T.snippet(h.msg.text, req.q) : undefined,
+          id: h.t.id, subject: h.t.subject, state: h.t.state, where: h.where,
+          with: (h.t.from.human ?? h.t.from.name) + " and " + (h.t.to.human ?? h.t.to.name),
+          when: new Date(h.t.createdAt).toISOString().slice(0, 16).replace("T", " "),
+          branch: h.t.context.branch,
+          snippet: h.msg ? T.snippet(h.msg.text, req.q) : undefined,
           transcript: h.t.transcriptUrl,
         })),
       };
@@ -522,12 +522,12 @@ async function handle(req: Req): Promise<any> {
       // Taking it from a session fixes the directory. If it's already accepted and an aside
       // Claude is due, it's launched there (or the existing one is kept if it's the same repo); if not, the
       // invite goes into the session so the human can accept, and the aside is born on accept.
-      if (t.state === "open" && Cfg.load().aparte !== false && !req.aqui) {
+      if (t.state === "open" && Cfg.load().aparte !== false && !req.here) {
         const curAside = asides.get(t.id);
         const same = (curAside?.origin ?? curAside?.cwd) === me.cwd && current?.aparte;
         void attend(t, me.cwd).then(s => { if (!same) return announceWhere(t, s, me.cwd); });
         log("take", t.id, "->", me.name, same ? "already was in" : "aside in", me.cwd);
-        return { ok: true, id: t.id, aparte: me.cwd, already: Boolean(same), ventana: Ap.asideMode() === "window" };
+        return { ok: true, id: t.id, aside: me.cwd, already: Boolean(same), window: Ap.asideMode() === "window" };
       }
       if (current?.aparte) {
         // --here on a spoochie an aside was handling: the aside says goodbye.
@@ -1166,7 +1166,7 @@ function main() {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
         if (!line.trim()) continue;
         let res: any;
-        try { res = await handle(JSON.parse(line)); }
+        try { res = await handle(fromOlderCli(JSON.parse(line))); }
         catch (e) { res = { ok: false, error: String(e) }; }
         conn.write(JSON.stringify(res) + "\n");
       }

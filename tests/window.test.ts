@@ -120,8 +120,8 @@ sleep 60
 
   const acc = await rpc({ op: "accept", sessionId: "VB", id: open.id, by: "Edu" });
   expect(acc.ok).toBe(true);
-  expect(acc.aparte).toBe(REPO_B);
-  expect(acc.ventana).toBe(true);
+  expect(acc.aside).toBe(REPO_B);
+  expect(acc.window).toBe(true);
   // What A says while the window starts does not land in B: it is kept for the window.
   const say0 = await rpc({ op: "say", sessionId: "VA", id: open.id, text: "and the min-width, check it" });
   expect(say0.ok).toBe(true);

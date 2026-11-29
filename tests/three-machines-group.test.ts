@@ -130,7 +130,7 @@ test("three machines: a group invite makes two strangers contacts, and one opens
   expect(slackPosts).toEqual([`Kim opened a spoochie with you: "the deploy". It is waiting in your Claude Code session.`]);
 
   // Bea accepts and Kim finds out: the tunnel works both ways.
-  expect((await rpc(HOME.bea, { op: "accept", sessionId: "bea", id: open.id, by: "Bea", aqui: true })).ok).toBe(true);
+  expect((await rpc(HOME.bea, { op: "accept", sessionId: "bea", id: open.id, by: "Bea", here: true })).ok).toBe(true);
   expect(await hasta(() => inbox.kim.got.some(x => x.includes("accepted the tunnel")))).toBe(true);
 
   const eduLog = readFileSync(join(HOME.edu, "daemon.log"), "utf8");

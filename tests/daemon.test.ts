@@ -228,3 +228,13 @@ test("with several sessions and none matching, the whole invite goes into ONE: t
   const { unregister } = await import("../src/registry.ts");
   unregister("C");
 });
+
+test("a CLI one version older is understood: its Spanish op and field names read as the English ones", async () => {
+  const { fromOlderCli } = await import("../src/requests.ts");
+  expect(fromOlderCli({ op: "olvidar", quien: "@sam", motivo: "left" })).toEqual({ op: "forget", who: "@sam", reason: "left" });
+  expect(fromOlderCli({ op: "close-grupo", grupo: "g1" })).toEqual({ op: "close-group", group: "g1" });
+  expect(fromOlderCli({ op: "open", seguir: "ab12", to: "@sam" })).toEqual({ op: "open", follow: "ab12", to: "@sam" });
+  expect(fromOlderCli({ op: "accept", id: "ab12", aqui: true })).toEqual({ op: "accept", id: "ab12", here: true });
+  // A request that already speaks English is left as it is.
+  expect(fromOlderCli({ op: "forget", who: "sam" })).toEqual({ op: "forget", who: "sam" });
+});
