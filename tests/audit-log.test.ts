@@ -10,11 +10,12 @@ test("each line of the log is when, what, which, who and a short detail", () => 
   ].join("\n") + "\n";
   const l = read(50, raw);
   expect(l).toHaveLength(3);
-  expect(l[0]).toEqual({ at: "2026-09-10T10:00:00.000Z", event: "abierto", id: "k7f", who: "Edu", detail: "-> Sam · the modal" });
-  expect(l[1].event).toBe("retenido");
+  // These lines carry 0.10's Spanish tags; they read with the English ones.
+  expect(l[0]).toEqual({ at: "2026-09-10T10:00:00.000Z", event: "opened", id: "k7f", who: "Edu", detail: "-> Sam · the modal" });
+  expect(l[1].event).toBe("held");
   expect(l[2].who).toBe("Edu");
   // The tail is read, which is what matters when the file is months old.
-  expect(read(1, raw)[0].event).toBe("soltado");
+  expect(read(1, raw)[0].event).toBe("released");
   expect(read(50, "")).toEqual([]);
 });
 
@@ -27,13 +28,12 @@ test("the log does not keep the text of the messages: erase-on-close stays true"
     expect(line).not.toContain("m.text");
     expect(line).not.toContain(".messages[");
   }
-  // And there is at least one entry for each decision a person makes. The values are
-  // the on-disk log tags, which stay Spanish.
-  for (const fact of ["abierto", "aceptado", "rechazado", "retenido", "cerrado"]) {
+  // And there is at least one entry for each decision a person makes.
+  for (const fact of ["opened", "accepted", "declined", "held", "closed"]) {
     expect(daemon).toContain(`Aud.record("${fact}"`);
   }
   // Release and discard come from the same place, depending on what the person typed.
-  expect(daemon).toMatch(/Aud\.record\(\w+ === "release" \? "soltado" : "descartado"/);
+  expect(daemon).toMatch(/Aud\.record\(\w+ === "release" \? "released" : "discarded"/);
 });
 
 /**
@@ -107,4 +107,22 @@ test("and no state file is written with a bare writeFileSync any more", async ()
     }
   }
   expect(suspects).toEqual([]);
+});
+
+test("auditoria.log from 0.10 becomes audit.log, and lines a 0.10 daemon adds later are kept", async () => {
+  const { writeFileSync, existsSync, rmSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { ROOT, ensureDirs } = await import("../src/paths.ts");
+  const { record, FILE } = await import("../src/audit.ts");
+  ensureDirs();
+  rmSync(FILE, { force: true });
+  const OLD = join(ROOT, "auditoria.log");
+  writeFileSync(OLD, "2026-09-10T10:00:00.000Z\tabierto\tk7f\tEdu\t-> Sam\n", { mode: 0o600 });
+  expect(read(50).map(l => l.event)).toEqual(["opened"]);
+  expect(existsSync(OLD)).toBe(false);
+  // A 0.10 daemon still running writes to its own file name again.
+  writeFileSync(OLD, "2026-09-10T10:01:00.000Z\tcerrado\tk7f\tEdu\tdone\n", { mode: 0o600 });
+  record("trust", "-", "Edu", "x");
+  expect(read(50).map(l => l.event)).toEqual(["opened", "closed", "trust"]);
+  expect(existsSync(OLD)).toBe(false);
 });

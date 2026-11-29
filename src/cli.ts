@@ -558,7 +558,7 @@ async function main() {
     c.keys = fresh;
     Cfg.save(c);
     const { record } = await import("./audit.ts");
-    record("clave-fijada", "-", c.human ?? "this machine", `own rotation · notified ${n}/${contacts.length}`);
+    record("key-pinned", "-", c.human ?? "this machine", `own rotation · notified ${n}/${contacts.length}`);
     console.log(`New key in place and announced to ${n} of ${contacts.length} contact(s).`);
     if (n < contacts.length) console.log(`Those who did not hear about it will have to run  spoochie contacts --forget-key ${c.human ?? ""}  and re-invite you.`);
     return;

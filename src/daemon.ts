@@ -313,7 +313,7 @@ async function handle(req: Req): Promise<any> {
       if (Cfg.load().transcript) { t.transcriptOwner = me.sessionId; T.save(t); }
       const delivered = remote ? true : await sendToSide(t, t.to, T.renderInvite(t, t.to.sessionId));
       log("open", t.id, me.name, "->", to.name, delivered ? "delivered" : "FAILED");
-      Aud.record("abierto", t.id, cfg.human ?? me.name, `-> ${to.human ?? to.name} · ${t.subject}`);
+      Aud.record("opened", t.id, cfg.human ?? me.name, `-> ${to.human ?? to.name} · ${t.subject}`);
       return { ok: true, id: t.id, to: to.name, delivered, transcript: t.transcriptUrl };
     }
 
@@ -427,7 +427,7 @@ async function handle(req: Req): Promise<any> {
       for (const t of theirs) await closeThread(t, req.reason ?? `${x.name} removed from contacts`, req.sessionId);
       delete c.contacts![key];
       Cfg.save(c);
-      Aud.record("confianza", "-", Cfg.load().human ?? "this machine", `forgot ${x.name} (${x.id})${req.reason ? ` · ${req.reason}` : ""}`);
+      Aud.record("trust", "-", Cfg.load().human ?? "this machine", `forgot ${x.name} (${x.id})${req.reason ? ` · ${req.reason}` : ""}`);
       log("forget", x.id, x.name, `${theirs.length} spoochies closed`);
       return { ok: true, who: x.name, closed: theirs.map(t => t.id) };
     }
@@ -687,7 +687,7 @@ async function assign(t: T.Thread): Promise<string | null> {
   if (Conf.autoAccepts(Cfg.load(), { slackUser: t.from.slackUser, npub: t.nostr?.peer }, pick.cwd)) {
     log("assign", t.id, "-> accepted on its own (trust in", Conf.repoName(pick.cwd) + ")");
     if (bridge(t) && hasThread(t)) await bridge(t)!.notice(t, `:key: accepted without asking: you have set spoochies from ${t.from.human ?? t.from.name} about *${Conf.repoName(pick.cwd)}* to come in on their own. Undo it with \`spoochie trust ${t.from.human ?? t.from.name} --repo ${Conf.repoName(pick.cwd)} --remove\`.`);
-    Aud.record("aceptado-solo", t.id, Cfg.load().human ?? "this machine", `from ${t.from.human ?? t.from.name} · repo ${Conf.repoName(pick.cwd)}`);
+    Aud.record("auto-accepted", t.id, Cfg.load().human ?? "this machine", `from ${t.from.human ?? t.from.name} · repo ${Conf.repoName(pick.cwd)}`);
     await onSlackAccept(t, "by permanent consent");
     return pick.sessionId;
   }
@@ -734,8 +734,8 @@ function askWithDialog(t: T.Thread, pick: SessionRecord) {
     log("notice", t.id, "dialog:", r ?? "no answer");
     // While the dialog was open it may have been accepted in Slack or expired: the state rules.
     if (!fresh || fresh.state !== "pending") return;
-    if (r === "accept") { Aud.record("aceptado", fresh.id, Cfg.load().human ?? "this machine", "in the dialog"); await onSlackAccept(fresh, "in the notice"); }
-    else if (r === "decline") { Aud.record("rechazado", fresh.id, Cfg.load().human ?? "this machine", "in the dialog"); await closeThread(fresh, `rejected by ${Cfg.load().human ?? "the person"}`, pick.sessionId); }
+    if (r === "accept") { Aud.record("accepted", fresh.id, Cfg.load().human ?? "this machine", "in the dialog"); await onSlackAccept(fresh, "in the notice"); }
+    else if (r === "decline") { Aud.record("declined", fresh.id, Cfg.load().human ?? "this machine", "in the dialog"); await closeThread(fresh, `rejected by ${Cfg.load().human ?? "the person"}`, pick.sessionId); }
     else if (r === "slack" && fresh.slack) Dlg.openInSlack(slack ? await slack.teamId() : null, fresh.slack.channel, fresh.slack.ts);
   });
 }
@@ -853,7 +853,7 @@ async function watch(t: T.Thread, m: T.Msg): Promise<boolean> {
     T.save(t);
     const receiver = T.mySide(t, sessById(t.to.sessionId) ? t.to.sessionId : t.from.sessionId);
     if (bridge(t) && hasThread(t)) await bridge(t)!.notice(t, `:no_entry: *held by the watcher*: ${v.why}. <@${receiver.slackUser ?? ""}> type \`release\` in this thread to deliver it, or \`discard\`.`);
-    Aud.record("retenido", t.id, sender.human ?? sender.name, v.why);
+    Aud.record("held", t.id, sender.human ?? sender.name, v.why);
     const local = sessById(receiver.sessionId);
     if (local) await send(local, `[spoochie ${t.id} | ${t.subject}] a message from ${sender.human ?? sender.name} is HELD by the watcher: ${v.why}. You haven't received it. Your human decides: "release" or "discard" in the Slack thread, or  spoochie release ${t.id}  /  spoochie discard ${t.id}`);
     return false;
@@ -882,7 +882,7 @@ async function release(t: T.Thread, action: "release" | "discard", how: string):
     if (action === "release" && local) await send(local, withTranscript(t, mine, T.renderMessage(t, m, mine)));
   }
   if (n) {
-    Aud.record(action === "release" ? "soltado" : "descartado", t.id, Cfg.load().human ?? "this machine", `${n} message(s) · ${how}`);
+    Aud.record(action === "release" ? "released" : "discarded", t.id, Cfg.load().human ?? "this machine", `${n} message(s) · ${how}`);
     t.lastActivityAt = Date.now();
     T.save(t);
     if (bridge(t) && hasThread(t)) await bridge(t)!.notice(t, action === "release" ? `:unlock: ${n} held message(s) delivered ${how}.` : `:wastebasket: ${n} held message(s) discarded ${how}.`);
@@ -998,7 +998,7 @@ async function closeThread(t: T.Thread, reason: string, bySession?: string, remo
   }
   await refreshTranscript(t);
   log("close", t.id, reason, notified.join(" "));
-  Aud.record("cerrado", t.id, bySession ? (Cfg.load().human ?? "this machine") : "the clock", reason);
+  Aud.record("closed", t.id, bySession ? (Cfg.load().human ?? "this machine") : "the clock", reason);
 
   // Bounded proactivity: facts about the thread, never initiative about the work.
   //
@@ -1060,10 +1060,10 @@ function hookRotation() {
     const c = Cfg.load();
     const { incomingRotation } = await import("./keys.ts");
     const r = incomingRotation(c, from, newPk, verdict);
-    if (!r.ok) { log("rotation", from, "rejected:", r.reason); Aud.record("clave-rechazada", "-", from, `rotation: ${r.reason}`); return; }
+    if (!r.ok) { log("rotation", from, "rejected:", r.reason); Aud.record("key-rejected", "-", from, `rotation: ${r.reason}`); return; }
     Cfg.save(c);
     log("rotation", from, r.name, "key changed");
-    Aud.record("clave-fijada", "-", r.name, `rotation accepted · before ${r.before.slice(0, 12)}...`);
+    Aud.record("key-pinned", "-", r.name, `rotation accepted · before ${r.before.slice(0, 12)}...`);
   };
 }
 
