@@ -16,7 +16,7 @@ export async function latestPublished(): Promise<string | null> {
   let version: string | null = null;
   try {
     const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { accept: "application/vnd.github+json", "user-agent": `spoochie/${VERSION}` }, signal: AbortSignal.timeout(5000) });
-    if (r.ok) version = String((await r.json()).tag_name ?? "").replace(/^v/, "") || null;
+    if (r.ok) version = String(((await r.json()) as { tag_name?: string }).tag_name ?? "").replace(/^v/, "") || null;
   } catch {}
   cache = { at: Date.now(), version };
   return version;

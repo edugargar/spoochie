@@ -13,6 +13,7 @@
 import { readFileSync, writeFileSync, mkdirSync, statSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { basename, join, extname } from "node:path";
 import { ROOT } from "./paths.ts";
+import type { SlackReply } from "./slack.ts";
 
 const API = "https://slack.com/api/";
 /** A deliberate limit: spoochie is for hints, not for moving binaries around. */
@@ -34,10 +35,10 @@ export async function upload(token: string, path: string, channel: string, threa
 
   const auth = { authorization: `Bearer ${token}` };
   const step1 = await fetch(`${API}files.getUploadURLExternal?${new URLSearchParams({ filename: name, length: String(bytes.length) })}`, { headers: auth });
-  const j1 = await step1.json();
+  const j1 = await step1.json() as SlackReply;
   if (!j1.ok) return null;
 
-  const step2 = await fetch(j1.upload_url, { method: "POST", body: new Blob([bytes as unknown as BlobPart]) });
+  const step2 = await fetch(j1.upload_url, { method: "POST", body: new Blob([bytes]) });
   if (!step2.ok) return null;
 
   const step3 = await fetch(`${API}files.completeUploadExternal`, {
@@ -45,7 +46,7 @@ export async function upload(token: string, path: string, channel: string, threa
     headers: { ...auth, "content-type": "application/json; charset=utf-8" },
     body: JSON.stringify({ files: [{ id: j1.file_id, title: name }], channel_id: channel, thread_ts: threadTs }),
   });
-  const j3 = await step3.json();
+  const j3 = await step3.json() as SlackReply;
   return j3.ok ? { id: j1.file_id, name: name } : null;
 }
 

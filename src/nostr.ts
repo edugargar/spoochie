@@ -172,7 +172,7 @@ export function deletionRequest(id: string, wsk: string): Event {
 /** The least of a pool that gets used, so tests can plug in a fake one. */
 export type Pool = {
   publish(relays: string[], ev: Event): Promise<unknown>[];
-  subscribe(relays: string[], filter: Record<string, unknown>, cb: { onevent(ev: Event): void; onclose?(reasons: string[]): void }): { close(): void };
+  subscribe(relays: string[], filter: Record<string, unknown>, cb: { onevent(ev: Event): void; onclose?(): void }): { close(): void };
   closeAll?(): void;
   /** Drops the connections and starts with fresh sockets. See `NostrBridge.refresh`. */
   restart?(): void;

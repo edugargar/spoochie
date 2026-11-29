@@ -362,11 +362,12 @@ async function main() {
     // With --to <Slack id>, your bot DMs them the invite with the steps inside.
     if (to && !mail && bot) {
       const { whoIs } = await import("./slack.ts");
+      type SlackReply = import("./slack.ts").SlackReply;
       const team = await whoIs(bot);
       if (!team) { console.error("the bot token you have is not valid (auth.test)"); process.exit(1); return; }
-      const api = (m: string, body: unknown) => fetch(`https://slack.com/api/${m}`, {
+      const api = (m: string, body: unknown): Promise<SlackReply> => fetch(`https://slack.com/api/${m}`, {
         method: "POST", headers: { authorization: `Bearer ${bot}`, "content-type": "application/json" }, body: JSON.stringify(body),
-      }).then(r => r.json());
+      }).then(r => r.json() as Promise<SlackReply>);
       let dest: { id: string; name: string } | null = Cfg.contact(c, to);
       if (!dest && /^[UW][A-Z0-9]{6,}$/.test(to)) {
         // Without users:read the name cannot come from Slack; the inviter supplies it with --name.
@@ -548,7 +549,7 @@ async function main() {
     }
     const { SlackBridge } = await import("./slack.ts");
     const fresh = newKeys();
-    const bridge = SlackBridge.fromConfig(async () => {}, async () => {}, async () => {}, () => {}, async () => {});
+    const bridge = SlackBridge.fromConfig(async () => {}, async () => {}, async () => {}, async () => {}, async () => {});
     if (!bridge) { console.error("cannot open the Slack bridge"); process.exit(1); return; }
     let n = 0;
     for (const x of contacts) {

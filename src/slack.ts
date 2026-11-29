@@ -157,6 +157,13 @@ export function noticeText(t: T.Thread, rendered: string): string {
 
 type Block = Record<string, unknown>;
 
+/** What every Slack Web API method answers. The fields past ok and error depend on the method. */
+export type SlackReply = { ok: boolean; error?: string } & Record<string, any>;
+/** A person in the workspace, as spoochie needs them: the id to write to and a name to show. */
+type SlackUser = { id: string; name: string };
+/** One message of a thread from conversations.replies. */
+type Reply = { ts: string; user?: string; text?: string; subtype?: string; files?: unknown[]; blocks?: unknown; metadata?: unknown };
+
 /**
  * What renderAccepted and renderClose look like: "accepted the tunnel", "closed (". The
  * Spanish markers of 0.9.10 and earlier ("ha aceptado el tunel", "cerrado (") still count.
@@ -306,7 +313,7 @@ export function fallbackText(t: T.Thread, m: T.Msg): string {
 export async function whoIs(token: string): Promise<{ userId: string; user: string; team: string } | null> {
   try {
     const res = await fetch(API + "auth.test", { headers: { authorization: `Bearer ${token}` } });
-    const j = await res.json();
+    const j = await res.json() as SlackReply;
     return j.ok ? { userId: j.user_id, user: j.user, team: j.team } : null;
   } catch { return null; }
 }
@@ -397,7 +404,7 @@ export class SlackBridge {
       body: JSON.stringify(body),
     });
     if (res.status === 429) { this.noteLimit(res); throw new Error(`slack ${method}: ratelimited`); }
-    const json = await res.json();
+    const json = await res.json() as SlackReply;
     if (!json.ok) {
       if (json.error === "ratelimited") this.backoffUntil = Date.now() + 30_000;
       throw new Error(`slack ${method}: ${json.error}`);
@@ -411,7 +418,7 @@ export class SlackBridge {
       headers: { authorization: `Bearer ${as === "bot" ? this.botToken : this.userToken}` },
     });
     if (res.status === 429) { this.noteLimit(res); throw new Error(`slack ${method}: ratelimited`); }
-    const json = await res.json();
+    const json = await res.json() as SlackReply;
     if (!json.ok) {
       if (json.error === "ratelimited") this.backoffUntil = Date.now() + 30_000;
       throw new Error(`slack ${method}: ${json.error}`);

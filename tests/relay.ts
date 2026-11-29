@@ -56,11 +56,11 @@ export function testRelay(port = 0): TestRelay {
   const stored: NostrEvent[] = [];
   let reqs = 0;
   const clients = new Map<ServerWebSocket<Client>, Client>();
-  let server: Server | null = null;
+  let server: Server<Client> | null = null;
   let actualPort = port;
 
   const start = () => {
-    server = Bun.serve<Client, {}>({
+    server = Bun.serve<Client>({
       port: actualPort,
       fetch(req, srv) {
         if (srv.upgrade(req, { data: { subs: new Map() } })) return;
@@ -105,7 +105,7 @@ export function testRelay(port = 0): TestRelay {
         },
       },
     });
-    actualPort = server.port;
+    actualPort = server.port ?? actualPort;
   };
 
   start();

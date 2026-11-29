@@ -10,11 +10,14 @@
   },
   "scripts": {
     "test": "bun test",
+    "typecheck": "tsc --noEmit -p .",
     "daemon": "bun run src/daemon.ts",
     "spoochie": "bun run src/cli.ts"
   },
   "devDependencies": {
-    "@types/node": "^26"
+    "@types/bun": "1.3.13",
+    "@types/node": "^26",
+    "typescript": "5.9.3"
   },
   "dependencies": {
     "nostr-tools": "^2.25.2"

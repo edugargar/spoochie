@@ -147,7 +147,7 @@ for (const [title, tag, expected] of [[BUTTONS.accept, 3, "accept"], [BUTTONS.de
     const { interpret } = await import("../src/dialog.ts");
     process.env.SPOOCHIE_WINDOW_CLICK = String(tag);
     let script: string;
-    try { script = windowScript(thread({ id: `click${tag}`, slack: { channel: "C1", ts: "1.2" } })); } finally { delete process.env.SPOOCHIE_WINDOW_CLICK; }
+    try { script = windowScript(thread({ id: `click${tag}`, slack: { channel: "C1", ts: "1.2" } }), null); } finally { delete process.env.SPOOCHIE_WINDOW_CLICK; }
     // Several laps: on 01-10 one click in six gave the wrong button.
     for (let i = 0; i < 6; i++) {
       const r = await runAndWatchFocus(script);
@@ -161,12 +161,12 @@ for (const [title, tag, expected] of [[BUTTONS.accept, 3, "accept"], [BUTTONS.de
 
 test("without SPOOCHIE_WINDOW_CLICK the production script has no automatic click and is not invisible", () => {
   delete process.env.SPOOCHIE_WINDOW_CLICK;
-  const g = windowScript(thread());
+  const g = windowScript(thread(), null);
   expect(data(g).click).toBe(0);
   // The test block exists in the script, but behind `if (D.click)`: with 0 it does not run.
   expect(g).toContain("if (D.click) {");
   process.env.SPOOCHIE_WINDOW_CLICK = "9";
-  try { expect(data(windowScript(thread())).click).toBe(0); } finally { delete process.env.SPOOCHIE_WINDOW_CLICK; }
+  try { expect(data(windowScript(thread(), null)).click).toBe(0); } finally { delete process.env.SPOOCHIE_WINDOW_CLICK; }
 });
 
 /**
