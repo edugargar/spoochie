@@ -77,15 +77,24 @@ export function relaysFor(c: Cfg.Config, np: string, known?: string[]): string[]
   return theirs?.length ? theirs : DEFAULT_RELAYS;
 }
 
+const SEND_AT_ONCE = 10;
+
 /** Sends a roster to each one and writes down when, so the daily resend does not repeat it. */
 export async function sendTo(roster: G.Roster, to: { np: string; r?: string[] }[], send: Send, log: Log, now = Date.now()): Promise<number> {
+  // SEND_AT_ONCE at a time, not one by one: each send waits up to 8 s for a relay that never
+  // answers (primal, 2026-11-29), so one by one the CLI's 15 s gave up after two members
+  // while the daemon kept sending. Not all at once either: 100 members are 600 publishes.
   const c = Cfg.load();
-  let n = 0;
-  for (const m of to) {
-    const ok = await send(m.np, relaysFor(c, m.np, m.r), roster);
-    if (ok) { n++; markSent(roster.id, m.np, now); }
-    log("group", roster.name, `v${roster.v}`, "sent to", (Cfg.contactByNpub(c, m.np)?.name ?? m.np.slice(0, 12)), ok ? "ok" : "FAILED");
-  }
+  let n = 0, next = 0;
+  const worker = async () => {
+    while (next < to.length) {
+      const m = to[next++];
+      const ok = await send(m.np, relaysFor(c, m.np, m.r), roster);
+      if (ok) { n++; markSent(roster.id, m.np, now); }
+      log("group", roster.name, `v${roster.v}`, "sent to", (Cfg.contactByNpub(c, m.np)?.name ?? m.np.slice(0, 12)), ok ? "ok" : "FAILED");
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(SEND_AT_ONCE, to.length) }, worker));
   return n;
 }
 

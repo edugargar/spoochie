@@ -146,6 +146,19 @@ test("the daily resend: an admin resends the current roster to each member once 
   expect(sent.map(s => s.to)).toEqual([bea.np]);
 });
 
+test("a list goes to many members at once, so one slow relay does not hold up the rest", async () => {
+  // Each send can wait 8 s for a relay that never answers. One by one, 30 members took 30
+  // waits; the CLI's 15 s gave up after two while the daemon was still sending.
+  const roster = { id: "g".repeat(22), name: "equipo", v: 1 } as unknown as G.Roster;
+  const to = Array.from({ length: 30 }, (_, i) => ({ np: i.toString(16).padStart(64, "0") }));
+  let inFlight = 0, most = 0;
+  const send: R.Send = async () => { inFlight++; most = Math.max(most, inFlight); await new Promise(r => setTimeout(r, 40)); inFlight--; return true; };
+  const t = Date.now();
+  expect(await R.sendTo(roster, to, send, () => {})).toBe(30);
+  expect(Date.now() - t).toBeLessThan(30 * 40 / 2);
+  expect(most).toBe(10);
+});
+
 // The rpc op, on a real daemon: what the CLI calls after a change.
 const daemons: ChildProcess[] = [];
 afterAll(() => { for (const d of daemons) d.kill(); });
