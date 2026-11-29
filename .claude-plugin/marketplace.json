@@ -8,10 +8,11 @@
     {
       "name": "spoochie",
       "source": "./",
-      "description": "A tunnel between two people's Claude Code sessions, with Slack for notifications and the thread.",
+      "description": "Your Claude Code asks a teammate's Claude Code, end-to-end encrypted over Nostr. No server, no account; Slack optional.",
       "version": "0.10.1",
       "keywords": [
-        "slack",
+        "nostr",
+        "end-to-end-encryption",
         "collaboration",
         "agents"
       ]
