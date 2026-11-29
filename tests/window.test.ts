@@ -57,13 +57,13 @@ afterAll(() => { daemon?.kill(); A.server.close(); B.server.close(); V.server.cl
 
 test("the window script enters the repo, carries the leash and the aside's variables", () => {
   const t: any = { id: "w1", subject: "the button", messages: [] };
-  const s = windowScript(t, "/tmp/my repo", "aparte-w1-x");
+  const s = windowScript(t, "/tmp/my repo", "aside-w1-x");
   expect(s).toContain("cd '/tmp/my repo'");
   expect(s).toContain("SPOOCHIE_ASIDE='w1'");
-  expect(s).toContain("SPOOCHIE_ASIDE_SESSION='aparte-w1-x'");
+  expect(s).toContain("SPOOCHIE_ASIDE_SESSION='aside-w1-x'");
   // And the 0.9.10 names, for a window whose installed plugin is older than the daemon.
   expect(s).toContain("SPOOCHIE_APARTE='w1'");
-  expect(s).toContain("SPOOCHIE_APARTE_SESION='aparte-w1-x'");
+  expect(s).toContain("SPOOCHIE_APARTE_SESION='aside-w1-x'");
   expect(s).toContain("--allowedTools");
   // Since window and background share `asideFlags`, every word of the exec is quoted
   // by sq(), flags included: the shell gets the same thing.
@@ -88,7 +88,7 @@ nohup /bin/sh "$1" >/dev/null 2>&1 &
 echo "$SPOOCHIE_ASIDE_SESSION $PWD" >> "$SPOOCHIE_HOME/windows.txt"
 f="$SPOOCHIE_HOME/sessions/$SPOOCHIE_ASIDE_SESSION.json"
 cat > "$f.tmp" <<JSON
-{"sessionId":"$SPOOCHIE_ASIDE_SESSION","name":"aparte-$SPOOCHIE_ASIDE","cwd":"$PWD","socket":"${V.sock}","token":"t","pid":$$,"startedAt":$(date +%s)000,"aparte":"$SPOOCHIE_ASIDE"}
+{"sessionId":"$SPOOCHIE_ASIDE_SESSION","name":"aside-$SPOOCHIE_ASIDE","cwd":"$PWD","socket":"${V.sock}","token":"t","pid":$$,"startedAt":$(date +%s)000,"aparte":"$SPOOCHIE_ASIDE"}
 JSON
 chmod 600 "$f.tmp"
 mv "$f.tmp" "$f"

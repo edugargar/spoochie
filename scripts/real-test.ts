@@ -386,7 +386,7 @@ async function main() {
 
   // 7. Bea's aside Claude window starts (this is where "claude: not found" failed).
   const aside = await until(() => readdirSync(join(HOME_B, "sessions")).map(f => json(join(HOME_B, "sessions", f)))
-    .find(s => s?.aparte === opened.id && s.socket && !s.socket.startsWith("(")), 90_000, 1000);
+    .find(s => (s?.aside ?? s?.aparte) === opened.id && s.socket && !s.socket.startsWith("(")), 90_000, 1000);
   step(Boolean(aside), "Bea's aside Claude starts and registers", aside ? `pid ${aside.pid}` : (log(HOME_B).match(/.*aside.*/g)?.slice(-1)[0] ?? ""));
 
   // 8. Bea answers and the answer reaches Ana's session: Ana writes the number.

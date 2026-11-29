@@ -241,13 +241,14 @@ export type Aside = {
 /** An aside's session id. One per launch: if the spoochie moves repo with `take`, the
  *  old window and the new one do not share a record, and closing the old one does not
  *  close the spoochie. The CLI running inside learns it from SPOOCHIE_ASIDE_SESSION.
- *  The `aparte-` prefix is kept: it is on disk in sessions/*.json and the daemon matches it. */
-export const asideSession = (id: string) => `aparte-${id}-${Date.now().toString(36)}`;
-export const asideName = (id: string) => `aparte-${id}`;
+ *  Up to 0.10 the prefix was `aparte-`; `isAsideSession` still knows it. */
+export const asideSession = (id: string) => `aside-${id}-${Date.now().toString(36)}`;
+export const asideName = (id: string) => `aside-${id}`;
+export const isAsideSession = (sessionId: string) => sessionId.startsWith("aside-") || sessionId.startsWith("aparte-");
 /** The socket of the provisional record the daemon writes in window mode, until the
- *  window's SessionStart hook replaces it with the real one. Kept in Spanish: it is
- *  written to sessions/*.json. */
-export const PENDING_SOCKET = "(esperando a la ventana)";
+ *  window's SessionStart hook replaces it with the real one. registry.ts reads 0.10's
+ *  "(esperando a la ventana)" as this. */
+export const PENDING_SOCKET = "(waiting for the window)";
 
 /**
  * How the aside opens.
@@ -323,7 +324,7 @@ export function openWindow(script: string): string | null {
 export function launch(t: T.Thread, cwd: string, how: Mode = asideMode()): Aside | null {
   ensureDirs();
   mkdirSync(ASIDE_DIR, { recursive: true, mode: 0o700 });
-  const base = { sessionId: asideSession(t.id), name: asideName(t.id), cwd, startedAt: Date.now(), aparte: t.id };
+  const base = { sessionId: asideSession(t.id), name: asideName(t.id), cwd, startedAt: Date.now(), aside: t.id };
   const env = cleanEnv({ SPOOCHIE_ASIDE: t.id, SPOOCHIE_ASIDE_SESSION: base.sessionId, SPOOCHIE_APARTE: t.id, SPOOCHIE_APARTE_SESION: base.sessionId });
 
   if (how === "window") {
@@ -364,7 +365,7 @@ export function stdinTurn(a: Aside, content: string): boolean {
 
 /** The real record the window's hook leaves, if it is there yet. */
 export function windowRecord(a: Aside, live: SessionRecord[]): SessionRecord | undefined {
-  return live.find(s => s.aparte === a.id && s.socket !== PENDING_SOCKET && s.socket !== "(stdin)");
+  return live.find(s => s.aside === a.id && s.socket !== PENDING_SOCKET && s.socket !== "(stdin)");
 }
 
 export function alive(a: Aside): boolean {
