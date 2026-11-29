@@ -6,7 +6,9 @@ const line = (out: ReturnType<typeof audit>, what: string) => out.find(x => x.wh
 const base: Cfg.Config = { guardian: true, transcript: false };
 
 test("a clean config only says that delete on close holds", () => {
-  const out = audit(base);
+  // No spoochies of its own: on Linux CI another test file's closed spoochie with text sat in
+  // the shared SPOOCHIE_HOME and this check read it (run of 2026-11-29 on PR #30).
+  const out = audit(base, Date.now(), []);
   expect(line(out, "delete on close")?.ok).toBe(true);
   expect(line(out, "unredeemed invites")).toBeUndefined();
   expect(line(out, "contacts without a pinned key")).toBeUndefined();
