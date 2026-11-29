@@ -40,7 +40,9 @@ function rpc(home: string, req: any): Promise<any> {
     c.on("data", d => { buf += d.toString(); const i = buf.indexOf("\n"); if (i >= 0) { c.destroy(); resolve(JSON.parse(buf.slice(0, i))); } });
   });
 }
-const config = (home: string) => JSON.parse(readFileSync(join(home, "config.json"), "utf8"));
+// Empty until that daemon writes it: Kim's daemon writes its config only when the roster
+// lands, and a poll that threw on the missing file failed the test on macOS CI (PR #30).
+const config = (home: string) => { try { return JSON.parse(readFileSync(join(home, "config.json"), "utf8")); } catch (e: any) { if (e?.code === "ENOENT") return {}; throw e; } };
 const contactOf = (home: string, np: string) => Object.values(config(home).contacts ?? {}).find((x: any) => x.npub === np) as any;
 
 const person = (name: string) => { const n = myKeys({} as any), k = newKeys(); return { name, np: n.pk, sk: n.sk, pk: k.pub, priv: k.priv }; };
