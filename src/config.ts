@@ -110,6 +110,10 @@ export function fromOlderConfig(j: any): any {
   renameValue(j.slack, "threads", { grupo: "group", canal: "channel" });
   renameKey(j.slack, "canal", "channel");
   eachEntry(j.invites, inv => renameKey(inv, "grupo", "group"));
+  // The keychain marker was "@llavero".
+  for (const [o, k] of [[j.keys, "priv"], [j.nostr, "sk"], [j.slack, "botToken"], [j.notices, "slackWebhook"]] as const) {
+    renameValue(o, k, { [L.OLD_MARKER]: L.MARKER });
+  }
   eachEntry(j.contacts, x => {
     renameKey(x, "nivel", "level", { alto: "high" });
     renameKeys(x, { visto: "lastSeen", directo: "direct", grupos: "groups" });
@@ -170,14 +174,14 @@ export function load(): Config {
 }
 
 /**
- * Swaps the `@llavero` markers for the real secret. If the keychain does not answer, the
+ * Swaps the `@keychain` markers for the real secret. If the keychain does not answer, the
  * marker stays: better for spoochie to say "I have no key" than to sign with the string
- * "@llavero" and have the other side drop the envelopes without knowing why.
+ * "@keychain" and have the other side drop the envelopes without knowing why.
  */
 export function fillFromKeychain(c: Config): Config {
   const needs = c.keys?.priv === L.MARKER || c.nostr?.sk === L.MARKER || c.slack?.botToken === L.MARKER || c.notices?.slackWebhook === L.MARKER;
   if (!needs) return c;
-  if (c.keys?.priv === L.MARKER) { const v = L.read(L.ACCOUNTS.firma); if (v) c.keys = { ...c.keys, priv: v }; }
+  if (c.keys?.priv === L.MARKER) { const v = L.read(L.ACCOUNTS.signing); if (v) c.keys = { ...c.keys, priv: v }; }
   if (c.nostr?.sk === L.MARKER) { const v = L.read(L.ACCOUNTS.nostr); if (v) c.nostr = { ...c.nostr, sk: v }; }
   if (c.slack?.botToken === L.MARKER) { const v = L.read(L.ACCOUNTS.bot); if (v) c.slack = { ...c.slack!, botToken: v }; }
   if (c.notices?.slackWebhook === L.MARKER) { const v = L.read(L.ACCOUNTS.webhook); if (v) c.notices = { ...c.notices, slackWebhook: v }; }
@@ -187,7 +191,7 @@ export function fillFromKeychain(c: Config): Config {
 /** Moves the three secrets to the keychain and leaves the marker in the file. Returns which ones. */
 export function toKeychain(c: Config): string[] {
   const moved: string[] = [];
-  if (c.keys?.priv && c.keys.priv !== L.MARKER && L.store(L.ACCOUNTS.firma, c.keys.priv)) { c.keys.priv = L.MARKER; moved.push("signing key"); }
+  if (c.keys?.priv && c.keys.priv !== L.MARKER && L.store(L.ACCOUNTS.signing, c.keys.priv)) { c.keys.priv = L.MARKER; moved.push("signing key"); }
   if (c.nostr?.sk && c.nostr.sk !== L.MARKER && L.store(L.ACCOUNTS.nostr, c.nostr.sk)) { c.nostr.sk = L.MARKER; moved.push("Nostr key"); }
   if (c.slack?.botToken && c.slack.botToken !== L.MARKER && L.store(L.ACCOUNTS.bot, c.slack.botToken)) { c.slack.botToken = L.MARKER; moved.push("bot token"); }
   if (c.notices?.slackWebhook && c.notices.slackWebhook !== L.MARKER && L.store(L.ACCOUNTS.webhook, c.notices.slackWebhook)) { c.notices.slackWebhook = L.MARKER; moved.push("Slack webhook"); }
@@ -198,7 +202,7 @@ export function toKeychain(c: Config): string[] {
 export function fromKeychain(c: Config): string[] {
   const restored: string[] = [];
   const pairs: [keyof typeof L.ACCOUNTS, (v: string) => void][] = [
-    ["firma", v => { c.keys = { ...c.keys!, priv: v }; }],
+    ["signing", v => { c.keys = { ...c.keys!, priv: v }; }],
     ["nostr", v => { c.nostr = { ...c.nostr, sk: v }; }],
     ["bot", v => { c.slack = { ...c.slack!, botToken: v }; }],
     ["webhook", v => { c.notices = { ...c.notices, slackWebhook: v }; }],
@@ -370,7 +374,7 @@ export function forgetBroken() { broken = false; }
 export function mask(c: Config): Config {
   if (!L.available()) return c;
   const copy: Config = JSON.parse(JSON.stringify(c));
-  if (copy.keys?.priv && L.read(L.ACCOUNTS.firma)) copy.keys.priv = L.MARKER;
+  if (copy.keys?.priv && L.read(L.ACCOUNTS.signing)) copy.keys.priv = L.MARKER;
   if (copy.nostr?.sk && L.read(L.ACCOUNTS.nostr)) copy.nostr.sk = L.MARKER;
   if (copy.slack?.botToken && L.read(L.ACCOUNTS.bot)) copy.slack.botToken = L.MARKER;
   if (copy.notices?.slackWebhook && L.read(L.ACCOUNTS.webhook)) copy.notices.slackWebhook = L.MARKER;

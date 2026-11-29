@@ -18,7 +18,7 @@ test("a new config has none of the new features turned on", () => {
   expect(autoAccepts(c, { slackUser: "U_SAM" }, "/x/repo")).toBe(false);
   // Trust: everyone starts at normal.
   expect(levelOf(c, { slackUser: "U_SAM" })).toBe("normal");
-  // Keychain: the secrets stay where they were until `spoochie llavero on` is run.
+  // Keychain: the secrets stay where they were until `spoochie keychain on` is run.
   expect(c.keys?.priv).toBeUndefined();
   // Groups and continuations: they only exist if the flag is asked for.
   expect((c as any).group).toBeUndefined();

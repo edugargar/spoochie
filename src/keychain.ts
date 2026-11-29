@@ -17,8 +17,12 @@
  */
 import { execFileSync } from "node:child_process";
 
-/** What stays written in config.json in place of the secret. */
-export const MARKER = "@llavero";
+/** What stays written in config.json in place of the secret. Up to 0.10 it was
+ *  "@llavero"; config.ts reads that as this one on load. */
+export const MARKER = "@keychain";
+export const OLD_MARKER = "@llavero";
+/** A value that stands for a secret kept in the keychain, in either spelling. */
+export const isMarker = (v: unknown) => v === MARKER || v === OLD_MARKER;
 
 const SERVICE = "spoochie";
 
@@ -48,7 +52,9 @@ export function remove(account: string): boolean {
   try { execFileSync("security", ["delete-generic-password", "-s", SERVICE, "-a", account], { stdio: "ignore" }); return true; } catch { return false; }
 }
 
-/** The secrets to move, with the name they live under in the keychain. These account
- *  names are already stored in people's keychains: do not rename them. The webhook came
- *  in 0.10: anyone holding its URL can post in your Slack as your notices. */
-export const ACCOUNTS = { firma: "clave-de-firma", nostr: "clave-nostr", bot: "token-de-bot", webhook: "webhook-slack" } as const;
+/** The secrets to move, with the name they live under in the keychain. The account names
+ *  (the values) stay Spanish: they are already stored in people's keychains, and renaming
+ *  one means moving a secret through `security`, which is exactly the migration this file
+ *  refuses to do on its own. The webhook came in 0.10: anyone holding its URL can post in
+ *  your Slack as your notices. */
+export const ACCOUNTS = { signing: "clave-de-firma", nostr: "clave-nostr", bot: "token-de-bot", webhook: "webhook-slack" } as const;

@@ -64,8 +64,11 @@ test("doctor says which of the three secrets are still in the clear in the file"
   expect(l?.detail).toContain("bot token");
   expect(l?.detail).toContain("spoochie keychain on");
   // The ones already in the keychain are not counted.
-  const inKeychain = audit({ ...base, keys: { pub: "P", priv: "@llavero" }, nostr: { sk: "@llavero", pk: "bbb" } });
+  const inKeychain = audit({ ...base, keys: { pub: "P", priv: "@keychain" }, nostr: { sk: "@keychain", pk: "bbb" } });
   expect(line(inKeychain, "secrets in config.json")).toBeUndefined();
+  // "@llavero" is the marker 0.10 wrote: still a secret in the keychain, not one in the clear.
+  const inKeychain10 = audit({ ...base, keys: { pub: "P", priv: "@llavero" }, nostr: { sk: "@llavero", pk: "bbb" } });
+  expect(line(inKeychain10, "secrets in config.json")).toBeUndefined();
 });
 
 test("if all your contacts have a Nostr key, doctor says you no longer need the token", () => {
