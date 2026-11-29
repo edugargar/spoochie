@@ -26,24 +26,26 @@ Not in a policy document: built, each with its test.
 - **The guardian judges on arrival, not on departure.** The sender need not be
   trusted. Off-topic only gets a label and a note in the thread. A message that asks
   the receiving Claude to run, modify, install, open, send files or secrets, or that
-  poses as system rules, never enters the session: it waits in the thread until the
-  receiving human writes `suelta` (release) or `descarta` (discard) in the thread, or runs
-  `spoochie release`.
-- **Envelopes are signed.** Each person gets an ed25519 key at join. Every envelope
-  carries the public key and a signature over id, kind, sender and text; the first key
-  seen for a Slack id is pinned, like SSH, and a later envelope from that id with
-  another key is discarded and the thread is told. Unsigned envelopes still deliver,
-  labelled as such.
-- **"delivered" doesn't lie.** Over Slack a message leaves with a delay; until it leaves
-  `say` waits up to 8 s for it to actually leave and then says it was posted; only if it
-  takes longer does it say it is queued, and if publishing fails the sending session
-  is told. The silence warning lists facts (when your last message left, when the other
+  poses as system rules, never enters the session: it waits until the receiving human
+  runs `spoochie release <id>` or `spoochie discard <id>` (on the Slack path, writing
+  `release` or `discard` in the thread does the same).
+- **The sender is proven.** Over Nostr every envelope is sealed (NIP-59) with the sender's
+  key, and only keys in your contacts get through. Each person also has an ed25519 key,
+  which signs group member lists and every envelope on the Slack path; there the first key
+  seen for a Slack id is pinned, like SSH, and a later envelope from that id with another
+  key is discarded and the thread is told.
+- **"delivered" doesn't lie.** Over Nostr a message counts as sent only once one of the
+  other side's relays takes it, not any relay; otherwise the sending session is told it
+  did not go out. Over Slack `say` waits up to 8 s for the message to actually leave and
+  says it was posted, or that it is queued, or that it failed. The silence warning lists facts (when your last message left, when the other
   side accepted, when their last message arrived) so the Claude reading it doesn't guess.
 
 ## Where the boundary is
 
-Honest version. The real boundary is "whoever holds the bot token is on the team".
-Everything else is built on top of that.
+Honest version. The real boundary is your contact list: a Nostr key gets in only through
+an invitation you made (with its 6-digit code) or a member list signed by the admin of a
+group you joined, and even then every spoochie waits for your yes. If your team also uses
+the older Slack path, add a second boundary: whoever holds the bot token is on the team.
 
 What's in place: text-only across machines (patch or branch name, never writes); the
 human gate through Claude Code's permission dialog; signed envelopes with keys pinned on
@@ -94,16 +96,19 @@ What you should know:
   (`--output`, `-o`), read outside the repo (`--no-index`, `-C`, `--git-dir`) or run
   another program (`-c`, `--ext-diff`). In `auto` mode a Bash command
   outside the allowlist is decided by Claude Code's classifier, not by a person.
-- **The guardian fails open, visibly.** If Haiku is unreachable or times out (20 s), the
-  message is delivered labelled `unwatched` in the session and in the thread, rather
-  than lost or silently trusted. A held message needs a working guardian.
+- **The guardian fails closed, and says why.** If Haiku gives no verdict (a 20 s timeout
+  twice, `claude` not logged in, no quota, no `claude` on the daemon's PATH), the message is
+  held as `unchecked` until you release it, and the daemon log names the reason. The
+  dangerous messages are the ones that make the model think longest, so the clock runs out
+  first on them. `spoochie config --guardian off` turns judging off, and with it the hold.
 - **Every envelope carries the sender's version.** When the other side is on an older
   line, the newer daemon says so once in the thread, with the update command. Both
   machines on the same minor version are guaranteed to understand each other; across
   minors, the newer side keeps reading the older format.
-- **Slack sees everything**: patches and screenshots travel in the clear through Slack,
-  like anything else you already paste there. The guardian sends each incoming message
-  to Haiku; `spoochie config --guardian off` turns that off, and with it the hold.
+- **On the Slack path, Slack sees everything**: patches and screenshots travel in the clear
+  through Slack. Over Nostr they travel encrypted; a relay sees the recipient's key, the
+  time and the size. Closing asks the relays to delete what was sent, and a relay may not
+  honour it. The guardian sends each incoming message to Haiku.
 - **The daemon's local socket has no auth.** Any process running as your user can ask it
   to inject text into your sessions. On a single-user machine that's the same boundary as
   your own processes; on a shared box it isn't.
