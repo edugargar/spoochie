@@ -25,10 +25,10 @@ test("the webhook is stored with no Slack token anywhere, and --off clears it", 
   const url = "https://hooks.slack.com/services/T000/B000/abcdef";
   const r = cli(h, ["slack", "webhook", url]);
   expect(r.status).toBe(0);
-  expect(config(h).avisos.slackWebhook).toBe(url);
+  expect(config(h).notices.slackWebhook).toBe(url);
   expect(config(h).slack).toBeUndefined();
   expect(cli(h, ["slack", "webhook", "--off"]).status).toBe(0);
-  expect(config(h).avisos.slackWebhook).toBeUndefined();
+  expect(config(h).notices.slackWebhook).toBeUndefined();
 });
 
 test("only a Slack webhook URL is taken: the daemon posts to it, so it is not any URL", () => {
@@ -38,5 +38,5 @@ test("only a Slack webhook URL is taken: the daemon posts to it, so it is not an
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("usage:  spoochie slack webhook");
   }
-  expect(config(h).avisos).toBeUndefined();
+  expect(config(h).notices).toBeUndefined();
 });

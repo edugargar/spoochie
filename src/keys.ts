@@ -31,13 +31,13 @@ export const INVITE_EXPIRES_MS = 30 * 24 * 3600 * 1000;
 export const GROUP_INVITE_EXPIRES_MS = 72 * 3600 * 1000;
 
 /** How long a pending invite lives, and the same said for a person. */
-export const inviteLifetime = (grupo?: string) => grupo ? GROUP_INVITE_EXPIRES_MS : INVITE_EXPIRES_MS;
-export const inviteLifetimeText = (grupo?: string) => grupo ? "72 hours" : "30 days";
+export const inviteLifetime = (group?: string) => group ? GROUP_INVITE_EXPIRES_MS : INVITE_EXPIRES_MS;
+export const inviteLifetimeText = (group?: string) => group ? "72 hours" : "30 days";
 
-/** What `invitaciones` holds per nonce, plus the verification code (0.10) and how many
+/** What `invites` holds per nonce, plus the verification code (0.10) and how many
  *  wrong codes it has taken. Typed here because config.ts declares the older shape. */
-type Pending = NonNullable<Cfg.Config["invitaciones"]>[string] & { code?: string; tries?: number };
-const pending = (c: Cfg.Config) => (c.invitaciones ?? {}) as Record<string, Pending>;
+type Pending = NonNullable<Cfg.Config["invites"]>[string] & { code?: string; tries?: number };
+const pending = (c: Cfg.Config) => (c.invites ?? {}) as Record<string, Pending>;
 
 /** Wrong codes an invite takes before it is deleted: a 6-digit code then gives a guesser
  *  3 chances in a million, and the real person room for two typos. */
@@ -58,12 +58,12 @@ export function newCode(): string {
  * the real person's join then failed. The code travels by another channel (voice, a
  * different chat) and the hello has to carry it.
  */
-export function newInvite(c: Cfg.Config, dest: { id?: string; name?: string; grupo?: string }, now = Date.now()): { k: string; code: string } {
+export function newInvite(c: Cfg.Config, dest: { id?: string; name?: string; group?: string }, now = Date.now()): { k: string; code: string } {
   const k = randomBytes(16).toString("base64url");
   const code = newCode();
   prune(c, now);
-  const p: Pending = { id: dest.id, name: dest.name, at: now, ...(dest.grupo ? { grupo: dest.grupo } : {}), code, tries: 0 };
-  c.invitaciones = { ...(c.invitaciones ?? {}), [k]: p };
+  const p: Pending = { id: dest.id, name: dest.name, at: now, ...(dest.group ? { group: dest.group } : {}), code, tries: 0 };
+  c.invites = { ...(c.invites ?? {}), [k]: p };
   return { k, code };
 }
 
@@ -84,17 +84,17 @@ function sameCode(stored: string, given: unknown): boolean {
 
 /** Redeems a nonce: returns what was recorded when inviting and deletes it. Null if it is
  *  not valid. It does not look at the code: `helloByNostr` checks that before redeeming. */
-export function redeemInvite(c: Cfg.Config, k: string | undefined, now = Date.now(), spend = true): { id?: string; name?: string; grupo?: string } | null {
-  if (!k || !Cfg.own(c.invitaciones, k)) return null;
+export function redeemInvite(c: Cfg.Config, k: string | undefined, now = Date.now(), spend = true): { id?: string; name?: string; group?: string } | null {
+  if (!k || !Cfg.own(c.invites, k)) return null;
   prune(c, now);
-  const inv = Cfg.own(c.invitaciones, k);
+  const inv = Cfg.own(c.invites, k);
   if (!inv) return null;
-  if (spend) delete c.invitaciones![k];
-  return { id: inv.id, name: inv.name, ...(inv.grupo ? { grupo: inv.grupo } : {}) };
+  if (spend) delete c.invites![k];
+  return { id: inv.id, name: inv.name, ...(inv.group ? { group: inv.group } : {}) };
 }
 
 function prune(c: Cfg.Config, now: number) {
-  for (const [k, v] of Object.entries(c.invitaciones ?? {})) if (now - v.at > inviteLifetime(v.grupo)) delete c.invitaciones![k];
+  for (const [k, v] of Object.entries(c.invites ?? {})) if (now - v.at > inviteLifetime(v.group)) delete c.invites![k];
 }
 
 export type Binding = "new" | "same" | "conflict";
@@ -110,12 +110,12 @@ export function bindKey(c: Cfg.Config, p: { id: string; name: string; npub: stri
   return same ? "same" : "new";
 }
 
-/** `grupo`: the invite that let this hello in was for that group (groups.ts); the daemon adds them to it. */
+/** `group`: the invite that let this hello in was for that group (groups.ts); the daemon adds them to it. */
 /** `changed`: the refusal wrote to the config (a wrong code counted, or the invite deleted),
  *  so the caller saves even though nobody got in. */
 /** `noCode`: the invite needs a code and the hello carried none, which is a joiner older than
  *  0.10. Their own screen said the join worked, so the inviter is the one who has to be told. */
-export type Decision = { ok: true; id: string; name: string; binding: Binding; grupo?: string } | { ok: false; reason: string; changed?: boolean; noCode?: boolean };
+export type Decision = { ok: true; id: string; name: string; binding: Binding; group?: string } | { ok: false; reason: string; changed?: boolean; noCode?: boolean };
 
 /** A hello arriving over Nostr: `from` is the key that signed the seal (that part is trustworthy). */
 export function helloByNostr(c: Cfg.Config, x: { from: string; name: string; k?: string; relays?: string[]; code?: unknown }, now = Date.now()): Decision {
@@ -131,7 +131,7 @@ export function helloByNostr(c: Cfg.Config, x: { from: string; name: string; k?:
     if (!sameCode(p.code, x.code)) {
       p.tries = (p.tries ?? 0) + 1;
       if (p.tries >= MAX_CODE_TRIES) {
-        delete c.invitaciones![x.k!];
+        delete c.invites![x.k!];
         return { ok: false, changed: true, reason: `wrong verification code for ${who}'s invite, ${p.tries} times: the invite is deleted, make a new one` };
       }
       // The nonce is not spent: the real person can still join with the right code.
@@ -147,10 +147,10 @@ export function helloByNostr(c: Cfg.Config, x: { from: string; name: string; k?:
   const name = inv?.name ?? known?.name ?? x.name;
   const binding = bindKey(c, { id, name, npub: x.from, relays: x.relays });
   if (binding === "conflict") return { ok: false, reason: `${name} already has another key; not replacing it${inv ? "; the invite is still open" : ""}` };
-  if (inv) delete c.invitaciones![x.k!];
+  if (inv) delete c.invites![x.k!];
   // Whoever came in through an invite was met directly: a group removal does not take them away.
-  if (inv) (Cfg.contactByNpub(c, x.from) as { directo?: boolean } | null ?? {} as { directo?: boolean }).directo = true;
-  return { ok: true, id, name, binding, ...(inv?.grupo ? { grupo: inv.grupo } : {}) };
+  if (inv) (Cfg.contactByNpub(c, x.from) as { direct?: boolean } | null ?? {} as { direct?: boolean }).direct = true;
+  return { ok: true, id, name, binding, ...(inv?.group ? { group: inv.group } : {}) };
 }
 
 /** A hello arriving over Slack: `from` is the Slack id the envelope claims, and it only counts if signed. */

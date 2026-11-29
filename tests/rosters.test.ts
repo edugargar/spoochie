@@ -27,7 +27,7 @@ test("an admin's daemon puts an invited newcomer in the roster with the key thei
   const gid = made.roster.id;
 
   // Kim comes in with a group invite and his key: he is in v2, and the roster goes to him.
-  const { k: kA, code: cA } = newInvite(c, { name: "Kim", grupo: gid });
+  const { k: kA, code: cA } = newInvite(c, { name: "Kim", group: gid });
   const dA = helloByNostr(c, { from: kim.np, name: "Kim", k: kA, code: cA, relays: ["wss://kim"] });
   const a = R.admitFromHello(c, dA, kim.np, { spk: kim.pk, relays: ["wss://kim"] }, log)!;
   expect(a.roster.v).toBe(2);
@@ -35,21 +35,21 @@ test("an admin's daemon puts an invited newcomer in the roster with the key thei
   expect(a.to.map(m => m.np)).toEqual([kim.np]);
   expect(G.checkRoster(a.roster, edu.pk)).toBe(true);
   // His key is now pinned on Edu's side too, and he stays a direct contact.
-  expect(Cfg.contactByNpub(c, kim.np)).toMatchObject({ pk: kim.pk, directo: true, grupos: [gid] });
+  expect(Cfg.contactByNpub(c, kim.np)).toMatchObject({ pk: kim.pk, direct: true, groups: [gid] });
 
   // Bea joins with an older spoochie that sends no key: a contact, not a member.
-  const { k: kB, code: cB } = newInvite(c, { name: "Bea", grupo: gid });
+  const { k: kB, code: cB } = newInvite(c, { name: "Bea", group: gid });
   const dB = helloByNostr(c, { from: bea.np, name: "Bea", k: kB, code: cB });
   expect(R.admitFromHello(c, dB, bea.np, {}, log)).toBeNull();
   expect(said("sent no signing key")).toBe(true);
-  expect(c.grupos![gid].v).toBe(2);
+  expect(c.groups![gid].v).toBe(2);
   expect(Cfg.contactByNpub(c, bea.np)).toBeTruthy();
 
   // A plain invite with no group touches no group.
   const { k: kX, code: cX } = newInvite(c, { name: "Xavi" });
   const xavi = person("Xavi");
   expect(R.admitFromHello(c, helloByNostr(c, { from: xavi.np, name: "Xavi", k: kX, code: cX }), xavi.np, { spk: xavi.pk }, log)).toBeNull();
-  expect(c.grupos![gid].members.length).toBe(2);
+  expect(c.groups![gid].members.length).toBe(2);
 });
 
 test("an invite for a group I no longer administer adds a contact and no member", () => {
@@ -58,7 +58,7 @@ test("an invite for a group I no longer administer adds a contact and no member"
   const made = G.create(c, "equipo", edu);
   if (!made.ok) throw new Error(made.error);
   const gid = made.roster.id;
-  const { k, code } = newInvite(c, { name: "Kim", grupo: gid });
+  const { k, code } = newInvite(c, { name: "Kim", group: gid });
   // Meanwhile Edu handed the group to Ana and stepped down.
   G.change(c, gid, edu, G.addMember({ np: ana.np, pk: ana.pk, name: "Ana" }));
   // The owner hands the group over before stepping down; demoting himself first is refused.
@@ -85,12 +85,12 @@ test("a roster that arrives is judged, stored and its contacts usable; a refused
   // Kim's machine, as join leaves it.
   const a = cfgOf(kim);
   Cfg.addContact(a, { id: `nostr:${edu.np}`, name: "Edu", pk: edu.pk, npub: edu.np });
-  a.grupoPendiente = { [gid]: { name: "equipo", admin: edu.np, at: 0 } };
+  a.pendingGroups = { [gid]: { name: "equipo", admin: edu.np, at: 0 } };
   Cfg.save(a);
 
   // Sealed by Bea, who is not the admin: refused, nothing written.
   expect(R.receive(JSON.stringify(v3.roster), bea.np, log)).toMatchObject({ ok: false });
-  expect(Cfg.load().grupos?.[gid]).toBeUndefined();
+  expect(Cfg.load().groups?.[gid]).toBeUndefined();
   expect(said("refused: the seal and the signature name different people")).toBe(true);
 
   expect(R.receive("{not json", edu.np, log)).toBeNull();
@@ -98,7 +98,7 @@ test("a roster that arrives is judged, stored and its contacts usable; a refused
 
   expect(R.receive(JSON.stringify(v3.roster), edu.np, log)).toMatchObject({ ok: true });
   const after = Cfg.load();
-  expect(after.grupos?.[gid]?.v).toBe(3);
+  expect(after.groups?.[gid]?.v).toBe(3);
   expect(Cfg.contactByNpub(after, bea.np)).toMatchObject({ pk: bea.pk, name: "Bea" });
   expect(said("added: Bea")).toBe(true);
 });
@@ -118,7 +118,7 @@ test("the daily resend: an admin resends the current roster to each member once 
   if (!theirs.ok) throw new Error(theirs.error);
   const withEdu = G.change(other, theirs.roster.id, ana, G.addMember({ np: edu.np, pk: edu.pk, name: "Edu" }));
   if (!withEdu.ok) throw new Error(withEdu.error);
-  c.grupos![theirs.roster.id] = withEdu.roster;
+  c.groups![theirs.roster.id] = withEdu.roster;
   Cfg.save(c);
 
   const sent: { to: string; relays: string[]; v: number; gid: string }[] = [];
@@ -140,7 +140,7 @@ test("the daily resend: an admin resends the current roster to each member once 
   fail = false;
   expect(await R.resendDue(send, log, t0 + R.RESEND_EVERY_MS + 1)).toBe(2);
   // A roster sent because of a change counts as today's.
-  await R.sendTo(c.grupos![gid], [{ np: kim.np }], send, log, t0 + 3 * R.RESEND_EVERY_MS);
+  await R.sendTo(c.groups![gid], [{ np: kim.np }], send, log, t0 + 3 * R.RESEND_EVERY_MS);
   sent.length = 0;
   expect(await R.resendDue(send, log, t0 + 3 * R.RESEND_EVERY_MS + 1)).toBe(1);
   expect(sent.map(s => s.to)).toEqual([bea.np]);

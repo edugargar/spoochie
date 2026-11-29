@@ -95,7 +95,7 @@ export function readInvite(blob: string): Invite | null {
       if (hasNostr) inv.i.np = j.i.np;
       if (Array.isArray(j.i.r)) inv.i.r = j.i.r.filter((x: unknown) => typeof x === "string" && /^wss?:\/\//.test(x)).slice(0, 8);
     }
-    // The group goes into `grupoPendiente`, keyed by id, and its name is typed later after
+    // The group goes into `pendingGroups`, keyed by id, and its name is typed later after
     // `spoochie group`. A group that does not fit either shape is dropped, not trimmed: a
     // name trimmed into another group's name would point the joiner at the wrong one.
     if (j.g && typeof j.g.id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(j.g.id) && typeof j.g.name === "string" && j.g.name && groupKey(j.g.name) === j.g.name) {
@@ -171,9 +171,9 @@ export function inviteMailto(to: string, who: string, text: string): string | nu
  * What joining writes in the joiner's config, before any network. Kept apart from the
  * CLI so a test can check it without a daemon or relays.
  *
- * - The inviter becomes a contact with `directo: true`: they were met through an invite,
+ * - The inviter becomes a contact with `direct: true`: they were met through an invite,
  *   so leaving a group shared with them never takes them away (groups.ts).
- * - An invite into a group leaves `grupoPendiente`: the first list for that group is only
+ * - An invite into a group leaves `pendingGroups`: the first list for that group is only
  *   believed from the admin the invite named, signed with the key pinned just now.
  */
 export function applyInvite(c: Cfg.Config, inv: Invite, o: { user?: string; name?: string; username: string; now?: number }): { userId?: string } {
@@ -186,11 +186,11 @@ export function applyInvite(c: Cfg.Config, inv: Invite, o: { user?: string; name
   if (!c.human || c.human === o.username) c.human = o.name ?? inv.n ?? c.human ?? o.username;
   if (inv.i) {
     Cfg.addContact(c, { id: inv.i.id, name: inv.i.name, pk: inv.i.pk, npub: inv.i.np, relays: inv.i.r });
-    const x = Cfg.contactById(c, inv.i.id) as { directo?: boolean } | null;
-    if (x) x.directo = true;
+    const x = Cfg.contactById(c, inv.i.id) as { direct?: boolean } | null;
+    if (x) x.direct = true;
   }
   if (inv.g && inv.i?.np) {
-    c.grupoPendiente = { ...(c.grupoPendiente ?? {}), [inv.g.id]: { name: inv.g.name, admin: inv.i.np, at: o.now ?? Date.now() } };
+    c.pendingGroups = { ...(c.pendingGroups ?? {}), [inv.g.id]: { name: inv.g.name, admin: inv.i.np, at: o.now ?? Date.now() } };
   }
   return { userId };
 }

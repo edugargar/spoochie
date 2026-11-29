@@ -53,9 +53,9 @@ const SPKI = /^[A-Za-z0-9+/]{40,100}={0,2}$/;
  * the group, said in the log.
  */
 export function admitFromHello(c: Cfg.Config, d: Decision, from: string, hello: { spk?: string; relays?: string[] }, log: Log): { roster: G.Roster; to: G.Member[] } | null {
-  if (!d.ok || !d.grupo) return null;
-  const gid = d.grupo;
-  const g = Cfg.own(c.grupos, gid);
+  if (!d.ok || !d.group) return null;
+  const gid = d.group;
+  const g = Cfg.own(c.groups, gid);
   const self = me(c);
   if (!g || !self || !g.admins.includes(self.np)) { log("group", "hello from", d.name, "was for a group I no longer administer; a direct contact only"); return null; }
   const pinned = (Cfg.contactByNpub(c, from) as { pk?: string } | null)?.pk;
@@ -123,7 +123,7 @@ export async function resendDue(send: Send, log: Log, now = Date.now()): Promise
   if (!self) return 0;
   const sent = readAll();
   let n = 0;
-  for (const g of Object.values(c.grupos ?? {})) {
+  for (const g of Object.values(c.groups ?? {})) {
     if (!g.admins.includes(self)) continue;
     const due = g.members.filter(m => m.np !== self && !(now - (sent[`${g.id}:${m.np}`] ?? 0) < RESEND_EVERY_MS));
     if (due.length) n += await sendTo(g, due, send, log, now);

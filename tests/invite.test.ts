@@ -69,7 +69,7 @@ test("--mail opens the mail client with the invite, and --to with an address mea
     const inv = readInvite(cleanString(body)!);
     expect(inv?.n).toBe("Bea");
     // The nonce in the mail is the one recorded on this side.
-    expect(Object.keys(config(h).invitaciones)).toEqual([inv!.k!]);
+    expect(Object.keys(config(h).invites)).toEqual([inv!.k!]);
     expect(r.out).toContain("ready: check it and press send");
   }
 });
@@ -97,7 +97,7 @@ function withGroup(admin: boolean) {
     const bea = newKeys(), beaNp = "b".repeat(64);
     roster = G.signRoster({ id: roster.id, name: "equipo", v: 2, owner: beaNp, admins: [beaNp], members: [...roster.members, { np: beaNp, pk: bea.pub, name: "Bea" }], by: beaNp }, bea.priv);
   }
-  saved.grupos = { [roster.id]: roster };
+  saved.groups = { [roster.id]: roster };
   writeFileSync(join(h, "config.json"), JSON.stringify(saved), { mode: 0o600 });
   return { h, gid: roster.id };
 }
@@ -108,7 +108,7 @@ test("an admin's invite into a group carries the group, and the nonce records it
   expect(r.code).toBe(0);
   const inv = readInvite(cleanString(r.out)!);
   expect(inv?.g).toEqual({ id: gid, name: "equipo" });
-  expect(config(h).invitaciones[inv!.k!].grupo).toBe(gid);
+  expect(config(h).invites[inv!.k!].group).toBe(gid);
   expect(r.out).toContain("the group equipo");
   // A group invite lets a key into every member's contacts: 72 hours, said on both sides.
   expect(r.out).toContain("This invite is good for 72 hours.");
@@ -120,7 +120,7 @@ test("only an admin can invite into a group, and a group you are not in is named
   const r = cli(h, ["invite", "--name", "Carla", "--group", "equipo"]);
   expect(r.code).toBe(1);
   expect(r.err).toContain("only an admin of equipo can invite to it. Ask Bea");
-  expect(config(h).invitaciones ?? {}).toEqual({});
+  expect(config(h).invites ?? {}).toEqual({});
   const r2 = cli(h, ["invite", "--group", "otro"]);
   expect(r2.code).toBe(1);
   expect(r2.err).toContain("you are not in a group called otro");
@@ -131,7 +131,7 @@ test("only an admin can invite into a group, and a group you are not in is named
  * whoever read the mail or the chat first joined as the invited person. The code is
  * printed apart, on stderr, and goes in neither the line, the text nor the mail.
  */
-const stored = (h: string) => Object.values(config(h).invitaciones as Record<string, { code: string }>)[0].code;
+const stored = (h: string) => Object.values(config(h).invites as Record<string, { code: string }>)[0].code;
 const spaced = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
 
 test("invite prints the code apart from the text to send, and the text does not carry it", () => {

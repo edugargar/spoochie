@@ -308,7 +308,7 @@ async function main() {
     const met = await until(() => contactOf(HOME_A, "Bea") && contactOf(HOME_B, "Ana"), 240_000, 2000);
     const a2b = contactOf(HOME_A, "Bea"), b2a = contactOf(HOME_B, "Ana");
     step(Boolean(met), "Ana and Bea become contacts through Edu's signed list, without inviting each other",
-      met ? `Ana has Bea via ${a2b.grupos?.length ?? 0} group(s), Bea has Ana via ${b2a.grupos?.length ?? 0}` : `Ana ${a2b ? "has" : "lacks"} Bea, Bea ${b2a ? "has" : "lacks"} Ana; Edu's log: ${log(HOME_E).match(/.*(added to|outside the group|roster).*/g)?.slice(-2).join(" | ") ?? "nothing"}`);
+      met ? `Ana has Bea via ${(a2b.groups ?? a2b.grupos)?.length ?? 0} group(s), Bea has Ana via ${(b2a.groups ?? b2a.grupos)?.length ?? 0}` : `Ana ${a2b ? "has" : "lacks"} Bea, Bea ${b2a ? "has" : "lacks"} Ana; Edu's log: ${log(HOME_E).match(/.*(added to|outside the group|roster).*/g)?.slice(-2).join(" | ") ?? "nothing"}`);
     await sessionRegistered();
     if (!met) throw new Error("no group");
     const groups = cli(HOME_A, "group", "list");

@@ -131,7 +131,7 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$SPOOCHIE_HOME/aside-rece
   chmodSync(join(bin, "dialog"), 0o755); chmodSync(join(bin, "claude"), 0o755);
   mkdirSync(join(HOME, "sessions"), { recursive: true, mode: 0o700 });
   mkdirSync(join(HOME, "threads"), { recursive: true, mode: 0o700 });
-  writeFileSync(join(HOME, "config.json"), JSON.stringify({ guardian: false, transcript: false, aparte: true, human: "Edu", slack: { userId: "U_ME" } }), { mode: 0o600 });
+  writeFileSync(join(HOME, "config.json"), JSON.stringify({ guardian: false, transcript: false, aside: true, human: "Edu", slack: { userId: "U_ME" } }), { mode: 0o600 });
   writeFileSync(join(HOME, "sessions", "S.json"),
     JSON.stringify({ sessionId: "S", name: "work", cwd: REPO, socket: S.sock, token: "t", pid: process.pid, startedAt: Date.now() }), { mode: 0o600 });
   daemon = spawn("bun", ["run", join(import.meta.dir, "..", "src", "daemon.ts")], {
@@ -190,7 +190,7 @@ test("with several spoochies at once only one notice opens; the rest wait their 
   chmodSync(join(bin2, "dialog"), 0o755);
   mkdirSync(join(HOME2, "sessions"), { recursive: true, mode: 0o700 });
   mkdirSync(join(HOME2, "threads"), { recursive: true, mode: 0o700 });
-  writeFileSync(join(HOME2, "config.json"), JSON.stringify({ guardian: false, transcript: false, aparte: false, human: "Edu", slack: { userId: "U_ME" } }), { mode: 0o600 });
+  writeFileSync(join(HOME2, "config.json"), JSON.stringify({ guardian: false, transcript: false, aside: false, human: "Edu", slack: { userId: "U_ME" } }), { mode: 0o600 });
   const box = fakeInbox("queue");
   writeFileSync(join(HOME2, "sessions", "S.json"),
     JSON.stringify({ sessionId: "S", name: "work", cwd: REPO2, socket: box.sock, token: "t", pid: process.pid, startedAt: Date.now() }), { mode: 0o600 });

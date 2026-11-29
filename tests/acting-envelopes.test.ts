@@ -33,7 +33,7 @@ beforeAll(async () => {
   ({ newKeys, makeSignature: sign } = await import("../src/signing.ts"));
   otherKey = newKeys();
   writeFileSync(join(HOME, "config.json"), JSON.stringify({
-    guardian: false, transcript: false, aparte: false, human: "Edu",
+    guardian: false, transcript: false, aside: false, human: "Edu",
     slack: { userId: ME, botToken: "xoxb-fake" },
     // The other side is in the contacts with its key already pinned: the normal case.
     contacts: {

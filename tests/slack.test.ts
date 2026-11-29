@@ -223,7 +223,7 @@ function openingBridge(groupFails = false) {
 
 test("the thread of a spoochie I open goes to a group we both see, and the receiver's DM gets the notice with the pointer", async () => {
   const Cfg = await import("../src/config.ts");
-  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_EDU", pollMs: 4000, hilos: "grupo" } } as any);
+  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_EDU", pollMs: 4000, threads: "group" } } as any);
   const { b, calls } = openingBridge();
   const r = await b.openThread(t);
   // And where the DM notice landed is saved, so it can be deleted on close.
@@ -244,16 +244,16 @@ test("the thread of a spoochie I open goes to a group we both see, and the recei
 
 test("without group permissions, the thread stays in the receiver's DM, as before", async () => {
   const Cfg = await import("../src/config.ts");
-  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_EDU", pollMs: 4000, hilos: "grupo" } } as any);
+  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_EDU", pollMs: 4000, threads: "group" } } as any);
   const { b, calls } = openingBridge(true);
   const r = await b.openThread(t);
   expect(r).toEqual({ channel: "D_SAM", ts: "201.000" });
   expect(calls.filter(l => l.method === "chat.postMessage").length).toBe(1);
 });
 
-test("with --hilos canal, the thread goes to the channel and the notice to the DM", async () => {
+test("with --threads channel, the thread goes to the channel and the notice to the DM", async () => {
   const Cfg = await import("../src/config.ts");
-  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_EDU", pollMs: 4000, hilos: "canal", canal: "C_SPOOCHIE" } } as any);
+  Cfg.save({ guardian: false, transcript: false, slack: { userId: "U_EDU", pollMs: 4000, threads: "channel", channel: "C_SPOOCHIE" } } as any);
   const { b, calls } = openingBridge();
   const r = await b.openThread(t);
   expect(r.channel).toBe("C_SPOOCHIE");

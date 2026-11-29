@@ -120,7 +120,7 @@ test("on startup the daemon sweeps closed threads that still keep text", async (
 
   const home = mkdtempSync(join(tmpdir(), "sp-sweep-"));
   mkdirSync(join(home, "threads"), { recursive: true, mode: 0o700 });
-  writeFileSync(join(home, "config.json"), JSON.stringify({ guardian: false, transcript: false, aparte: false, human: "Edu" }), { mode: 0o600 });
+  writeFileSync(join(home, "config.json"), JSON.stringify({ guardian: false, transcript: false, aside: false, human: "Edu" }), { mode: 0o600 });
   const file = join(home, "threads", "old.json");
   writeFileSync(file, JSON.stringify({
     id: "old", subject: "from before", state: "closed", createdAt: 1, lastActivityAt: 1, closedAt: 1,

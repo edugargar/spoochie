@@ -73,10 +73,10 @@ test("a hello over Slack only gets in signed with the already pinned key, or fro
 
 test("an invite for a group hands the group to whoever redeems it, and marks the contact as met directly", () => {
   const c = cfg();
-  const { k, code } = newInvite(c, { name: "Ana", grupo: "G1234567" });
+  const { k, code } = newInvite(c, { name: "Ana", group: "G1234567" });
   const d = helloByNostr(c, { from: K_BEA, name: "Ana", k, code });
-  expect(d).toMatchObject({ ok: true, name: "Ana", grupo: "G1234567" });
-  expect((Cfg.contactByNpub(c, K_BEA) as any).directo).toBe(true);
+  expect(d).toMatchObject({ ok: true, name: "Ana", group: "G1234567" });
+  expect((Cfg.contactByNpub(c, K_BEA) as any).direct).toBe(true);
 });
 
 /**
@@ -107,11 +107,11 @@ test("a hello with the wrong code is refused, counted, and leaves the nonce for 
   expect(JSON.stringify(d)).not.toContain(code);
   expect(JSON.stringify(d)).not.toContain(wrong);
   expect(Cfg.contactByNpub(c, K_X)).toBeNull();
-  expect((c.invitaciones as any)[k]).toMatchObject({ tries: 1 });
+  expect((c.invites as any)[k]).toMatchObject({ tries: 1 });
   // The real Ana, with the right code, typed with a space as it was printed: in.
   const ok = helloByNostr(c, { from: K_BEA, name: "Ana", k, code: `${code.slice(0, 3)} ${code.slice(3)}` });
   expect(ok).toMatchObject({ ok: true, id: `nostr:${K_BEA}`, name: "Ana" });
-  expect(c.invitaciones?.[k]).toBeUndefined();
+  expect(c.invites?.[k]).toBeUndefined();
 });
 
 test("three wrong codes delete the invite, and then not even the right one gets in", () => {
@@ -123,7 +123,7 @@ test("three wrong codes delete the invite, and then not even the right one gets 
   const third = helloByNostr(c, { from: K_X, name: "Ana", k, code: wrong(3) });
   expect(third).toMatchObject({ ok: false, changed: true });
   expect((third as { reason: string }).reason).toContain("the invite is deleted");
-  expect(c.invitaciones?.[k]).toBeUndefined();
+  expect(c.invites?.[k]).toBeUndefined();
   expect(helloByNostr(c, { from: K_BEA, name: "Ana", k, code })).toMatchObject({ ok: false });
   expect(Cfg.contactByNpub(c, K_BEA)).toBeNull();
 });
@@ -136,7 +136,7 @@ test("a hello with no code for a coded invite is refused without spending a try"
   // noCode: the joiner's screen said it worked, so the daemon tells the inviter why it didn't.
   expect(d).toMatchObject({ ok: false, noCode: true });
   expect((d as { changed?: boolean }).changed).toBeUndefined();
-  expect((c.invitaciones as any)[k].tries).toBe(0);
+  expect((c.invites as any)[k].tries).toBe(0);
   // Garbage in the field is a wrong code, not a missing one.
   expect(helloByNostr(c, { from: K_X, name: "Ana", k, code: 123456 })).toMatchObject({ ok: false, changed: true });
   expect(helloByNostr(c, { from: K_BEA, name: "Ana", k, code })).toMatchObject({ ok: true });
@@ -144,7 +144,7 @@ test("a hello with no code for a coded invite is refused without spending a try"
 
 test("an invite recorded before 0.10, with no code, still lets its hello in as before", () => {
   const c = cfg();
-  c.invitaciones = { kkkkkkkkkkkkkkkkkkkkkk: { name: "Ana", at: Date.now() } };
+  c.invites = { kkkkkkkkkkkkkkkkkkkkkk: { name: "Ana", at: Date.now() } };
   expect(helloByNostr(c, { from: K_BEA, name: "Ana", k: "kkkkkkkkkkkkkkkkkkkkkk" })).toMatchObject({ ok: true, name: "Ana" });
 });
 
@@ -153,26 +153,26 @@ test("a group invite expires after 72 hours, a direct one after 30 days", () => 
   expect(GROUP_INVITE_EXPIRES_MS).toBe(72 * 3600 * 1000);
   const c = cfg();
   const t0 = 1_000_000;
-  const g = newInvite(c, { name: "Ana", grupo: "G1234567" }, t0);
+  const g = newInvite(c, { name: "Ana", group: "G1234567" }, t0);
   const d = newInvite(c, { name: "Bea" }, t0);
   // Just inside 72 hours both are alive.
   const inside = t0 + GROUP_INVITE_EXPIRES_MS;
-  expect(helloByNostr(c, { from: K_SAM, name: "Ana", k: g.k, code: g.code }, inside)).toMatchObject({ ok: true, grupo: "G1234567" });
-  const g2 = newInvite(c, { name: "Ana2", grupo: "G1234567" }, t0);
+  expect(helloByNostr(c, { from: K_SAM, name: "Ana", k: g.k, code: g.code }, inside)).toMatchObject({ ok: true, group: "G1234567" });
+  const g2 = newInvite(c, { name: "Ana2", group: "G1234567" }, t0);
   // One millisecond past 72 hours: the group one is gone, the direct one is not.
   const after = t0 + GROUP_INVITE_EXPIRES_MS + 1;
   expect(helloByNostr(c, { from: K_X, name: "Ana2", k: g2.k, code: g2.code }, after)).toMatchObject({ ok: false });
-  expect(c.invitaciones?.[g2.k]).toBeUndefined();
-  expect(c.invitaciones?.[d.k]).toBeDefined();
+  expect(c.invites?.[g2.k]).toBeUndefined();
+  expect(c.invites?.[d.k]).toBeDefined();
   expect(helloByNostr(c, { from: K_BEA, name: "Bea", k: d.k, code: d.code }, t0 + INVITE_EXPIRES_MS)).toMatchObject({ ok: true, name: "Bea" });
   const d2 = newInvite(c, { name: "Cris" }, t0);
   expect(redeemInvite(c, d2.k, t0 + INVITE_EXPIRES_MS + 1)).toBeNull();
 });
 
 test("a hello whose nonce is the name of an Object property gets nobody in", () => {
-  // JSON.parse gives every map Object's prototype: invitaciones["constructor"] is a function,
+  // JSON.parse gives every map Object's prototype: invites["constructor"] is a function,
   // which used to count as a valid invite with no code, so a stranger who knew the npub joined.
-  const c = JSON.parse(JSON.stringify({ guardian: false, transcript: false, invitaciones: {} })) as Cfg.Config;
+  const c = JSON.parse(JSON.stringify({ guardian: false, transcript: false, invites: {} })) as Cfg.Config;
   for (const k of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
     expect(redeemInvite(c, k)).toBeNull();
     expect(helloByNostr(c, { from: K_X, name: "Mallory", k })).toMatchObject({ ok: false });
@@ -186,8 +186,8 @@ test("a join refused over a key conflict leaves the invite open", () => {
   const { k, code } = newInvite(c, { id: "U_SAM", name: "Sam" });
   // Another key for the same person: refused, and the invite must still be there.
   expect(helloByNostr(c, { from: K_X, name: "Sam", k, code })).toMatchObject({ ok: false });
-  expect(Cfg.own(c.invitaciones, k)).toBeDefined();
+  expect(Cfg.own(c.invites, k)).toBeDefined();
   // The right key gets in, and only then is the invite spent.
   expect(helloByNostr(c, { from: K_SAM, name: "Sam", k, code })).toMatchObject({ ok: true });
-  expect(Cfg.own(c.invitaciones, k)).toBeUndefined();
+  expect(Cfg.own(c.invites, k)).toBeUndefined();
 });

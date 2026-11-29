@@ -48,12 +48,12 @@ test("trusting someone not in the contacts does not add them to the contacts", (
 
 test("the high level is set and removed, and touches nothing else on the contact", () => {
   const c = contacts();
-  expect(setLevel(c, "Sam", "alto").ok).toBe(true);
-  expect(levelOf(c, { slackUser: "U_SAM" })).toBe("alto");
+  expect(setLevel(c, "Sam", "high").ok).toBe(true);
+  expect(levelOf(c, { slackUser: "U_SAM" })).toBe("high");
   expect(c.contacts!.sam.npub).toBe("a".repeat(64));
   expect(setLevel(c, "Sam", "normal").ok).toBe(true);
   expect(levelOf(c, { slackUser: "U_SAM" })).toBe("normal");
-  expect(c.contacts!.sam.nivel).toBeUndefined();
+  expect(c.contacts!.sam.level).toBeUndefined();
 });
 
 test("the repo name is the last chunk of the path, with or without a trailing slash", () => {
@@ -66,10 +66,10 @@ test("what is stored about a contact is when they were heard from, not whether t
   const { ago } = await import("../src/trust.ts");
   Cfg.save({ guardian: false, transcript: false, contacts: { sam: { id: "U_SAM", name: "Sam", npub: "c".repeat(64) } } });
   Cfg.touchContact({ id: "U_SAM" }, 1_000_000);
-  expect((Cfg.contactById(Cfg.load(), "U_SAM") as any).visto).toBe(1_000_000);
+  expect((Cfg.contactById(Cfg.load(), "U_SAM") as any).lastSeen).toBe(1_000_000);
   // Also by Nostr key, which is how they arrive without Slack.
   Cfg.touchContact({ npub: "c".repeat(64) }, 2_000_000);
-  expect((Cfg.contactById(Cfg.load(), "U_SAM") as any).visto).toBe(2_000_000);
+  expect((Cfg.contactById(Cfg.load(), "U_SAM") as any).lastSeen).toBe(2_000_000);
   // And a stranger does not get into the contacts by writing.
   Cfg.touchContact({ id: "U_NADIE" }, 3_000_000);
   expect(Cfg.contactById(Cfg.load(), "U_NADIE")).toBeNull();

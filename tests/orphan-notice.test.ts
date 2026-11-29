@@ -54,7 +54,7 @@ test("when the daemon shuts down, its open notice closes", async () => {
     mkdirSync(join(home, "sessions"), { recursive: true, mode: 0o700 });
     mkdirSync(join(home, "threads"), { recursive: true, mode: 0o700 });
     writeFileSync(join(home, "config.json"), JSON.stringify({
-      guardian: false, transcript: false, aparte: false, human: me,
+      guardian: false, transcript: false, aside: false, human: me,
       nostr: { sk: k.sk, pk: k.pk, relays: ["wss://x"] },
       contacts: { [otherName.toLowerCase()]: { id: otherName === "Ana" ? "U_A" : "U_B", name: otherName, npub: other.pk, relays: ["wss://x"] } },
     }), { mode: 0o600 });

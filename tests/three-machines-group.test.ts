@@ -60,7 +60,7 @@ function write(home: string, c: object, session?: { id: string; sock: string }) 
   writeFileSync(join(home, "config.json"), JSON.stringify(c), { mode: 0o600 });
   if (session) writeFileSync(join(home, "sessions", `${session.id}.json`), JSON.stringify({ sessionId: session.id, name: `repo-${session.id}`, cwd: home, socket: session.sock, token: "t", pid: process.pid, startedAt: Date.now() }), { mode: 0o600 });
 }
-const base = (p: typeof EDU) => ({ guardian: false, transcript: false, aparte: false, human: p.name, nostr: { sk: p.sk, pk: p.np, relays: RELAYS }, keys: { pub: p.pk, priv: p.priv } });
+const base = (p: typeof EDU) => ({ guardian: false, transcript: false, aside: false, human: p.name, nostr: { sk: p.sk, pk: p.np, relays: RELAYS }, keys: { pub: p.pk, priv: p.priv } });
 
 test("three machines: a group invite makes two strangers contacts, and one opens a spoochie with the other", async () => {
   // Edu: the group, and two group invites. What `spoochie group create` and `invite --group` leave.
@@ -68,17 +68,17 @@ test("three machines: a group invite makes two strangers contacts, and one opens
   const made = G.create(edu, "equipo", EDU);
   if (!made.ok) throw new Error(made.error);
   const gid = made.roster.id;
-  const kKim = newInvite(edu, { name: "Kim", grupo: gid });
-  const kBea = newInvite(edu, { name: "Bea", grupo: gid });
+  const kKim = newInvite(edu, { name: "Kim", group: gid });
+  const kBea = newInvite(edu, { name: "Bea", group: gid });
   write(HOME.edu, edu);
 
   // Kim and Bea: what `join` leaves. Edu as a direct contact with both keys, the group pending from Edu.
   for (const [p, home, sess] of [[KIM, HOME.kim, inbox.kim], [BEA, HOME.bea, inbox.bea]] as const) {
     write(home, {
       ...base(p),
-      contacts: { edu: { id: `nostr:${EDU.np}`, name: "Edu", pk: EDU.pk, npub: EDU.np, relays: RELAYS, directo: true } },
-      grupoPendiente: { [gid]: { name: "equipo", admin: EDU.np, at: Date.now() } },
-      ...(p === BEA ? { avisos: { slackWebhook: `http://127.0.0.1:${fakeSlack.port}/hook` } } : {}),
+      contacts: { edu: { id: `nostr:${EDU.np}`, name: "Edu", pk: EDU.pk, npub: EDU.np, relays: RELAYS, direct: true } },
+      pendingGroups: { [gid]: { name: "equipo", admin: EDU.np, at: Date.now() } },
+      ...(p === BEA ? { notices: { slackWebhook: `http://127.0.0.1:${fakeSlack.port}/hook` } } : {}),
     }, { id: p.name.toLowerCase(), sock: sess.sock });
   }
   for (const home of Object.values(HOME)) {
@@ -97,7 +97,7 @@ test("three machines: a group invite makes two strangers contacts, and one opens
   const eve = new NostrBridge(EVE.sk, EVE.np, RELAYS, { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, filePool(NOSTR));
   expect(await eve.hello(EDU.np, RELAYS, "Kim", undefined, kKim.k, EVE.pk, wrong)).toBe(true);
   eve.close();
-  expect(await hasta(() => config(HOME.edu).invitaciones?.[kKim.k]?.tries === 1, 15_000)).toBe(true);
+  expect(await hasta(() => config(HOME.edu).invites?.[kKim.k]?.tries === 1, 15_000)).toBe(true);
   expect(contactOf(HOME.edu, EVE.np)).toBeUndefined();
   expect(readFileSync(join(HOME.edu, "daemon.log"), "utf8")).toContain("wrong verification code for Kim's invite (1 of 3)");
 
@@ -109,18 +109,18 @@ test("three machines: a group invite makes two strangers contacts, and one opens
   }
 
   // Edu's daemon puts both in the roster: v3, three members, signed by Edu.
-  expect(await hasta(() => config(HOME.edu).grupos?.[gid]?.v === 3, 15_000)).toBe(true);
-  const v3 = config(HOME.edu).grupos[gid] as G.Roster;
+  expect(await hasta(() => config(HOME.edu).groups?.[gid]?.v === 3, 15_000)).toBe(true);
+  const v3 = config(HOME.edu).groups[gid] as G.Roster;
   expect(v3.members.map(m => m.name).sort()).toEqual(["Bea", "Edu", "Kim"]);
   expect(G.checkRoster(v3, EDU.pk)).toBe(true);
-  expect(contactOf(HOME.edu, KIM.np)).toMatchObject({ pk: KIM.pk, directo: true, grupos: [gid] });
+  expect(contactOf(HOME.edu, KIM.np)).toMatchObject({ pk: KIM.pk, direct: true, groups: [gid] });
 
   // The rosters arrive: Kim has Bea, Bea has Kim, each with the other's signing key.
   expect(await hasta(() => contactOf(HOME.kim, BEA.np)?.pk === BEA.pk && contactOf(HOME.bea, KIM.np)?.pk === KIM.pk, 15_000)).toBe(true);
-  expect(config(HOME.kim).grupos[gid].v).toBe(3);
-  expect(config(HOME.kim).grupoPendiente?.[gid]).toBeUndefined();
-  expect(contactOf(HOME.kim, BEA.np)).toMatchObject({ id: `nostr:${BEA.np}`, name: "Bea", grupos: [gid] });
-  expect(contactOf(HOME.kim, BEA.np).directo).toBeUndefined();
+  expect(config(HOME.kim).groups[gid].v).toBe(3);
+  expect(config(HOME.kim).pendingGroups?.[gid]).toBeUndefined();
+  expect(contactOf(HOME.kim, BEA.np)).toMatchObject({ id: `nostr:${BEA.np}`, name: "Bea", groups: [gid] });
+  expect(contactOf(HOME.kim, BEA.np).direct).toBeUndefined();
 
   // Kim opens a spoochie with @bea. It reaches Bea's session, and her own Slack.
   const open = await rpc(HOME.kim, { op: "open", sessionId: "kim", to: "@bea", subject: "the deploy", body: "is staging yours today?" });
