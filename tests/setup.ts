@@ -11,6 +11,9 @@ process.env.SPOOCHIE_NOTICE ??= "terminal";
 process.env.SPOOCHIE_OFFLINE = "1";
 // Nor do they touch the keychain, which is the real person's whatever SPOOCHIE_HOME says.
 process.env.SPOOCHIE_KEYCHAIN_OFF = "1";
+// Nor do they read an organization policy installed on this machine; a test that wants
+// one points SPOOCHIE_POLICY at its own file.
+process.env.SPOOCHIE_POLICY = join(process.env.SPOOCHIE_HOME, "no-policy.json");
 
 /**
  * The tests' default deadline, and why it is not bun's 5 s.

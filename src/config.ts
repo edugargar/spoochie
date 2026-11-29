@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { ROOT, ensureDirs, writeAtomic } from "./paths.ts";
 import * as L from "./keychain.ts";
 import { renameKey, renameKeys, renameValue, eachEntry } from "./migrate.ts";
+import { policy } from "./policy.ts";
 
 export type Config = {
   /** The name others see you by. Defaults to your system user. */
@@ -171,6 +172,22 @@ export function load(): Config {
   broken = true;
   console.error(`spoochie: ${FILE} does not parse and there is no usable backup. I will NOT write over it: it holds your signing key, your Nostr key, the bot token and your contacts. Put it aside and look at what is inside.`);
   return { ...DEFAULTS };
+}
+
+/**
+ * The config as it applies right now: the person's own, with the organization's policy
+ * (policy.ts) on top. For reading a setting only. Never pass the result to `save`: the
+ * policy would end up written into the person's file and outlive its removal.
+ */
+export function settings(): Config {
+  const c = load();
+  const p = policy();
+  return {
+    ...c,
+    ...(p.guardian !== undefined ? { guardian: p.guardian } : {}),
+    ...(p.aside !== undefined ? { aside: p.aside } : {}),
+    ...(p.transcript !== undefined ? { transcript: p.transcript } : {}),
+  };
 }
 
 /**

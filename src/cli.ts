@@ -7,6 +7,7 @@ import { userInfo } from "node:os";
 import { DAEMON_SOCK, DAEMON_LOG, ensureDirs, envVar } from "./paths.ts";
 import { register, liveSessions, unregister, type SessionRecord } from "./registry.ts";
 import * as Cfg from "./config.ts";
+import { overriddenNotice } from "./policy.ts";
 import { MAX_MESSAGE, MAX_PATCH, transcriptUrlOf } from "./threads.ts";
 import { TRANSCRIPTS_DIR } from "./transcript.ts";
 
@@ -289,6 +290,9 @@ async function main() {
     }
     if (flag(rest, "channel", "canal") && c.slack) c.slack.channel = flag(rest, "channel", "canal");
     Cfg.save(c);
+    const touched = (["guardian", "transcript", "aside"] as const).filter(k => flag(rest, k, k === "aside" ? "aparte" : k));
+    const notice = overriddenNotice(touched);
+    if (notice) console.error(notice);
     console.log(JSON.stringify({
       ...c,
       slack: c.slack ? {
@@ -483,7 +487,7 @@ async function main() {
       // A wrong code is refused on the inviter's side and nothing comes back over Nostr to
       // say so, so the way out is said here, while the person is still looking.
       if (ok && code) console.log(`Sent your key and the code to ${invite.i.name} over Nostr. If ${invite.i.name} says it never arrived, the code was probably wrong: run this join again with the right one (an invite takes 3 wrong codes, then it is gone).`);
-      else console.log(ok ? `Sent your key to ${invite.i.name} over Nostr.` : `None of the relays ${invite.i.name} reads took your key just now (${(invite.i.r?.length ? invite.i.r : N.DEFAULT_RELAYS).map(u => u.replace(/^wss:\/\//, "")).join(", ")}): no network, or those relays are down. Paste the invite again in a few minutes. It stays good until it expires (30 days, 72 hours for a group).`);
+      else console.log(ok ? `Sent your key to ${invite.i.name} over Nostr.` : `None of the relays ${invite.i.name} reads took your key just now (${(invite.i.r?.length ? invite.i.r : N.fallbackRelays()).map(u => u.replace(/^wss:\/\//, "")).join(", ")}): no network, or those relays are down. Paste the invite again in a few minutes. It stays good until it expires (30 days, 72 hours for a group).`);
     }
     try { const { installLaunchd } = await import("./startup.ts"); installLaunchd(); } catch {}
     await ensureDaemon();
@@ -509,6 +513,8 @@ async function main() {
     const relays = flag(rest, "relays");
     if (relays) { c.nostr = { ...c.nostr, relays: relays.split(",").map(s => s.trim()).filter(s => /^wss?:\/\//.test(s)) }; }
     Cfg.save(c);
+    const notice = relays ? overriddenNotice(["relays"]) : null;
+    if (notice) console.error(notice);
     console.log(JSON.stringify({ npub: N.npub(k.pk), pk: k.pk, relays: N.myRelays(c), transport: c.transport ?? "nostr (if the other side has a key)" }, null, 2));
     return;
   }
@@ -730,7 +736,7 @@ async function main() {
       if (!who) { console.error(`I have nobody called ${bind} in the contacts: invite them first (spoochie invite --to <their id>)`); process.exit(1); return; }
       const pk = N.pkOf(flag(rest, "npub") ?? "");
       if (!pk) { console.error(`their key is missing: --npub npub1... or the 64 hex characters (spoochie doctor shows the one that arrived)`); process.exit(1); return; }
-      const v = bindKey(c, { id: who.id, name: who.name, npub: pk, relays: N.DEFAULT_RELAYS });
+      const v = bindKey(c, { id: who.id, name: who.name, npub: pk, relays: N.fallbackRelays() });
       if (v === "conflict") { console.error(`not binding it: either ${who.name} already has another key, or that key belongs to another contact. If it has to change: spoochie contacts --forget-key ${Cfg.contactKey(who.name)}`); process.exit(1); return; }
       // Their invite is no longer needed: leaving it alive leaves a nonce that lets keys in.
       for (const [k, inv] of Object.entries(c.invites ?? {})) if (inv.id === who.id) delete c.invites![k];
@@ -912,7 +918,7 @@ async function main() {
       // The daemon builds the HTML but cannot publish it: Artifact is a tool of the
       // Claude session, not of a standalone process. So it is asked for here, because
       // otherwise the transcript stays on disk and nobody sees the link.
-      if (r?.ok && Cfg.load().transcript) {
+      if (r?.ok && Cfg.settings().transcript) {
         console.log(`\nNEXT STEP, do it now: publish ${join(TRANSCRIPTS_DIR, `${r.id}.html`)} with the Artifact tool`);
         console.log(`and then register the URL so it shows up in the Slack thread:`);
         console.log(`  spoochie transcript ${r.id} --url <url>`);
