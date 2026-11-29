@@ -121,3 +121,30 @@ test("forget still forgets even if another process wrote in between", async () =
   Cfg.save(d);
   expect(Cfg.contactById(Cfg.load(), "U_OLV")).toBeNull();
 });
+
+test("a stale copy does not bring back an invite the daemon killed, nor lower its wrong-code count", async () => {
+  // The daemon counts wrong verification codes and deletes the invite at the third. A CLI
+  // that read before that and saves after used to put the invite back with tries 0: three
+  // more guesses for the attacker every time the person ran a command.
+  const Cfg = await import("../src/config.ts");
+  const { writeFileSync, readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { ROOT } = await import("../src/paths.ts");
+  const F = join(ROOT, "config.json");
+  Cfg.forgetBroken();
+  const c = Cfg.load();
+  c.invitaciones = { killed: { name: "Ana", at: Date.now(), code: "111111", tries: 2 }, counted: { name: "Bea", at: Date.now(), code: "222222", tries: 0 } };
+  Cfg.save(c);
+  const cli = Cfg.load();                       // the CLI's copy, read now
+  // Meanwhile the daemon: a third wrong code for Ana deletes hers, one wrong code for Bea.
+  const disk = JSON.parse(readFileSync(F, "utf8"));
+  delete disk.invitaciones.killed;
+  disk.invitaciones.counted.tries = 1;
+  writeFileSync(F, JSON.stringify(disk));
+  cli.human = "Edu";                            // the CLI changes something unrelated and saves
+  Cfg.save(cli);
+  const after = JSON.parse(readFileSync(F, "utf8"));
+  expect(after.invitaciones.killed).toBeUndefined();
+  expect(after.invitaciones.counted.tries).toBe(1);
+  expect(after.human).toBe("Edu");
+});

@@ -61,8 +61,10 @@ test("another person's text travels as data, not as code", () => {
 });
 
 test("the three buttons, with Return on the one that accepts", () => {
-  const d = data(windowScript(thread(), null));
+  const d = data(windowScript(thread({ slack: { channel: "C1", ts: "1.2" } }), null));
   expect(d.buttons.map((b: any) => b.title)).toEqual([BUTTONS.decline, BUTTONS.slack, BUTTONS.accept]);
+  // Over Nostr there is no Slack thread to open, so no button for it.
+  expect(data(windowScript(thread(), null)).buttons.map((b: any) => b.title)).toEqual([BUTTONS.decline, BUTTONS.accept]);
   expect(d.buttons.find((b: any) => b.title === BUTTONS.accept).key).toBe("\r");
   expect(d.width).toBe(WIDTH);
   // The tags are what the script returns on stdout, and they have to be distinct.
@@ -145,7 +147,7 @@ for (const [title, tag, expected] of [[BUTTONS.accept, 3, "accept"], [BUTTONS.de
     const { interpret } = await import("../src/dialog.ts");
     process.env.SPOOCHIE_WINDOW_CLICK = String(tag);
     let script: string;
-    try { script = windowScript(thread({ id: `click${tag}` })); } finally { delete process.env.SPOOCHIE_WINDOW_CLICK; }
+    try { script = windowScript(thread({ id: `click${tag}`, slack: { channel: "C1", ts: "1.2" } })); } finally { delete process.env.SPOOCHIE_WINDOW_CLICK; }
     // Several laps: on 01-10 one click in six gave the wrong button.
     for (let i = 0; i < 6; i++) {
       const r = await runAndWatchFocus(script);
@@ -165,4 +167,40 @@ test("without SPOOCHIE_WINDOW_CLICK the production script has no automatic click
   expect(g).toContain("if (D.click) {");
   process.env.SPOOCHIE_WINDOW_CLICK = "9";
   try { expect(data(windowScript(thread())).click).toBe(0); } finally { delete process.env.SPOOCHIE_WINDOW_CLICK; }
+});
+
+/**
+ * The dog, in the binary people actually run.
+ *
+ * Seen in the real tests of 2026-10-02 and 2026-10-10: the notice with no icon. From
+ * source the path is docs/spoochie.png and it paints; in the compiled binary it was
+ * "/$bunfs/root/spoochie-<hash>.png", a path only Bun's own process can read, so
+ * osascript got a nil image and skipped it in silence. Every check so far ran from
+ * source, which is why none saw it. This one compiles the binary the release ships,
+ * has it build the script, and reads the "icon:" line the real window prints.
+ */
+test.if(withScreen)("the compiled binary's notice paints the dog", async () => {
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join, resolve } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "spoochie-icon-"));
+  const entry = join(dir, "entry.ts");
+  writeFileSync(entry, `import { windowScript } from ${JSON.stringify(resolve(import.meta.dir, "../src/dialog.ts"))};
+process.stdout.write(windowScript(${JSON.stringify(thread({ id: "icon1" }))}));`);
+  const bin = join(dir, "notice");
+  const b = spawnSync("bun", ["build", "--compile", entry, "--outfile", bin], { encoding: "utf8" });
+  expect(b.status).toBe(0);
+  const g = spawnSync(bin, [], { encoding: "utf8", env: { ...process.env, SPOOCHIE_HOME: join(dir, "home"), SPOOCHIE_WINDOW_CLICK: "1" } });
+  const script = g.stdout;
+  // The path the binary hands over is one any process can open, not Bun's inner one.
+  expect(data(script).icon).not.toContain("$bunfs");
+  const r = spawnSync("osascript", ["-l", "JavaScript", "-e", script], { encoding: "utf8" });
+  expect(r.stdout + r.stderr).toContain("icon:512x512");
+}, plazo(60_000));
+
+test("the icon path: the file as is from source, null when there is none", async () => {
+  const { iconPath } = await import("../src/dialog.ts");
+  expect(iconPath("/tmp/no-such-icon.png")).toBeNull();
+  const real = new URL("../docs/spoochie.png", import.meta.url).pathname;
+  expect(iconPath(real)).toBe(real);
 });

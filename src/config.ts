@@ -37,14 +37,28 @@ export type Config = {
      *  say without inventing a probe: it does not say whether they are there now, it says
      *  when they were. */
     visto?: number;
+    /** Made by a direct invite or join (and every contact from before 0.10). A group
+     *  removal never deletes a contact that has this. */
+    directo?: boolean;
+    /** Ids of the groups this contact came through. See groups.ts. */
+    grupos?: string[];
   }>;
+  /** Groups I am in, by id: the last roster I accepted, as signed by an admin (groups.ts). */
+  grupos?: Record<string, import("./groups.ts").Roster>;
+  /** The group named by the invite I joined with, until its first roster arrives. Only
+   *  that admin can send me the first one. */
+  grupoPendiente?: Record<string, { name: string; admin: string; at: number }>;
+  /** Per-person notices outside the Mac. Your own incoming webhook: nobody else's token. */
+  avisos?: { slackWebhook?: string };
   /** Unredeemed invites, by nonce: who was invited and when. A hello over Nostr only gets
    *  in with one of these (keys.ts). They expire after 30 days. */
-  invitaciones?: Record<string, { id?: string; name?: string; at: number }>;
+  invitaciones?: Record<string, { id?: string; name?: string; at: number; grupo?: string;
+    /** The 6-digit code told by another channel, and the wrong tries so far (keys.ts). */
+    code?: string; tries?: number }>;
   /** This person's Nostr keys (secp256k1, hex) and relays. Born at join. */
   nostr?: { sk?: string; pk?: string; relays?: string[] };
   /** How spoochies travel with someone who has a Nostr key: "nostr" (default if both
-   *  have one) or "slack". Slack still sends DM notices in both cases. */
+   *  have one) or "slack". Over Nostr, Slack notices come only from your own webhook (`avisos`). */
   transporte?: "nostr" | "slack";
   /** The ed25519 key envelopes are signed with. Born at join. */
   keys?: { pub: string; priv: string };
@@ -138,11 +152,12 @@ export function load(): Config {
  * "@llavero" and have the other side drop the envelopes without knowing why.
  */
 export function fillFromKeychain(c: Config): Config {
-  const needs = c.keys?.priv === L.MARKER || c.nostr?.sk === L.MARKER || c.slack?.botToken === L.MARKER;
+  const needs = c.keys?.priv === L.MARKER || c.nostr?.sk === L.MARKER || c.slack?.botToken === L.MARKER || c.avisos?.slackWebhook === L.MARKER;
   if (!needs) return c;
   if (c.keys?.priv === L.MARKER) { const v = L.read(L.ACCOUNTS.firma); if (v) c.keys = { ...c.keys, priv: v }; }
   if (c.nostr?.sk === L.MARKER) { const v = L.read(L.ACCOUNTS.nostr); if (v) c.nostr = { ...c.nostr, sk: v }; }
   if (c.slack?.botToken === L.MARKER) { const v = L.read(L.ACCOUNTS.bot); if (v) c.slack = { ...c.slack!, botToken: v }; }
+  if (c.avisos?.slackWebhook === L.MARKER) { const v = L.read(L.ACCOUNTS.webhook); if (v) c.avisos = { ...c.avisos, slackWebhook: v }; }
   return c;
 }
 
@@ -152,6 +167,7 @@ export function toKeychain(c: Config): string[] {
   if (c.keys?.priv && c.keys.priv !== L.MARKER && L.store(L.ACCOUNTS.firma, c.keys.priv)) { c.keys.priv = L.MARKER; moved.push("signing key"); }
   if (c.nostr?.sk && c.nostr.sk !== L.MARKER && L.store(L.ACCOUNTS.nostr, c.nostr.sk)) { c.nostr.sk = L.MARKER; moved.push("Nostr key"); }
   if (c.slack?.botToken && c.slack.botToken !== L.MARKER && L.store(L.ACCOUNTS.bot, c.slack.botToken)) { c.slack.botToken = L.MARKER; moved.push("bot token"); }
+  if (c.avisos?.slackWebhook && c.avisos.slackWebhook !== L.MARKER && L.store(L.ACCOUNTS.webhook, c.avisos.slackWebhook)) { c.avisos.slackWebhook = L.MARKER; moved.push("Slack webhook"); }
   return moved;
 }
 
@@ -162,6 +178,7 @@ export function fromKeychain(c: Config): string[] {
     ["firma", v => { c.keys = { ...c.keys!, priv: v }; }],
     ["nostr", v => { c.nostr = { ...c.nostr, sk: v }; }],
     ["bot", v => { c.slack = { ...c.slack!, botToken: v }; }],
+    ["webhook", v => { c.avisos = { ...c.avisos, slackWebhook: v }; }],
   ];
   for (const [account, put] of pairs) {
     const v = L.read(L.ACCOUNTS[account]);
@@ -207,7 +224,7 @@ export function addContact(c: Config, p: { id: string; name: string; pk?: string
   // The name is set by the envelope's sender and is not signed: a new id calling itself
   // "Edu" cannot take over the real Edu's entry. It gets a suffix.
   let key = contactKey(p.name);
-  const taken = c.contacts?.[key];
+  const taken = own(c.contacts, key);
   if (taken && taken.id !== p.id) key = `${key}-${p.id.slice(-4).toLowerCase()}`;
   c.contacts = { ...(c.contacts ?? {}), [key]: { ...prev, ...p, pk: p.pk ?? prev?.pk, npub: p.npub ?? prev?.npub, relays: p.relays ?? prev?.relays } };
 }
@@ -216,10 +233,17 @@ export function contactById(c: Config, id: string): { id: string; name: string; 
   return Object.values(c.contacts ?? {}).find(x => x.id === id) ?? null;
 }
 
+/** `map[key]` only if `key` is the map's own entry. The maps in config.json are keyed by
+ *  text that comes off the wire (an invite nonce, a group id, a sender's name), and a plain
+ *  lookup of "constructor" or "__proto__" returns Object's, which counts as found. */
+export function own<T>(map: Record<string, T> | undefined, key: string | undefined): T | undefined {
+  return map && key !== undefined && Object.hasOwn(map, key) ? map[key] : undefined;
+}
+
 export const contactKey = (n: string) => n.toLowerCase().replace(/\s+/g, "");
 
 export function contact(c: Config, needle: string): { id: string; name: string; pk?: string } | null {
-  return c.contacts?.[contactKey(needle)] ?? null;
+  return own(c.contacts, contactKey(needle)) ?? null;
 }
 
 const LOCK = `${FILE}.lock`;
@@ -281,7 +305,23 @@ function keepOthersChanges(c: Config, onDiskText: string) {
   let disk: any, read: any;
   try { disk = JSON.parse(onDiskText); } catch { return; }
   try { read = lastRead ? JSON.parse(lastRead) : {}; } catch { read = {}; }
-  for (const map of ["contacts", "invitaciones"] as const) {
+  // A group another process accepted meanwhile: the higher version wins, whoever saved it.
+  for (const [k, g] of Object.entries(disk?.grupos ?? {}) as [string, { v?: number }][]) {
+    const mine = (c.grupos ??= {})[k];
+    if (k in (read?.grupos ?? {}) && !mine) continue;
+    if (!mine || (g?.v ?? 0) > (mine.v ?? 0)) c.grupos[k] = g as any;
+  }
+  // Invites: the daemon counts wrong codes and deletes the invite at the third. A CLI
+  // that read before that and saves after would put the invite back with the old count,
+  // and a guesser would get three more tries each time the person ran a command.
+  const invDisk = disk?.invitaciones ?? {}, invRead = read?.invitaciones ?? {};
+  for (const k of Object.keys(c.invitaciones ?? {})) {
+    const mine = c.invitaciones![k];
+    if (k in invRead && !(k in invDisk) && JSON.stringify(mine) === JSON.stringify(invRead[k])) { delete c.invitaciones![k]; continue; }
+    const tries = Math.max(mine.tries ?? 0, invDisk[k]?.tries ?? 0);
+    if (tries) mine.tries = tries;
+  }
+  for (const map of ["contacts", "invitaciones", "grupoPendiente"] as const) {
     const theirs = disk?.[map], seen = read?.[map] ?? {};
     if (!theirs || typeof theirs !== "object") continue;
     for (const k of Object.keys(theirs)) {
@@ -309,6 +349,7 @@ export function mask(c: Config): Config {
   if (copy.keys?.priv && L.read(L.ACCOUNTS.firma)) copy.keys.priv = L.MARKER;
   if (copy.nostr?.sk && L.read(L.ACCOUNTS.nostr)) copy.nostr.sk = L.MARKER;
   if (copy.slack?.botToken && L.read(L.ACCOUNTS.bot)) copy.slack.botToken = L.MARKER;
+  if (copy.avisos?.slackWebhook && L.read(L.ACCOUNTS.webhook)) copy.avisos.slackWebhook = L.MARKER;
   return copy;
 }
 

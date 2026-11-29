@@ -24,6 +24,9 @@ const SERVICE = "spoochie";
 
 export function available(): boolean {
   if (process.platform !== "darwin") return false;
+  // The keychain is one per macOS user, not one per SPOOCHIE_HOME: a test that stored a
+  // secret here wrote into the real person's keychain (0.10 webhook test, 2026-10-10).
+  if (process.env.SPOOCHIE_KEYCHAIN_OFF === "1") return false;
   try { execFileSync("security", ["-h"], { stdio: "ignore" }); return true; } catch { return false; }
 }
 
@@ -45,6 +48,7 @@ export function remove(account: string): boolean {
   try { execFileSync("security", ["delete-generic-password", "-s", SERVICE, "-a", account], { stdio: "ignore" }); return true; } catch { return false; }
 }
 
-/** The three secrets to move, with the name they live under in the keychain. These
- *  account names are already stored in people's keychains: do not rename them. */
-export const ACCOUNTS = { firma: "clave-de-firma", nostr: "clave-nostr", bot: "token-de-bot" } as const;
+/** The secrets to move, with the name they live under in the keychain. These account
+ *  names are already stored in people's keychains: do not rename them. The webhook came
+ *  in 0.10: anyone holding its URL can post in your Slack as your notices. */
+export const ACCOUNTS = { firma: "clave-de-firma", nostr: "clave-nostr", bot: "token-de-bot", webhook: "webhook-slack" } as const;

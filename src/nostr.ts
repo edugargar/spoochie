@@ -15,7 +15,7 @@
  * Who can talk to me: only someone in my contacts with their key (the invite carries it).
  * An envelope from an unknown key is ignored without opening the tunnel.
  *
- * Relays are whichever each person picks; by default three public free ones. Writes go
+ * Relays are whichever each person picks; by default six public free ones. Writes go
  * to the recipient's relays and mine, reads come from mine.
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, rmdirSync, statSync } from "node:fs";
@@ -29,8 +29,20 @@ import { PROTOCOL, readVersion } from "./protocol.ts";
 import { ROOT, ensureDirs, writeAtomic } from "./paths.ts";
 import { MAX_BYTES, SPOOL } from "./files.ts";
 import { VERSION } from "./version.ts";
+import type { Roster } from "./groups.ts";
 
-export const DEFAULT_RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"];
+/** Six relays from six operators. A spoochie goes through as long as one relay that both
+ *  sides use takes the event, and the first three once refused every publish at the same
+ *  time. The first three stay: a 0.10 install listens only on them, and every publish goes
+ *  to the other side's relays plus mine, so old and new installs still meet. Each of the
+ *  six takes events of at least 128 KB, which is what a full roster needs (groups.ts). */
+/** How many times a join sends its hello before saying the inviter's relays did not take it. */
+const HELLO_TRIES = 4;
+
+export const DEFAULT_RELAYS = [
+  "wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net",
+  "wss://offchain.pub", "wss://relay.snort.social", "wss://nostr.bitcoiner.social",
+];
 const RUMOR = 14, SEAL = 13, WRAP = 1059, DELETION = 5;
 /** NIP-59 fakes created_at up to two days back: subscriptions have to look from before that. */
 const TWO_DAYS_S = 2 * 24 * 3600;
@@ -56,7 +68,7 @@ export const myRelays = (c: Cfg.Config) => c.nostr?.relays?.length ? c.nostr.rel
 export type Envelope = {
   v: number;
   id: string;
-  kind: "invite" | "msg" | "accept" | "close" | "notice" | "hola" | "file";
+  kind: "invite" | "msg" | "accept" | "close" | "notice" | "hola" | "file" | "grupo";
   app?: string;
   subject?: string;
   fromName?: string;
@@ -67,6 +79,14 @@ export type Envelope = {
   relays?: string[];
   /** In the join hello: the nonce of the invite being redeemed (keys.ts). */
   k?: string;
+  /** In the join hello: my ed25519 signing key (SPKI, base64). A group roster lists each
+   *  member's, and before 0.10 the hello did not carry it, so the admin who let me in had
+   *  nothing to put next to my name. */
+  spk?: string;
+  /** In the join hello, since 0.10: the invite's verification code, which the inviter said
+   *  by another channel and never put in the line. The hello is gift-wrapped to the
+   *  inviter's key, so only they read it (keys.ts). */
+  code?: string;
   /** A file chunk: which file, which chunk out of how many, and its name. */
   file?: { fid: string; n: number; total: number; name: string; size: number };
 };
@@ -189,6 +209,8 @@ export type Callbacks = {
   onHello: (from: string, envelope: Envelope, name: string) => Promise<void>;
   /** An envelope from a key that is not in the contacts. See strangers.ts. */
   onStranger?: (from: string, envelope: Envelope) => Promise<void>;
+  /** A group roster from a contact, as text. The daemon parses and judges it (groups.ts). */
+  onRoster?: (from: string, text: string) => Promise<void>;
   log: (...a: unknown[]) => void;
 };
 
@@ -204,9 +226,11 @@ export class NostrBridge {
   private closed = false;
   private refreshMs: number;
   private publishWaitMs: number;
-  constructor(readonly sk: string, readonly pk: string, readonly relays: string[], private cb: Callbacks, private pool: Pool = realPool(), opts: { refrescoMs?: number; esperaPublicarMs?: number } = {}) {
+  private retryGapMs: number;
+  constructor(readonly sk: string, readonly pk: string, readonly relays: string[], private cb: Callbacks, private pool: Pool = realPool(), opts: { refrescoMs?: number; esperaPublicarMs?: number; retryGapMs?: number } = {}) {
     this.refreshMs = opts.refrescoMs ?? REFRESH_MS;
     this.publishWaitMs = opts.esperaPublicarMs ?? 8000;
+    this.retryGapMs = opts.retryGapMs ?? 5000;
     try { if (existsSync(SEEN_FILE)) for (const id of JSON.parse(readFileSync(SEEN_FILE, "utf8"))) this.seen.add(id); } catch {}
   }
 
@@ -224,7 +248,7 @@ export class NostrBridge {
   /**
    * Listens for what arrives for me, with one subscription per relay.
    *
-   * A single subscription to all three does not work: SimplePool (nostr-tools 2.25.2)
+   * A single subscription to all of them does not work: SimplePool (nostr-tools 2.25.2)
    * only fires onclose once ALL of them have closed, so a relay that dropped stayed
    * unheard forever as long as the others were alive. Measured on a real machine: a new
    * join's hello lived only on nos.lol and the daemon never saw it.
@@ -252,7 +276,8 @@ export class NostrBridge {
     const mine = { close: () => {} };
     this.subs.set(url, mine);
     const sub = this.pool.subscribe([url], filter, {
-      onevent: ev => { void this.receive(ev); },
+      // Bun exits on an unhandled rejection: one event that throws must not take the daemon down.
+      onevent: ev => { this.receive(ev).catch(e => this.cb.log("nostr event", ev.id.slice(0, 12), "dropped:", e instanceof Error ? e.message : String(e))); },
       // Only retries the current subscription: closing an old one on refresh also fires
       // its onclose, and without this check every refresh duplicated the relay.
       onclose: () => { if (!this.closed && this.subs.get(url) === mine) setTimeout(() => { if (this.subs.get(url) === mine) this.listenRelay(url); }, 5000).unref?.(); },
@@ -293,6 +318,10 @@ export class NostrBridge {
     // version is checked afterwards, because the "update" notice gets posted and anyone
     // who can encrypt to my key could trigger it.
     if (!contact) {
+      // A roster from a stranger is not a stranger trying to talk to me: the admin who let
+      // me in is a contact before any roster can come (join adds them). No notice and no
+      // answer, only the log line.
+      if (a.envelope.kind === "grupo") { this.cb.log("nostr", "group list from a key not in the contacts; dropped", a.from.slice(0, 12)); return; }
       this.cb.log("nostr", "envelope from a key not in the contacts; ignored", a.from.slice(0, 12), a.envelope.kind);
       if (a.envelope.kind === "invite") await this.answerStranger(a, c);
       await this.cb.onStranger?.(a.from, a.envelope);
@@ -311,6 +340,7 @@ export class NostrBridge {
     }
     Cfg.touchContact({ npub: a.from });
     if (a.envelope.kind === "invite") { await this.materialize(a, contact); return; }
+    if (a.envelope.kind === "grupo") { await this.cb.onRoster?.(a.from, a.text); return; }
     if (a.envelope.kind === "file") { await this.chunk(a); return; }
     const t = T.load(a.envelope.id);
     if (!t || t.transporte !== "nostr" || t.nostr?.otro !== a.from) return;
@@ -447,10 +477,10 @@ export class NostrBridge {
   private async send(t: T.Thread, envelope: Envelope, text: string): Promise<boolean> {
     if (!t.nostr) return false;
     const { wrap, wsk } = wrapEnvelope(this.sk, t.nostr.otro, envelope, text);
-    const relays = [...new Set([...t.nostr.relays, ...this.relays])];
-    try {
-      await Promise.any(this.pool.publish(relays, wrap));
-    } catch (e) { this.cb.log("nostr", "could not publish to any relay", String(e)); return false; }
+    if (!(await this.deliver(t.nostr.relays, wrap, false))) {
+      this.cb.log("nostr", "none of the other side's relays took it", t.nostr.relays.join(" "));
+      return false;
+    }
     const fresh = T.load(t.id) ?? t;
     fresh.nostr = { ...(fresh.nostr ?? t.nostr), enviados: [...(fresh.nostr?.enviados ?? []), { id: wrap.id, wsk }] };
     T.save(fresh);
@@ -498,12 +528,55 @@ export class NostrBridge {
    * soon as it returns, and with Promise.any the other publishes got cut off: measured on
    * 14-09, a real join's hello ended up on one relay out of three. A relay that does not
    * answer does not hang the join: after `publishWaitMs` it stops waiting.
+   *
+   * If none of the inviter's relays took it, it tries again, up to HELLO_TRIES in all. A
+   * 0.9.11 inviter reads only damus, nos.lol and primal; on 2026-11-29 the first two were
+   * down and primal, which answered every probe, did not keep two real hellos out of
+   * three. The join is the one moment the joiner is looking, so it insists there.
    */
-  async hello(toPk: string, relays: string[], name: string, slackId?: string, k?: string): Promise<boolean> {
-    const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: "hola", kind: "hola", fromName: name, slack: slackId, relays: this.relays, k }, `${name} is on spoochie now`);
-    let accepted = 0;
-    const all = this.pool.publish([...new Set([...relays, ...this.relays])], wrap).map(p => p.then(() => { accepted++; }, () => {}));
-    await Promise.race([Promise.all(all), new Promise(r => setTimeout(r, this.publishWaitMs).unref?.())]);
-    return accepted > 0;
+  async hello(toPk: string, relays: string[], name: string, slackId?: string, k?: string, spk?: string, code?: string): Promise<boolean> {
+    const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: "hola", kind: "hola", fromName: name, slack: slackId, relays: this.relays, k, ...(spk ? { spk } : {}), ...(code ? { code } : {}) }, `${name} is on spoochie now`);
+    for (let i = 1; ; i++) {
+      if (await this.deliver(relays, wrap, true)) return true;
+      if (i >= HELLO_TRIES) return false;
+      this.cb.log("nostr", `hello not taken by the inviter's relays, try ${i} of ${HELLO_TRIES}`);
+      await new Promise(r => setTimeout(r, this.retryGapMs));
+    }
+  }
+
+  /**
+   * A group roster for one member (groups.ts). The envelope id is the group's: a receiver
+   * older than 0.10 looks for a thread with that id, finds none and drops it, which is
+   * right, since it could not use a group anyway.
+   *
+   * Waits for every relay, like `hello`: the CLI sends a change and exits.
+   */
+  async sendRoster(toPk: string, relays: string[], roster: Roster): Promise<boolean> {
+    const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: roster.id, kind: "grupo" }, JSON.stringify(roster));
+    return this.deliver(relays, wrap, true);
+  }
+
+  /**
+   * Publishes to the other side's relays and mine, and says whether it was delivered: true
+   * only once one of THEIR relays took it. Mine get it too, in case they move to them, but an
+   * event that sits only on relays the other side does not read reached nobody. Measured on
+   * 2026-11-29: damus and nos.lol down, primal dropped a hello, and a 0.10 join to a 0.9.11
+   * inviter printed "Sent your key" while the hello lived only on the three new relays.
+   * With no relays known for them, any relay counts.
+   *
+   * `waitAll`: for the CLI, which closes the pool on return. It waits for every relay, up
+   * to `publishWaitMs`, so the other publishes are not cut off. The daemon's pool stays
+   * open, so a send returns at the first of their relays that takes it.
+   */
+  private async deliver(theirs: string[], wrap: Event, waitAll: boolean): Promise<boolean> {
+    const targets = [...new Set([...theirs, ...this.relays])];
+    const counts = new Set(theirs.length ? theirs : targets);
+    let delivered = false;
+    const all = this.pool.publish(targets, wrap).map((p, i) => p.then(() => { if (counts.has(targets[i])) delivered = true; }, () => {}));
+    const timeout = new Promise(r => setTimeout(r, this.publishWaitMs).unref?.());
+    if (waitAll) { await Promise.race([Promise.all(all), timeout]); return delivered; }
+    const firstOfTheirs = Promise.any(all.map(p => p.then(() => { if (!delivered) throw new Error("not theirs"); })));
+    await Promise.race([firstOfTheirs.catch(() => {}), Promise.all(all), timeout]);
+    return delivered;
   }
 }

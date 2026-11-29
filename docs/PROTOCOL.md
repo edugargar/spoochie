@@ -29,7 +29,7 @@ sees it delivered.
 {
   "v": 1,                       // protocol version
   "id": "k7f",                  // thread id; [A-Za-z0-9_-], validated on receipt
-  "kind": "invite",             // invite | msg | accept | close | notice | hola | rota | file
+  "kind": "invite",             // invite | msg | accept | close | notice | hola | rota | file | grupo
   "from": "U0EDU001",           // sender: Slack user id, or "nostr:<pubkey>"
   "to": "U0SAM001",             // recipient; empty on a "hola"
   "ts": 1789012345,             // seconds since epoch, set by the signer
@@ -137,14 +137,95 @@ notice, which the guardian never reads.
   (transport). Both are created on join.
 - An invitation is base64url JSON carrying **public** keys, relays, the newcomer's Slack
   id and name, a team name, and a single-use nonce. Never a secret; there is no flag to
-  put one in.
+  put one in. Since 0.10 it also carries `"c": 1`: the inviter holds a 6-digit
+  verification code for it, said to the newcomer by another channel and never written in
+  the invitation, and `join` refuses to run without it. An unredeemed invitation expires
+  after 30 days, or after 72 hours if it carries a group, because redeeming that one puts
+  a key in every member's contacts.
 - `kind: "hola"` announces a Nostr key. Over Nostr it is only accepted with the nonce of
   an invitation you issued, bound to what you wrote when inviting. Over Slack it must be
-  signed with the ed25519 key already pinned for that id.
+  signed with the ed25519 key already pinned for that id. Since 0.10 a hola over Nostr
+  also carries `spk`, the sender's ed25519 public key (base64 SPKI), so an admin who let
+  them into a group has a key to list next to their name. A hola without it still joins,
+  as a direct contact and out of the group.
+- Since 0.10 a hola over Nostr carries `code`, the invitation's verification code, as
+  six digits. The hola is gift-wrapped to the inviter's key, so only they read it. When
+  the invitation was issued with a code, the hola must carry the same one (compared in
+  constant time) or it is refused and the nonce stays unspent, so the real newcomer can
+  still join. Each wrong code counts against that invitation; the third deletes it, which
+  leaves a guesser 3 chances in a million. A hola with no `code` at all is refused
+  without counting (a joiner older than 0.10). Invitations recorded before 0.10 have no
+  code and work as before. The code never appears in a log or in `desconocidos.json`.
 - `kind: "rota"` announces a **new** ed25519 key, signed with the old one; the signed
   text is the new public key. A contact with no pinned key cannot rotate.
 - A key already in your contacts is never replaced by a hola. Only by a rotation, or by
   hand (`spoochie contacts --forget-key`).
+
+## Groups
+
+A group is a member list signed by one of its admins. Joining one makes every member
+your contact, and nothing else: each spoochie still needs the receiver's yes. One admin,
+the owner (the creator, until they hand it on), is the only one who can remove or
+demote another admin, so a second admin's stolen key cannot take the group.
+
+`kind: "grupo"` carries a roster, over Nostr only. The envelope `id` is the group id and
+the text is the roster as JSON:
+
+```jsonc
+{
+  "id": "q3V…",                 // 16 random bytes, base64url
+  "name": "equipo",             // lowercase letters, digits, - and _
+  "v": 7,                       // bumped by every change
+  "owner": "<nostr hex pk>",    // always an admin
+  "admins": ["<nostr hex pk>"], // always members too
+  "members": [{ "np": "<nostr hex pk>", "pk": "<ed25519 SPKI base64>", "name": "Bea", "r": ["wss://…"] }],
+  "by": "<nostr hex pk of the admin who signed>",
+  "sig": "<ed25519 signature, base64>"
+}
+```
+
+The signature is the `by` admin's ed25519 key over
+
+```
+JSON.stringify(["spoochie-group", 2, id, name, v, owner, admins.sorted,
+                members.sortedBy(np).map(m => [m.np, m.pk, m.name, m.r ?? []]), by])
+```
+
+A receiver accepts a roster only when all of these hold:
+
+1. `by` is the Nostr key that sealed it.
+2. `by` is an admin of the roster it already holds for that id, or, holding none, the
+   admin named by the invite it joined with.
+3. `sig` verifies with the ed25519 key pinned in its contacts for `by`. A key that
+   is not pinned is not good enough.
+4. Against the roster it holds (`groups.ts: breaks`), the same rules the admin's own
+   CLI applies before signing:
+   - `owner` is an admin and a member.
+   - `owner` changes only when `by` is the held owner, and only to a held admin.
+   - When `by` is not the held owner, every held admin other than `by` is still an
+     admin. An admin may drop themselves; only the owner drops anyone else.
+5. `v` is higher than the one held. With equal `v` and different content, the larger
+   `sig` wins, so two admins editing at once converge. Rule 4 runs first: a roster
+   that wins the tie must still be one its signer was allowed to make.
+6. At most 100 members, names one line of 60, relays `wss://` URLs, 8 per member.
+
+Rule 4 compares with the roster held, which can be older than the one the new roster was
+made from. A member who missed the version where the owner removed an admin refuses the
+next roster another admin signs, and catches up with the next one the owner signs. Rule 2
+already behaved that way for a missed new admin.
+
+A `grupo` from a key not in the contacts is dropped without an answer. A receiver older
+than 0.10 finds no thread with that id and drops it too, which is right: it cannot use a
+group. So the protocol version stays 1.
+
+An admin sends the roster to every member of the old and the new list after each change,
+and resends the current one to each member at most once a day, for anyone who was
+offline longer than the relays keep an envelope.
+
+Size, measured: a roster of 100 members with three relays each is 28 KB of JSON and a
+66 KB wrap; with the six default relays each (0.10), 31 KB and a 77 KB wrap. nos.lol,
+offchain.pub and nostr.bitcoiner.social take 128 KB per event, which a roster passes at
+about 200 members with three relays each. A member entry carries at most 8 relays.
 
 ## Transports
 

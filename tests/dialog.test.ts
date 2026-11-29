@@ -97,8 +97,19 @@ test("the normal notice is the native window, and the AppleScript box is the fal
   expect(g).toContain("with icon POSIX file");
   expect(g).toContain(`default button "Let it in"`);
   expect(g).toContain(`cancel button "Not now"`);
-  expect(g).toContain(`"Open in Slack"`);
   expect(g).toContain("giving up after 10");
+});
+
+test("the Slack button is there only when the thread lives in Slack", () => {
+  // Real test 2026-10-10: a spoochie over Nostr between people with no Slack showed
+  // "Open in Slack", which opened an empty redirect.
+  const base: any = { id: "d5", subject: "s", from: { sessionId: "nostr:aa", name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: {},
+    messages: [{ at: 1, from: "nostr:aa", author: "claude", kind: "text", text: "x" }] };
+  expect(osascriptScript(base, 10)).not.toContain("Open in Slack");
+  expect(windowScript(base)).not.toContain("Open in Slack");
+  const inSlack = { ...base, slack: { channel: "C1", ts: "1.2" } };
+  expect(osascriptScript(inSlack, 10)).toContain(`"Not now", "Open in Slack", "Let it in"`);
+  expect(windowScript(inSlack)).toContain("Open in Slack");
 });
 
 test("the subject starts with a capital even if whoever wrote it did not use one", () => {

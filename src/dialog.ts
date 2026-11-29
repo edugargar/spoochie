@@ -16,13 +16,15 @@
  * button name (for the tests).
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import * as T from "./threads.ts";
 import * as V from "./window.ts";
 // The logo, as the notice icon. With `type: "file"` Bun bundles it into the compiled
-// binary and a valid path arrives here in both cases, source or binary.
+// binary. Running from source the path is the real docs/spoochie.png; in the binary it
+// is "/$bunfs/root/spoochie-<hash>.png", which only this process can read (see iconPath).
 import poochie from "../docs/spoochie.png" with { type: "file" };
-import { envVar } from "./paths.ts";
+import { envVar, ROOT } from "./paths.ts";
 
 // The daemon writes the answer to its log and scripts/real-test.ts reads it back from there.
 export type Answer = "accept" | "decline" | "slack" | null;
@@ -90,16 +92,48 @@ export function interpret(output: string, code: number | null): Answer {
  * and breaks the sentences, and the three buttons stack vertically, which makes it look
  * like a system error instead of someone calling.
  */
+/**
+ * The icon as a path osascript can open.
+ *
+ * In the compiled binary `poochie` is "/$bunfs/root/spoochie-<hash>.png": Bun's file
+ * system inside the executable. `existsSync` says yes because it asks Bun, but osascript
+ * is another process and the path does not exist for it. Measured 2026-10-10 with the
+ * release build: the window got "/$bunfs/root/spoochie-h4ygmx1s.png",
+ * `NSImage initWithContentsOfFile` returned nil, the `if (!img.isNil())` skipped the
+ * image view without a word, and the notice came out with the 56 pt hole on the right
+ * and no dog. From source the same code got docs/spoochie.png and painted it (512x512).
+ *
+ * So in the binary the bytes are copied once to a real file under the spoochie home.
+ * The name keeps Bun's content hash, so a new logo in a new version gets a new file.
+ */
+export function iconPath(src: string = poochie, dir: string = join(ROOT, "icon")): string | null {
+  if (!existsSync(src)) return null;
+  if (!src.includes("$bunfs")) return src;
+  const out = join(dir, basename(src));
+  try {
+    const bytes = readFileSync(src);
+    if (existsSync(out) && statSync(out).size === bytes.length) return out;
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const tmp = `${out}.${process.pid}.tmp`;
+    writeFileSync(tmp, bytes);
+    renameSync(tmp, out);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 export function osascriptScript(t: T.Thread, waitSec = 3600): string {
-  const icon = existsSync(poochie) ? ` with icon POSIX file "${esc(poochie)}"` : "";
+  const path = iconPath();
+  const icon = path ? ` with icon POSIX file "${esc(path)}"` : "";
   return `display dialog "${esc(dialogText(t))}" with title "spoochie"${icon}`
-    + ` buttons {"${BUTTONS.decline}", "${BUTTONS.slack}", "${BUTTONS.accept}"}`
+    + ` buttons {"${BUTTONS.decline}", ${t.slack ? `"${BUTTONS.slack}", ` : ""}"${BUTTONS.accept}"}`
     + ` default button "${BUTTONS.accept}" cancel button "${BUTTONS.decline}" giving up after ${waitSec}`;
 }
 
 /** The window's JXA program, with the icon if it exists. */
 export function windowScript(t: T.Thread): string {
-  return V.windowScript(t, existsSync(poochie) ? poochie : null);
+  return V.windowScript(t, iconPath());
 }
 
 type Notice = { close: () => void; answer: Promise<Answer> };

@@ -155,7 +155,7 @@ export async function check(): Promise<Check[]> {
   if (existsSync(OUTBOX_FILE)) {
     try {
       const n = (JSON.parse(readFileSync(OUTBOX_FILE, "utf8")) as { msgs: unknown[] }[]).reduce((a, d) => a + d.msgs.length, 0);
-      if (n) out.push({ ok: "warn", what: "outbox", detail: `${n} message(s) waiting to go out to Slack; the daemon retries every minute` });
+      if (n) out.push({ ok: "warn", what: "outbox", detail: `${n} message(s) waiting to go out; the daemon retries every minute` });
     } catch {}
   }
 
@@ -206,7 +206,9 @@ export function lastStart(text: string | null): Check | null {
  * What shouldn't still be on disk. Each point is a hole that existed or that can
  * open on its own just with the passing of time, and none of them raises an error by itself.
  */
-export function audit(c: Cfg.Config, now = Date.now()): Check[] {
+/** `threads`: the spoochies on disk by default; a test passes its own, since every test file
+ *  shares one SPOOCHIE_HOME and another file's closed spoochie would show up here. */
+export function audit(c: Cfg.Config, now = Date.now(), threads: T.Thread[] = T.all()): Check[] {
   const out: Check[] = [];
 
   // Unredeemed invites: each one is a nonce that still lets a key in.
@@ -216,7 +218,7 @@ export function audit(c: Cfg.Config, now = Date.now()): Check[] {
     out.push({
       ok: "warn",
       what: "unredeemed invites",
-      detail: `${pending.length} live (${names}): each one lets a key into your contacts until it expires after 30 days`,
+      detail: `${pending.length} live (${names}): each one lets a key into your contacts until it expires (30 days, or 72 hours for a group invite)`,
     });
   }
 
@@ -249,7 +251,7 @@ export function audit(c: Cfg.Config, now = Date.now()): Check[] {
   }
 
   // A closed spoochie with text still on disk: delete on close didn't do its job.
-  const withText = T.all().filter(t => t.state === "closed" && t.messages.some(m => (m.text ?? "").trim()));
+  const withText = threads.filter(t => t.state === "closed" && t.messages.some(m => (m.text ?? "").trim()));
   out.push({
     ok: withText.length === 0,
     what: "delete on close",

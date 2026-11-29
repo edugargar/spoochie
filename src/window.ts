@@ -24,7 +24,7 @@
  * translucent glass as the system menus. The title bar is there but hidden: no title,
  * no traffic-light buttons, and the window drags from anywhere.
  *
- * The joke is not in the text but where it belongs: the icon is Poochie and the button
+ * The joke is not in the text but where it belongs: the icon is the dog and the button
  * still says "Let it in". A notice that interrupts gets one second; the face carries the
  * joke, not a paragraph.
  *
@@ -126,9 +126,11 @@ export function windowScript(t: T.Thread, icon: string | null): string {
     icon: icon ?? "",
     pos: requestedPosition(),
     click: requestedClick(),
+    // "Open in Slack" only when the thread lives there. Over Nostr there is none, and the
+    // button opened an empty app_redirect (real test 2026-10-10, three people, no Slack).
     buttons: [
       { title: BUTTONS.decline, tag: 1, key: "" },
-      { title: BUTTONS.slack, tag: 2, key: "" },
+      ...(t.slack ? [{ title: BUTTONS.slack, tag: 2, key: "" }] : []),
       { title: BUTTONS.accept, tag: 3, key: "\r" },
     ],
     width: WIDTH,
@@ -224,14 +226,20 @@ for (var i = 0; i < rows.length; i++) {
   y -= h + f.space;
 }
 
+// A path osascript cannot open gives a nil image and no dog, and that went unseen
+// through two real tests. The line says what got painted, for the daemon log and the
+// tests: "icon:512x512" or "icon:none".
+var painted = "none";
 if (D.icon) {
   var img = $.NSImage.alloc.initWithContentsOfFile(D.icon);
   if (!img.isNil()) {
     var iv = $.NSImageView.alloc.initWithFrame($.NSMakeRect(W - PAD - 44, height - PAD - 46, 44, 44));
     iv.image = img; iv.imageScaling = $.NSImageScaleProportionallyUpOrDown;
     bg.addSubview(iv);
+    painted = img.size.width + "x" + img.size.height;
   }
 }
+console.log("icon:" + painted);
 
 var x2 = W - PAD;
 var BTS = {};

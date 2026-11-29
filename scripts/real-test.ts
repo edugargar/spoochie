@@ -12,6 +12,9 @@
  *   - Ana runs with Bun on the source; Bea with the compiled binary, like someone without
  *     Bun, and her launchd PATH doesn't include bun's directory;
  *   - real public Nostr relays;
+ *   - a third person, Edu, who only runs a daemon: he creates a group and invites Ana and
+ *     Bea into it. Ana and Bea never invite each other; they meet through the group's
+ *     signed list, which is the whole point of 0.10;
  *   - joining via `/spoochie:join` inside a real Claude in a Terminal window;
  *   - Ana asks her Claude in plain language to ask Bea something;
  *   - the notice shows up on screen and the accept button is clicked with the mouse (CGEvent);
@@ -27,18 +30,34 @@
  *
  *   bun scripts/real-test.ts             the whole test (about 5 minutes, uses the screen)
  *   bun scripts/real-test.ts --keep      closes nothing at the end, so you can look
+ *   bun scripts/real-test.ts --old ana --old-root <checkout>
+ *                                        mixed versions: Ana runs the release in <checkout>
+ *                                        (daemon, CLI and plugin), Bea runs this tree. With
+ *                                        --old bea, the other way round. There is no group:
+ *                                        an older release has none, so the one on the older
+ *                                        release invites the other directly, the way someone
+ *                                        already on spoochie brings in a newcomer. No seal.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, appendFileSync, chmodSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { userInfo, tmpdir } from "node:os";
+import { printedCode } from "../src/join.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const LAB = mkdtempSync("/tmp/sp-real-");
-const HOME_A = join(LAB, "home-ana"), HOME_B = join(LAB, "home-bea");
+const HOME_A = join(LAB, "home-ana"), HOME_B = join(LAB, "home-bea"), HOME_E = join(LAB, "home-edu");
 const REPO_A = join(LAB, "repo-ana"), REPO_B = join(LAB, "repo-bea");
 const RECEIVED = join(LAB, "ana-received.txt");
 const NUMBER = String(1000 + Math.floor(Math.random() * 9000));
 const KEEP = process.argv.includes("--keep");
+const flag = (f: string) => { const i = process.argv.indexOf(f); return i > 0 ? process.argv[i + 1] : undefined; };
+const OLD = flag("--old") as "ana" | "bea" | undefined;
+if (OLD && OLD !== "ana" && OLD !== "bea") { console.error("--old takes ana or bea"); process.exit(2); }
+const OLD_ROOT = OLD ? resolve(flag("--old-root") ?? "") : "";
+if (OLD && !existsSync(join(OLD_ROOT, "src", "startup.ts"))) { console.error("--old needs --old-root <a spoochie checkout>"); process.exit(2); }
+/** Where each person's spoochie comes from: this tree, or the older checkout. */
+const rootOf = (who: "ana" | "bea" | "edu") => OLD === who ? OLD_ROOT : ROOT;
 const CLAUDE = Bun.which("claude");
 const SWIFT = join(ROOT, "scripts", "real-test", "window.swift");
 
@@ -95,19 +114,24 @@ const earlierNotices = new Set(notices());
 /** What the daemon runs and the environment launchd gives it, taken from the plist that
  *  `register` would install on that machine. Not one extra directory from this shell's PATH.
  *  With `binary`, the daemon is that compiled executable, as for someone without Bun. */
-function launchdEnv(home: string, binary?: string): { cmd: string[]; env: Record<string, string> } {
-  const mod = JSON.stringify(join(ROOT, "src", "startup.ts"));
+function launchdEnv(home: string, binary?: string, root = ROOT): { cmd: string[]; env: Record<string, string> } {
+  const mod = JSON.stringify(join(root, "src", "startup.ts"));
   const code = binary
     ? `const a = await import(${mod}); console.log(JSON.stringify({ cmd: [${JSON.stringify(binary)}, "daemon"], PATH: a.agentPath([${JSON.stringify(binary)}], undefined, a.findClaude()) }))`
     : `const a = await import(${mod}); const p = a.wantedPlist(); console.log(JSON.stringify({ cmd: [...p.match(/<key>ProgramArguments<\\/key>\\s*<array>([\\s\\S]*?)<\\/array>/)[1].matchAll(/<string>([^<]*)<\\/string>/g)].map(m => m[1]), PATH: p.match(/<key>PATH<\\/key><string>([^<]*)</)[1] }))`;
   const r = spawnSync("bun", ["-e", code], { encoding: "utf8", env: { ...process.env, SPOOCHIE_HOME: home } });
   let d: { cmd: string[]; PATH: string };
   try { d = JSON.parse(r.stdout); } catch { throw new Error(`couldn't get the daemon out of the plist: ${r.stdout}${r.stderr}`); }
-  return { cmd: d.cmd, env: { PATH: d.PATH, HOME: process.env.HOME!, SPOOCHIE_HOME: home } };
+  // launchd also gives a user agent USER, LOGNAME, SHELL and TMPDIR (checked with a throwaway
+  // job). claude finds its keychain login by USER: without it a fresh login is not found, the
+  // guardian gets no verdict and holds every message.
+  const user = process.env.USER ?? userInfo().username;
+  return { cmd: d.cmd, env: { PATH: d.PATH, HOME: process.env.HOME!, USER: user, LOGNAME: user,
+    SHELL: process.env.SHELL ?? "/bin/zsh", TMPDIR: process.env.TMPDIR ?? tmpdir(), SPOOCHIE_HOME: home } };
 }
 
-function startDaemon(home: string, binary?: string) {
-  const { cmd, env } = launchdEnv(home, binary);
+function startDaemon(home: string, binary?: string, root = ROOT) {
+  const { cmd, env } = launchdEnv(home, binary, root);
   const d = spawn(cmd[0], cmd.slice(1), { env, stdio: ["ignore", "ignore", "ignore"], detached: true });
   d.unref();
   if (d.pid) pids.push(d.pid);
@@ -117,7 +141,7 @@ function startDaemon(home: string, binary?: string) {
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 /** A Terminal window with a real Claude, the way a person opens it. Without
  *  crossSessionInbound: a person doesn't set it, and if it were needed, that's a bug. */
-function claudeWindow(name: string, home: string, repo: string, prompt: string) {
+function claudeWindow(name: string, home: string, repo: string, prompt: string, root = ROOT) {
   const script = join(LAB, `${name}.command`);
   writeFileSync(script, [
     "#!/bin/sh",
@@ -126,7 +150,7 @@ function claudeWindow(name: string, home: string, repo: string, prompt: string) 
     `cd ${sq(repo)} || exit 1`,
     `echo $$ > ${sq(join(LAB, `${name}.pid`))}`,
     `tty > ${sq(join(LAB, `${name}.tty`))}`,
-    `exec ${sq(CLAUDE!)} --plugin-dir ${sq(ROOT)} --dangerously-skip-permissions --name sp-real-${name} ${sq(prompt)}`,
+    `exec ${sq(CLAUDE!)} --plugin-dir ${sq(root)} --dangerously-skip-permissions --name sp-real-${name} ${sq(prompt)}`,
     "",
   ].join("\n"));
   chmodSync(script, 0o700);
@@ -178,7 +202,7 @@ function repo(dir: string, files: Record<string, string>) {
 function cleanUp() {
   if (KEEP) { console.log(`\n--keep: everything is still alive in ${LAB}`); return; }
   for (const n of windows) { const p = json(join(LAB, `${n}.pid`)); if (p) try { process.kill(p) } catch {} }
-  for (const h of [HOME_A, HOME_B]) {
+  for (const h of [HOME_A, HOME_B, HOME_E]) {
     const lock = join(h, "daemon.pid");
     if (existsSync(lock)) try { process.kill(Number(readFileSync(lock, "utf8").trim())) } catch {}
   }
@@ -219,52 +243,108 @@ async function main() {
   if (manualClick) console.log("No Accessibility permission: when the notice shows up, click 'Let it in' yourself.\n");
   const sha = git("rev-parse", "HEAD");
   const dirty = git("status", "--porcelain", "--untracked-files=no");
-  console.log(`real test on ${sha.slice(0, 7)}${dirty ? " (dirty tree: there will be no seal)" : ""}, lab in ${LAB}\n`);
+  const oldVersion = OLD ? json(join(OLD_ROOT, ".claude-plugin", "plugin.json"))?.version : null;
+  console.log(`real test on ${sha.slice(0, 7)}${dirty ? " (dirty tree: there will be no seal)" : ""}, lab in ${LAB}` +
+    (OLD ? `\nmixed: ${OLD === "ana" ? "Ana" : "Bea"} on ${oldVersion} from ${OLD_ROOT}, the other on this tree` : "") + "\n");
 
   // 1. Two repos. The answer is only in Bea's.
   repo(REPO_A, { "src/client.ts": "import { MAX_RETRIES } from './config';\nexport const retry = (n: number) => n < MAX_RETRIES;\n" });
   repo(REPO_B, { "src/config.ts": `// How many times a call is retried before giving up.\nexport const MAX_RETRIES = ${NUMBER};\n` });
-  mkdirSync(HOME_A, { recursive: true, mode: 0o700 }); mkdirSync(HOME_B, { recursive: true, mode: 0o700 });
-  writeFileSync(join(HOME_A, "config.json"), JSON.stringify({ human: "Ana" }), { mode: 0o600 });
+  for (const h of [HOME_A, HOME_B, HOME_E]) mkdirSync(h, { recursive: true, mode: 0o700 });
+  writeFileSync(join(HOME_E, "config.json"), JSON.stringify({ human: "Edu" }), { mode: 0o600 });
 
   // 2. Bea has no Bun: she uses the compiled binary, as the release hook downloads it.
   //    It is compiled from this tree, with the same command as the release workflow.
-  const version = json(join(ROOT, ".claude-plugin", "plugin.json")).version;
+  const version = json(join(rootOf("bea"), ".claude-plugin", "plugin.json")).version;
   //    Not in HOME_B/bin, where the release hook would put it: the aside window loads the
   //    plugin installed on this machine, whose SessionStart hook may be another version
   //    and, up to 0.9.10, deleted every binary there but its own. A person runs one
   //    version everywhere; this machine runs the tree's daemon next to the installed plugin.
   const binB = join(LAB, "bea-bin", `spoochie-${version}`);
   mkdirSync(join(LAB, "bea-bin"), { recursive: true, mode: 0o700 });
-  const comp = spawnSync("bun", ["build", "--compile", join(ROOT, "src", "cli.ts"), "--outfile", binB], { encoding: "utf8" });
+  const comp = spawnSync("bun", ["build", "--compile", join(rootOf("bea"), "src", "cli.ts"), "--outfile", binB], { encoding: "utf8" });
   step(comp.status === 0 && existsSync(binB), "Bea's binary compiles", comp.status === 0 ? `spoochie-${version}` : comp.stderr.trim().slice(-300));
   if (!existsSync(binB)) throw new Error("no binary");
 
   // 3. The daemons, with launchd's environment. Before the sessions: the hook finds them alive.
-  const pathA = startDaemon(HOME_A), pathB = startDaemon(HOME_B, binB);
-  const alive = await until(() => existsSync(join(HOME_A, "daemon.sock")) && existsSync(join(HOME_B, "daemon.sock")), 20_000, 300);
-  step(Boolean(alive), "both daemons start with the plist's PATH", `Ana ${pathA} · Bea ${pathB}`);
+  const pathA = startDaemon(HOME_A, undefined, rootOf("ana")), pathB = startDaemon(HOME_B, binB, rootOf("bea")), pathE = startDaemon(HOME_E);
+  const alive = await until(() => [HOME_A, HOME_B, HOME_E].every(h => existsSync(join(h, "daemon.sock"))), 20_000, 300);
+  step(Boolean(alive), "the three daemons start with the plist's PATH", `Ana ${pathA} · Bea ${pathB} · Edu ${pathE}`);
   if (!alive) throw new Error("no daemons");
 
-  // 3. Ana invites Bea, without Slack: the line you send by hand.
-  const inv = spawnSync(join(ROOT, "bin", "spoochie"), ["invite", "--name", "Bea"], { encoding: "utf8", env: { ...process.env, SPOOCHIE_HOME: HOME_A } });
-  const blob = inv.stdout.match(/eyJ[A-Za-z0-9_\-=+/]+/)?.[0];
-  step(Boolean(blob), "Ana gets an invite", inv.status === 0 ? "" : inv.stderr.trim());
-  if (!blob) throw new Error("no invite");
+  const cli = (home: string, ...a: string[]) => spawnSync(join(rootOf(home === HOME_A ? "ana" : home === HOME_B ? "bea" : "edu"), "bin", "spoochie"), a, { encoding: "utf8", env: { ...process.env, SPOOCHIE_HOME: home } });
+  // The ed25519 pk too, except on an older release: up to 0.9.11 a contact who joined over
+  // Nostr was stored with its Nostr key only, between two 0.9.11 installs as well. Over Nostr
+  // the seal is what proves the sender, so a missing pk there does not stop a spoochie.
+  const contactOf = (home: string, name: string) => {
+    const older = OLD && home === (OLD === "ana" ? HOME_A : HOME_B);
+    return Object.values(json(join(home, "config.json"))?.contacts ?? {}).find((c: any) => c.name === name && c.npub && (c.pk || older)) as any;
+  };
+  const sessionRegistered = async () => {
+    const ok = await until(() => existsSync(join(HOME_B, "sessions")) && readdirSync(join(HOME_B, "sessions")).length > 0, 60_000);
+    step(Boolean(ok), "Bea's session gets registered");
+  };
+  if (!OLD) {
+    // 3. Edu creates a group and invites both, without Slack: the lines you send by hand.
+    const made = cli(HOME_E, "group", "create", "equipo");
+    step(made.status === 0, "Edu creates the group equipo", made.status === 0 ? "" : made.stderr.trim());
+    // Since 0.10 each invite has a verification code, printed apart on stderr and never in
+    // the line: a person says it to the other by voice. Here it is read back with the same
+    // parse join.ts tests against the printed format.
+    const invite = (name: string) => {
+      const r = cli(HOME_E, "invite", "--group", "equipo", "--name", name);
+      return { blob: r.stdout.match(/eyJ[A-Za-z0-9_\-=+/]+/)?.[0] ?? null, code: printedCode(r.stderr) };
+    };
+    const { blob: blobA, code: codeA } = invite("Ana"), { blob: blobB, code: codeB } = invite("Bea");
+    step(Boolean(blobA && blobB && codeA && codeB), "Edu gets one group invite for Ana and one for Bea, each with its code apart",
+      codeA && codeB ? "" : "no code on invite's stderr");
+    if (!blobA || !blobB || !codeA || !codeB) throw new Error("no invite");
 
-  // 4. Bea opens Claude and pastes the invite, as the README says.
-  claudeWindow("bea", HOME_B, REPO_B, `/spoochie:join ${blob}`);
-  const contact = await until(() => Object.values(json(join(HOME_A, "config.json"))?.contacts ?? {}).find((c: any) => c.name === "Bea" && c.npub), 180_000, 2000) as any;
-  step(Boolean(contact), "Bea's key reaches Ana through the relays", contact ? `npub ${contact.npub.slice(0, 12)}...` : "Ana doesn't have Bea with an npub");
-  const sessionB = await until(() => existsSync(join(HOME_B, "sessions")) && readdirSync(join(HOME_B, "sessions")).length > 0, 60_000);
-  step(Boolean(sessionB), "Bea's session gets registered");
-  if (!contact) throw new Error("no join");
+    // 4. Ana joins from the CLI; Bea opens Claude and pastes hers, as the README says, and
+    //    then says the code Edu told her, which commands/join.md passes as --code.
+    const joinA = cli(HOME_A, "join", blobA, "--code", codeA);
+    step(joinA.status === 0, "Ana joins from the CLI with her code", joinA.status === 0 ? "" : joinA.stderr.trim());
+    claudeWindow("bea", HOME_B, REPO_B, `/spoochie:join ${blobB} The verification code Edu told me is ${codeB.slice(0, 3)} ${codeB.slice(3)}.`);
+    const met = await until(() => contactOf(HOME_A, "Bea") && contactOf(HOME_B, "Ana"), 240_000, 2000);
+    const a2b = contactOf(HOME_A, "Bea"), b2a = contactOf(HOME_B, "Ana");
+    step(Boolean(met), "Ana and Bea become contacts through Edu's signed list, without inviting each other",
+      met ? `Ana has Bea via ${a2b.grupos?.length ?? 0} group(s), Bea has Ana via ${b2a.grupos?.length ?? 0}` : `Ana ${a2b ? "has" : "lacks"} Bea, Bea ${b2a ? "has" : "lacks"} Ana; Edu's log: ${log(HOME_E).match(/.*(added to|outside the group|roster).*/g)?.slice(-2).join(" | ") ?? "nothing"}`);
+    await sessionRegistered();
+    if (!met) throw new Error("no group");
+    const groups = cli(HOME_A, "group", "list");
+    writeFileSync(join(LAB, "ana-group-list.txt"), groups.stdout);
+    console.log(groups.stdout.trim().split("\n").map(l => "        " + l).join("\n"));
+  } else {
+    // 3-4. Mixed versions. An older release has no groups and cannot redeem an invite with a
+    //      code, so the one on it invites the other: someone already on spoochie bringing in a
+    //      newcomer on the new release.
+    const oldHome = OLD === "ana" ? HOME_A : HOME_B, oldName = OLD === "ana" ? "Ana" : "Bea", newName = OLD === "ana" ? "Bea" : "Ana";
+    writeFileSync(join(oldHome, "config.json"), JSON.stringify({ human: oldName }), { mode: 0o600 });
+    const r = cli(oldHome, "invite", "--name", newName);
+    const blob = r.stdout.match(/eyJ[A-Za-z0-9_\-=+/]+/)?.[0] ?? null;
+    step(Boolean(blob), `${oldName} (${oldVersion}) invites ${newName} directly, with no code`, blob ? "" : (r.stderr || r.stdout).trim().slice(-300));
+    if (!blob) throw new Error("no invite");
+    if (OLD === "ana") {
+      claudeWindow("bea", HOME_B, REPO_B, `/spoochie:join ${blob}`, rootOf("bea"));
+    } else {
+      const j = cli(HOME_A, "join", blob);
+      // What the join said about the hello: "Sent your key", or which relays did not take it.
+      const said = j.stdout.split("\n").find(l => /your key/i.test(l))?.trim() ?? "";
+      step(j.status === 0, "Ana (this tree) joins Bea's invite from the CLI", j.status === 0 ? said : j.stderr.trim());
+      claudeWindow("bea", HOME_B, REPO_B, "Reply with the single word ready.", rootOf("bea"));
+    }
+    const met = await until(() => contactOf(HOME_A, "Bea") && contactOf(HOME_B, "Ana"), 240_000, 2000);
+    step(Boolean(met), "Ana and Bea become direct contacts across versions",
+      met ? "" : `Ana ${contactOf(HOME_A, "Bea") ? "has" : "lacks"} Bea, Bea ${contactOf(HOME_B, "Ana") ? "has" : "lacks"} Ana`);
+    await sessionRegistered();
+    if (!met) throw new Error("no contact");
+  }
 
   // 5. Ana asks her Claude, in plain language, to ask Bea.
   claudeWindow("ana", HOME_A, REPO_A,
     `Use spoochie to ask @bea what value MAX_RETRIES has in src/config.ts in her repo; ` +
     `I only use the constant in src/client.ts and can't see her code. When she answers, write just that number ` +
-    `to ${RECEIVED} and close the spoochie.`);
+    `to ${RECEIVED} and close the spoochie.`, rootOf("ana"));
   const opened = await until(() => threads(HOME_A)[0], 240_000, 2000);
   step(Boolean(opened), "Ana's Claude opens the spoochie", opened ? `thread ${opened.id}, ${opened.transporte ?? "?"}` : "");
   if (!opened) throw new Error("Ana didn't open");
@@ -332,6 +412,7 @@ async function main() {
   const fails = report.filter(l => l.startsWith("FAIL")).length;
   console.log(`\n${fails ? `${fails} failures` : "Real conversation complete"}. Screenshots:\n${shots.map(c => "  " + c).join("\n")}`);
   if (fails) return 1;
+  if (OLD) { console.log("\nMixed-version run: it leaves no seal. The seal comes from the run on this tree alone."); return 0; }
   if (dirty) { console.log("\nDirty tree: no seal left. Commit and run again."); return 1; }
   // resolve, not join: in a worktree --git-common-dir is absolute, and join glued it
   // under ROOT, so the seal landed where the pre-push never looks.
@@ -351,7 +432,7 @@ try { code = await main(); }
 catch (e: any) {
   step(false, "the test stops", e.message);
   screenshot("where-it-stopped", { terminals: ["sp-real-ana", "sp-real-bea", ...threadIds.map(i => `spoochie-${i}`)] });
-  console.log(`\nScreenshots:\n${shots.map(c => "  " + c).join("\n")}\nLogs: ${HOME_A}/daemon.log, ${HOME_B}/daemon.log`);
+  console.log(`\nScreenshots:\n${shots.map(c => "  " + c).join("\n")}\nLogs: ${HOME_A}/daemon.log, ${HOME_B}/daemon.log, ${HOME_E}/daemon.log`);
 }
 finally { cleanUp(); }
 process.exit(code);

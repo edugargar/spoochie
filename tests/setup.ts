@@ -9,6 +9,8 @@ process.env.SPOOCHIE_HOME = mkdtempSync(join(tmpdir(), "spoochie-test-"));
 process.env.SPOOCHIE_NOTICE ??= "terminal";
 // Nor do they check GitHub for a new version, or copy the repo for the aside.
 process.env.SPOOCHIE_OFFLINE = "1";
+// Nor do they touch the keychain, which is the real person's whatever SPOOCHIE_HOME says.
+process.env.SPOOCHIE_KEYCHAIN_OFF = "1";
 
 /**
  * The tests' default deadline, and why it is not bun's 5 s.

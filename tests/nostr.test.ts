@@ -413,3 +413,68 @@ test("and that close reaches whoever opened: their spoochie closes with the reas
   expect(closes[0]).toContain("does not have you in their spoochie contacts");
   A.close(); B.close();
 });
+
+test("the default relays keep the three a 0.10 install listens on, and add three from other operators", async () => {
+  const { DEFAULT_RELAYS } = await import("../src/nostr.ts");
+  // A 0.10 install only listens on these. Every publish goes to the other side's relays
+  // plus mine, so as long as these stay in the list, an old and a new install still meet.
+  for (const old of ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"]) expect(DEFAULT_RELAYS).toContain(old);
+  // Those three refused every publish at the same time, and no spoochie could open.
+  // One more operator up is enough for a spoochie to go through.
+  const hosts = DEFAULT_RELAYS.map(u => new URL(u).host);
+  expect(new Set(hosts).size).toBe(DEFAULT_RELAYS.length);
+  expect(hosts.length).toBeGreaterThanOrEqual(6);
+  // A roster holds each member's relays and a hello carries at most 8 (rosters.ts).
+  expect(hosts.length).toBeLessThanOrEqual(8);
+});
+
+test("an event whose handling throws is logged and dropped, and the bridge keeps listening", async () => {
+  // Bun exits on an unhandled rejection; before, one such event took the whole daemon down.
+  const b = keys(), x = keys();
+  const logs: string[] = [];
+  const hellos: string[] = [];
+  const { pool, inject } = memoryPool();
+  const B = new NostrBridge(b.sk, b.pk, ["wss://b"], {
+    onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {},
+    onHello: async (_de, _s, n) => { if (n === "Boom") throw new TypeError("boom"); hellos.push(n); },
+    log: (...a) => { logs.push(a.join(" ")); },
+  }, pool);
+  B.listen();
+  inject(wrapEnvelope(x.sk, b.pk, { v: 1, id: "hola", kind: "hola", fromName: "Boom", relays: ["wss://x"] }, "boom").wrap);
+  await sleep(50);
+  expect(logs.some(l => l.includes("dropped: boom"))).toBe(true);
+  inject(wrapEnvelope(x.sk, b.pk, { v: 1, id: "hola", kind: "hola", fromName: "Xavi", relays: ["wss://x"] }, "Xavi is in").wrap);
+  await sleep(50);
+  expect(hellos).toEqual(["Xavi"]);
+});
+
+test("a send counts as delivered only when one of the other side's relays takes it", async () => {
+  // 2026-11-29: the three relays a 0.9.11 install reads were down or dropping, the new ones
+  // took everything, and the join said "Sent your key" to someone who never got it.
+  const a = keys(), b = keys();
+  const up = new Set(["wss://mine-1", "wss://mine-2"]);
+  const pool: Pool = {
+    publish(relays) { return relays.map(r => up.has(r) ? Promise.resolve("ok") : Promise.reject(new Error("down"))); },
+    subscribe() { return { close() {} }; },
+  };
+  const A = new NostrBridge(a.sk, a.pk, ["wss://mine-1", "wss://mine-2"], { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, pool, { esperaPublicarMs: 200, retryGapMs: 10 });
+  expect(await A.hello(b.pk, ["wss://theirs-1", "wss://theirs-2"], "Ana")).toBe(false);
+  up.add("wss://theirs-2");
+  expect(await A.hello(b.pk, ["wss://theirs-1", "wss://theirs-2"], "Ana")).toBe(true);
+  // No relays known for them: any relay counts, as before.
+  up.delete("wss://theirs-2");
+  expect(await A.hello(b.pk, [], "Ana")).toBe(true);
+});
+
+test("the join hello tries again while none of the inviter's relays has taken it", async () => {
+  // primal answered every probe and still did not keep two real hellos out of three.
+  const a = keys(), b = keys();
+  let tries = 0;
+  const pool: Pool = {
+    publish(relays) { if (relays.includes("wss://theirs")) tries++; return relays.map(r => r === "wss://theirs" && tries < 3 ? Promise.reject(new Error("dropped")) : Promise.resolve("ok")); },
+    subscribe() { return { close() {} }; },
+  };
+  const A = new NostrBridge(a.sk, a.pk, ["wss://mine"], { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, pool, { esperaPublicarMs: 100, retryGapMs: 10 });
+  expect(await A.hello(b.pk, ["wss://theirs"], "Ana")).toBe(true);
+  expect(tries).toBe(3);
+});

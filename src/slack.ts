@@ -539,7 +539,7 @@ export class SlackBridge {
       const im = await this.call("conversations.open", { users: userId });
       await this.call("chat.postMessage", {
         channel: im.channel.id, text: `${name} can now talk to you over Nostr (encrypted, not through Slack).`,
-        blocks: [ctx(`:key: ${name} can now talk to you over Nostr: spoochies between you will be encrypted and will not go through Slack. Slack will keep notifying you.`)],
+        blocks: [ctx(`:key: ${name} can now talk to you over Nostr: spoochies between you will be encrypted and will not go through Slack. For Slack notices, set your own webhook: spoochie slack webhook <url>.`)],
         // Signed with my ed25519 key (the one they already pinned from my envelopes):
         // unsigned, anyone with the bot token could put a key in my name.
         metadata: { event_type: EVENT, event_payload: signedHello(this.me, userId, name, np, r) },
