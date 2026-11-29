@@ -104,7 +104,7 @@ test("a second admin can change the list, and only admins can", () => {
   if (!v5.ok) return;
   // Edu pinned Kim's signing key when the group made them contacts.
   expect(G.accept(edu, v5.roster, KIM.np, EDU.np).ok).toBe(true);
-  expect(edu.grupos?.[gid]?.members.map(m => m.name).sort()).toEqual(["Kim", "Edu"]);
+  expect(edu.grupos?.[gid]?.members.map(m => m.name).sort()).toEqual(["Edu", "Kim"]);
 });
 
 test("the last admin cannot step down", () => {

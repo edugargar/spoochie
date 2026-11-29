@@ -109,7 +109,7 @@ test("three machines: a group invite makes two strangers contacts, and one opens
   // Edu's daemon puts both in the roster: v3, three members, signed by Edu.
   expect(await hasta(() => config(HOME.edu).grupos?.[gid]?.v === 3, 15_000)).toBe(true);
   const v3 = config(HOME.edu).grupos[gid] as G.Roster;
-  expect(v3.members.map(m => m.name).sort()).toEqual(["Kim", "Bea", "Edu"]);
+  expect(v3.members.map(m => m.name).sort()).toEqual(["Bea", "Edu", "Kim"]);
   expect(G.checkRoster(v3, EDU.pk)).toBe(true);
   expect(contactOf(HOME.edu, KIM.np)).toMatchObject({ pk: KIM.pk, directo: true, grupos: [gid] });
 
