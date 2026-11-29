@@ -399,3 +399,16 @@ test("a thread file from 0.10, with its Spanish keys and values, loads whole and
     expect(text).not.toContain(k);
   }
 });
+
+test("vistos.json from 0.10 moves to seen.json, and the ids in it are still seen", async () => {
+  const { writeFileSync, existsSync, rmSync, readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { ROOT, ensureDirs } = await import("../src/paths.ts");
+  ensureDirs();
+  rmSync(join(ROOT, "seen.json"), { force: true });
+  writeFileSync(join(ROOT, "vistos.json"), JSON.stringify(["dead1"]));
+  expect(T.alreadySeen("dead1")).toBe(true);
+  expect(existsSync(join(ROOT, "vistos.json"))).toBe(false);
+  T.markSeen("new22");
+  expect(JSON.parse(readFileSync(join(ROOT, "seen.json"), "utf8"))).toEqual(["dead1", "new22"]);
+});

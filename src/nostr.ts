@@ -26,7 +26,7 @@ import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import * as Cfg from "./config.ts";
 import * as T from "./threads.ts";
 import { PROTOCOL, readVersion } from "./protocol.ts";
-import { ROOT, ensureDirs, writeAtomic } from "./paths.ts";
+import { ROOT, ensureDirs, writeAtomic, renamedFrom } from "./paths.ts";
 import { MAX_BYTES, SPOOL } from "./files.ts";
 import { VERSION } from "./version.ts";
 import type { Roster } from "./groups.ts";
@@ -199,7 +199,7 @@ export function realPool(): Pool {
   };
 }
 
-const SEEN_FILE = join(ROOT, "nostr-vistos.json");
+const SEEN_FILE = () => renamedFrom(join(ROOT, "nostr-vistos.json"), join(ROOT, "nostr-seen.json"));
 
 export type Callbacks = {
   onMessage: (t: T.Thread, m: T.Msg) => Promise<void>;
@@ -231,7 +231,7 @@ export class NostrBridge {
     this.refreshMs = opts.refreshMs ?? REFRESH_MS;
     this.publishWaitMs = opts.publishWaitMs ?? 8000;
     this.retryGapMs = opts.retryGapMs ?? 5000;
-    try { if (existsSync(SEEN_FILE)) for (const id of JSON.parse(readFileSync(SEEN_FILE, "utf8"))) this.seen.add(id); } catch {}
+    try { const f = SEEN_FILE(); if (existsSync(f)) for (const id of JSON.parse(readFileSync(f, "utf8"))) this.seen.add(id); } catch {}
   }
 
   static fromConfig(cb: Callbacks, pool?: Pool): NostrBridge | null {
@@ -242,7 +242,7 @@ export class NostrBridge {
 
   private saveSeen() {
     ensureDirs();
-    try { writeAtomic(SEEN_FILE, JSON.stringify([...this.seen].slice(-5000))); } catch {}
+    try { writeAtomic(SEEN_FILE(), JSON.stringify([...this.seen].slice(-5000))); } catch {}
   }
 
   /**

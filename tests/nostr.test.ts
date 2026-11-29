@@ -478,3 +478,18 @@ test("the join hello tries again while none of the inviter's relays has taken it
   expect(await A.hello(b.pk, ["wss://theirs"], "Ana")).toBe(true);
   expect(tries).toBe(3);
 });
+
+test("nostr-vistos.json from 0.10 moves to nostr-seen.json, and an event in it is not taken again", async () => {
+  const { writeFileSync, existsSync, rmSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { ROOT, ensureDirs } = await import("../src/paths.ts");
+  ensureDirs();
+  rmSync(join(ROOT, "nostr-seen.json"), { force: true });
+  writeFileSync(join(ROOT, "nostr-vistos.json"), JSON.stringify(["ev-from-before"]));
+  const k = myKeys({} as any);
+  const pool: Pool = { subscribe: () => ({ close: () => {} }), publish: () => [], destroy: () => {} } as any;
+  const b = new NostrBridge(k.sk, k.pk, ["wss://x"], { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} } as any, pool);
+  expect((b as any).seen.has("ev-from-before")).toBe(true);
+  expect(existsSync(join(ROOT, "nostr-vistos.json"))).toBe(false);
+  expect(existsSync(join(ROOT, "nostr-seen.json"))).toBe(true);
+});
