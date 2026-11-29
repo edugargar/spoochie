@@ -1,15 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- New: an organization policy file. An administrator installs `/Library/Application Support/spoochie/policy.json` (macOS) or `/etc/spoochie/policy.json` (Linux) with any of `relays`, `guardian`, `aside` and `transcript`, and it wins over each person's settings without being written into their config. A typo makes the file invalid and `doctor` reports it. A running daemon follows a changed file without a restart. See docs/CONFIGURATION.md.
-- New: on Linux the daemon is a systemd user service, so it survives reboots like the LaunchAgent on macOS. Without a systemd user session it still starts from the first Claude Code session.
-- New: on Linux, `spoochie keychain on` moves the secrets into the Secret Service (GNOME Keyring, KWallet) through `secret-tool`.
-- New: release binaries carry signed build provenance; `gh attestation verify` checks one (SECURITY.md).
-- Fixed: without Slack, `doctor` said "spoochie only works on this machine". It works over Nostr, and now says so. The delete on close line no longer mentions Slack when there is none.
-- Docs: docs/CONFIGURATION.md lists every setting and variable; docs/DEPLOYING.md covers rolling out, updating and uninstalling for a team. Issue forms and a code of conduct.
-- Internal: strict TypeScript and Biome run in CI; two missing types, a stale signature test and 17 unused imports and variables were found and fixed. nostr-tools 2.26.1.
-
 ## 0.10.1 (2026-11-29)
 
 - The names spoochie writes to disk are English: config.json keys (`aside`, `invites`, `groups`, `pendingGroups`, `transport`, `notices`, `slack.threads`, a contact's `level`, `lastSeen`, `direct`, `groups`), thread and session fields, and the files `strangers.json`, `hellos.json`, `seen.json`, `nostr-seen.json`, `audit.log`, `heartbeat`, `startup.txt`, plus the `aside/` working directory. Whatever 0.10 wrote is read on load and moved to the new name, and the next save writes only the new one: nothing to do after updating. Going back to 0.10 afterwards is not supported, since 0.10 does not know the new names.
