@@ -112,7 +112,7 @@ The SessionStart hook downloads a binary only when Bun is not installed, and che
 against the `SHA256SUMS` of the same release before running it. That catches a damaged
 download, not a tampered release, because both files come from the same place.
 
-From 0.10.2 on, every binary and `SHA256SUMS` carry a build provenance attestation,
+From the first release after 0.10.1, every binary and `SHA256SUMS` carry a build provenance attestation,
 signed through GitHub's OIDC token. It proves that this repository's release workflow
 built the file from the tagged commit. To check one by hand:
 
