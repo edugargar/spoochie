@@ -328,7 +328,9 @@ async function main() {
       claudeWindow("bea", HOME_B, REPO_B, `/spoochie:join ${blob}`, rootOf("bea"));
     } else {
       const j = cli(HOME_A, "join", blob);
-      step(j.status === 0, "Ana (this tree) joins Bea's invite from the CLI", j.status === 0 ? "" : j.stderr.trim());
+      // What the join said about the hello: "Sent your key", or which relays did not take it.
+      const said = j.stdout.split("\n").find(l => /your key/i.test(l))?.trim() ?? "";
+      step(j.status === 0, "Ana (this tree) joins Bea's invite from the CLI", j.status === 0 ? said : j.stderr.trim());
       claudeWindow("bea", HOME_B, REPO_B, "Reply with the single word ready.", rootOf("bea"));
     }
     const met = await until(() => contactOf(HOME_A, "Bea") && contactOf(HOME_B, "Ana"), 240_000, 2000);
