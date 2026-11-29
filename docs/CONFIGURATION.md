@@ -70,7 +70,7 @@ Set with `spoochie config --<key> on|off` unless noted. The defaults are what a 
 
 ## Environment variables
 
-The daemon runs under launchd on macOS. It gets `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR` and every `SPOOCHIE_*` and `ANTHROPIC_*` variable that was set when it was installed.
+The daemon runs as a service (launchd on macOS, a systemd user unit on Linux) with the environment the service manager gives it, plus a `PATH` of the system directories and the ones holding `bun` and `claude`. A variable exported in your shell does not reach it, which is why fleet settings go in the policy file and not in variables. The variables below matter for the CLI, for a daemon started by hand, and for tests.
 
 | Variable | Values | Default | Use |
 | --- | --- | --- | --- |
