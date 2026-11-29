@@ -31,12 +31,12 @@ export async function check(): Promise<Check[]> {
     detail: existsSync(DAEMON_LOCK) ? `alive, pid ${(await Bun.file(DAEMON_LOCK).text()).trim()}` : "not running",
   });
   {
-    const { heartbeatAge, launchdInstalled } = await import("./startup.ts");
+    const { heartbeatAge, serviceInstalled, serviceName } = await import("./startup.ts");
     const age = heartbeatAge();
     out.push({
       ok: age !== null && age < 90,
       what: "daemon heartbeat",
-      detail: age === null ? "has never beaten" : age < 90 ? `${Math.round(age)} s ago${launchdInstalled() ? ", under launchd" : ", started by a hook (dies on restart)"}` : `${Math.round(age)} s ago: it's hung or dead`,
+      detail: age === null ? "has never beaten" : age < 90 ? `${Math.round(age)} s ago${serviceInstalled() ? `, under ${serviceName()}` : ", started by a hook (dies on restart)"}` : `${Math.round(age)} s ago: it's hung or dead`,
     });
   }
 
@@ -299,7 +299,7 @@ export function audit(c: Cfg.Config, now = Date.now(), threads: T.Thread[] = T.a
     if (inFile.length) out.push({
       ok: "warn",
       what: "secrets in config.json",
-      detail: `${inFile.join(", ")} in plain text at 0600. On macOS, \`spoochie keychain on\` moves them to the keychain: it goes from "read a file" to "ask the system for permission"`,
+      detail: `${inFile.join(", ")} in plain text at 0600. \`spoochie keychain on\` moves them to the system keychain (macOS, or the Secret Service on Linux): it goes from "read a file" to "ask the system for permission"`,
     });
   }
 
