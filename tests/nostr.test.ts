@@ -427,3 +427,23 @@ test("the default relays keep the three a 0.10 install listens on, and add three
   // A roster holds each member's relays and a hello carries at most 8 (rosters.ts).
   expect(hosts.length).toBeLessThanOrEqual(8);
 });
+
+test("an event whose handling throws is logged and dropped, and the bridge keeps listening", async () => {
+  // Bun exits on an unhandled rejection; before, one such event took the whole daemon down.
+  const b = keys(), x = keys();
+  const logs: string[] = [];
+  const hellos: string[] = [];
+  const { pool, inject } = memoryPool();
+  const B = new NostrBridge(b.sk, b.pk, ["wss://b"], {
+    onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {},
+    onHello: async (_de, _s, n) => { if (n === "Boom") throw new TypeError("boom"); hellos.push(n); },
+    log: (...a) => { logs.push(a.join(" ")); },
+  }, pool);
+  B.listen();
+  inject(wrapEnvelope(x.sk, b.pk, { v: 1, id: "hola", kind: "hola", fromName: "Boom", relays: ["wss://x"] }, "boom").wrap);
+  await sleep(50);
+  expect(logs.some(l => l.includes("dropped: boom"))).toBe(true);
+  inject(wrapEnvelope(x.sk, b.pk, { v: 1, id: "hola", kind: "hola", fromName: "Xavi", relays: ["wss://x"] }, "Xavi is in").wrap);
+  await sleep(50);
+  expect(hellos).toEqual(["Xavi"]);
+});

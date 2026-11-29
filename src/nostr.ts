@@ -271,7 +271,8 @@ export class NostrBridge {
     const mine = { close: () => {} };
     this.subs.set(url, mine);
     const sub = this.pool.subscribe([url], filter, {
-      onevent: ev => { void this.receive(ev); },
+      // Bun exits on an unhandled rejection: one event that throws must not take the daemon down.
+      onevent: ev => { this.receive(ev).catch(e => this.cb.log("nostr event", ev.id.slice(0, 12), "dropped:", e instanceof Error ? e.message : String(e))); },
       // Only retries the current subscription: closing an old one on refresh also fires
       // its onclose, and without this check every refresh duplicated the relay.
       onclose: () => { if (!this.closed && this.subs.get(url) === mine) setTimeout(() => { if (this.subs.get(url) === mine) this.listenRelay(url); }, 5000).unref?.(); },
