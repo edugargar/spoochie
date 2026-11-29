@@ -167,3 +167,14 @@ test("a group invite expires after 72 hours, a direct one after 30 days", () => 
   const d2 = newInvite(c, { name: "Cris" }, t0);
   expect(redeemInvite(c, d2.k, t0 + INVITE_EXPIRES_MS + 1)).toBeNull();
 });
+
+test("a hello whose nonce is the name of an Object property gets nobody in", () => {
+  // JSON.parse gives every map Object's prototype: invitaciones["constructor"] is a function,
+  // which used to count as a valid invite with no code, so a stranger who knew the npub joined.
+  const c = JSON.parse(JSON.stringify({ guardian: false, transcript: false, invitaciones: {} })) as Cfg.Config;
+  for (const k of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+    expect(redeemInvite(c, k)).toBeNull();
+    expect(helloByNostr(c, { from: K_X, name: "Mallory", k })).toMatchObject({ ok: false });
+  }
+  expect(Cfg.contactByNpub(c, K_X)).toBeNull();
+});

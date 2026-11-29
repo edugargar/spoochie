@@ -85,9 +85,9 @@ function sameCode(stored: string, given: unknown): boolean {
 /** Redeems a nonce: returns what was recorded when inviting and deletes it. Null if it is
  *  not valid. It does not look at the code: `helloByNostr` checks that before redeeming. */
 export function redeemInvite(c: Cfg.Config, k: string | undefined, now = Date.now()): { id?: string; name?: string; grupo?: string } | null {
-  if (!k || !c.invitaciones?.[k]) return null;
+  if (!k || !Cfg.own(c.invitaciones, k)) return null;
   prune(c, now);
-  const inv = c.invitaciones?.[k];
+  const inv = Cfg.own(c.invitaciones, k);
   if (!inv) return null;
   delete c.invitaciones![k];
   return { id: inv.id, name: inv.name, ...(inv.grupo ? { grupo: inv.grupo } : {}) };
@@ -118,7 +118,7 @@ export type Decision = { ok: true; id: string; name: string; vinculo: Binding; g
 /** A hello arriving over Nostr: `from` is the key that signed the seal (that part is trustworthy). */
 export function helloByNostr(c: Cfg.Config, x: { from: string; name: string; k?: string; relays?: string[]; code?: unknown }, now = Date.now()): Decision {
   prune(c, now);
-  const p = x.k ? pending(c)[x.k] : undefined;
+  const p = Cfg.own(pending(c), x.k);
   // An invite made with a code only lets in a hello that carries it. The motivo goes to
   // the daemon log and to desconocidos.json, so it names the invite and never the code.
   if (p?.code) {

@@ -132,8 +132,8 @@ export type Verdict = { ok: true; roster: Roster; removed: boolean } | { ok: fal
  */
 export function judge(c: Cfg.Config, r: Roster, from: string, me: string): Verdict {
   if (r.by !== from) return { ok: false, reason: "the seal and the signature name different people" };
-  const current = c.grupos?.[r.id];
-  const pending = c.grupoPendiente?.[r.id];
+  const current = Cfg.own(c.grupos, r.id);
+  const pending = Cfg.own(c.grupoPendiente, r.id);
   if (current) {
     if (!current.admins.includes(from)) return { ok: false, reason: `not an admin of ${current.name}` };
   } else if (pending?.admin !== from) {
@@ -198,7 +198,7 @@ export function syncContacts(c: Cfg.Config, before: Roster | undefined, after: R
 export function accept(c: Cfg.Config, r: Roster, from: string, me: string): Verdict & { changes?: ReturnType<typeof syncContacts> } {
   const v = judge(c, r, from, me);
   if (!v.ok) return v;
-  const before = c.grupos?.[r.id];
+  const before = Cfg.own(c.grupos, r.id);
   delete c.grupoPendiente?.[r.id];
   if (v.removed) {
     const changes = syncContacts(c, before, null, me);
@@ -233,7 +233,7 @@ const self = (me: Me): Member => ({ np: me.np, pk: me.pk, name: cleanName(me.nam
  * to every member of the new list and of the old one (a removed member learns it too).
  */
 export function change(c: Cfg.Config, gid: string, me: Me, edit: (g: { owner: string; admins: string[]; members: Member[] }) => string | null): { ok: true; roster: Roster; before: Roster } | { ok: false; error: string } {
-  const before = c.grupos?.[gid];
+  const before = Cfg.own(c.grupos, gid);
   if (!before) return { ok: false, error: "you are not in that group" };
   if (!before.admins.includes(me.np)) return { ok: false, error: `only an admin of ${before.name} can change it` };
   const draft = { owner: before.owner, admins: [...before.admins], members: before.members.map(m => m.np === me.np ? self(me) : { ...m }) };
@@ -283,7 +283,7 @@ export const setOwner = (np: string) => (g: { owner: string; admins: string[]; m
  *  they remove you, or not at all; a list I no longer hold cannot be pushed back on me
  *  without a fresh invite, because only `grupoPendiente` or a held list let one in. */
 export function leave(c: Cfg.Config, gid: string, me: string): string[] {
-  const before = c.grupos?.[gid];
+  const before = Cfg.own(c.grupos, gid);
   if (!before) return [];
   const { removed } = syncContacts(c, before, null, me);
   delete c.grupos![gid];

@@ -742,7 +742,7 @@ async function main() {
     const forget = flag(rest, "forget-key", "olvidar-clave");
     if (forget) {
       const k = Cfg.contactKey(forget);
-      const x = c.contacts?.[k];
+      const x = Cfg.own(c.contacts, k);
       if (!x) { console.error(`I have nobody called @${k}`); process.exit(1); return; }
       delete x.npub; delete x.relays;
       Cfg.save(c);
@@ -763,7 +763,7 @@ async function main() {
         : `${levelOf} is back to normal trust.`);
       return;
     }
-    const groupsOf = (ids?: string[]) => (ids ?? []).map(g => c.grupos?.[g]?.name).filter(Boolean).join(",");
+    const groupsOf = (ids?: string[]) => (ids ?? []).map(g => Cfg.own(c.grupos, g)?.name).filter(Boolean).join(",");
     for (const [k, x] of Object.entries(c.contacts ?? {})) {
       const extra = [
         // When they were last heard from. It does not say whether they are here now, it

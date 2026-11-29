@@ -295,3 +295,12 @@ test("parseRoster refuses a list without a valid owner, or with one who is not a
   expect(G.parseRoster(JSON.stringify({ ...v3, owner: BEA.np }))).toBeNull();
   expect(G.parseRoster(JSON.stringify({ ...v3, owner: MALLORY.np }))).toBeNull();
 });
+
+test("a roster whose group id is the name of an Object property is refused, not thrown on", () => {
+  // Edu holds a group, so his config has a `grupos` map; read back from disk it has Object's
+  // prototype, and grupos["constructor"] used to be Object itself: judge threw a TypeError.
+  const edu = JSON.parse(JSON.stringify(setup().edu)) as Cfg.Config;
+  const fake = G.signRoster({ id: "constructor", name: "x", v: 1, admins: [MALLORY.np], owner: MALLORY.np, members: [member(MALLORY), member(EDU)], by: MALLORY.np } as any, MALLORY.priv);
+  expect(() => G.judge(edu, fake, MALLORY.np, EDU.np)).not.toThrow();
+  expect(G.judge(edu, fake, MALLORY.np, EDU.np)).toMatchObject({ ok: false });
+});

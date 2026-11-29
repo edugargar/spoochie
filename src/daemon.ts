@@ -421,7 +421,7 @@ async function handle(req: Req): Promise<any> {
       const c = Cfg.load();
       const who = String(req.quien ?? "").replace(/^@/, "");
       const key = Cfg.contactKey(who);
-      const x = c.contacts?.[key];
+      const x = Cfg.own(c.contacts, key);
       if (!x) return { ok: false, error: `"${who}" isn't in your contacts` };
       const theirs = T.all().filter(t => t.state !== "closed" && (t.from.slackUser === x.id || t.to.slackUser === x.id || t.nostr?.otro === x.npub));
       for (const t of theirs) await closeThread(t, req.motivo ?? `${x.name} removed from contacts`, req.sessionId);

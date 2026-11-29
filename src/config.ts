@@ -224,7 +224,7 @@ export function addContact(c: Config, p: { id: string; name: string; pk?: string
   // The name is set by the envelope's sender and is not signed: a new id calling itself
   // "Edu" cannot take over the real Edu's entry. It gets a suffix.
   let key = contactKey(p.name);
-  const taken = c.contacts?.[key];
+  const taken = own(c.contacts, key);
   if (taken && taken.id !== p.id) key = `${key}-${p.id.slice(-4).toLowerCase()}`;
   c.contacts = { ...(c.contacts ?? {}), [key]: { ...prev, ...p, pk: p.pk ?? prev?.pk, npub: p.npub ?? prev?.npub, relays: p.relays ?? prev?.relays } };
 }
@@ -233,10 +233,17 @@ export function contactById(c: Config, id: string): { id: string; name: string; 
   return Object.values(c.contacts ?? {}).find(x => x.id === id) ?? null;
 }
 
+/** `map[key]` only if `key` is the map's own entry. The maps in config.json are keyed by
+ *  text that comes off the wire (an invite nonce, a group id, a sender's name), and a plain
+ *  lookup of "constructor" or "__proto__" returns Object's, which counts as found. */
+export function own<T>(map: Record<string, T> | undefined, key: string | undefined): T | undefined {
+  return map && key !== undefined && Object.hasOwn(map, key) ? map[key] : undefined;
+}
+
 export const contactKey = (n: string) => n.toLowerCase().replace(/\s+/g, "");
 
 export function contact(c: Config, needle: string): { id: string; name: string; pk?: string } | null {
-  return c.contacts?.[contactKey(needle)] ?? null;
+  return own(c.contacts, contactKey(needle)) ?? null;
 }
 
 const LOCK = `${FILE}.lock`;

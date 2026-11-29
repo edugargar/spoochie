@@ -61,7 +61,7 @@ export function autoAccepts(c: Cfg.Config, sender: { slackUser?: string; npub?: 
 /** Grants or removes a contact's standing consent for a repo. */
 export function trust(c: Cfg.Config, name: string, repo: string, remove = false): { ok: false; error: string } | { ok: true; repos: string[] } {
   const key = Cfg.contactKey(name);
-  const contact = c.contacts?.[key] as { auto?: string[] } | undefined;
+  const contact = Cfg.own(c.contacts, key) as { auto?: string[] } | undefined;
   if (!contact) return { ok: false, error: `"${name}" is not in your contacts` };
   const repos = new Set(contact.auto ?? []);
   if (remove) repos.delete(repo); else repos.add(repo);
@@ -71,7 +71,7 @@ export function trust(c: Cfg.Config, name: string, repo: string, remove = false)
 
 export function setLevel(c: Cfg.Config, name: string, level: Level): { ok: false; error: string } | { ok: true } {
   const key = Cfg.contactKey(name);
-  const contact = c.contacts?.[key] as { nivel?: Level } | undefined;
+  const contact = Cfg.own(c.contacts, key) as { nivel?: Level } | undefined;
   if (!contact) return { ok: false, error: `"${name}" is not in your contacts` };
   if (level === "normal") delete contact.nivel; else contact.nivel = level;
   return { ok: true };

@@ -55,7 +55,7 @@ const SPKI = /^[A-Za-z0-9+/]{40,100}={0,2}$/;
 export function admitFromHello(c: Cfg.Config, d: Decision, from: string, hello: { spk?: string; relays?: string[] }, log: Log): { roster: G.Roster; to: G.Member[] } | null {
   if (!d.ok || !d.grupo) return null;
   const gid = d.grupo;
-  const g = c.grupos?.[gid];
+  const g = Cfg.own(c.grupos, gid);
   const self = me(c);
   if (!g || !self || !g.admins.includes(self.np)) { log("group", "hello from", d.name, "was for a group I no longer administer; a direct contact only"); return null; }
   const pinned = (Cfg.contactByNpub(c, from) as { pk?: string } | null)?.pk;
