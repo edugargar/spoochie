@@ -49,7 +49,9 @@ export function policyPath(): string {
  *  daemon runs it with execFile, so there is no quoting to get wrong. */
 export function commandProblem(v: unknown): string | null {
   if (!Array.isArray(v) || !v.length || v.length > 16) return "must be a list of 1 to 16 strings, the program first";
-  if (v.some(x => typeof x !== "string" || !x.length || x.length > 500)) return "must hold only non-empty strings";
+  if (v.some(x => typeof x !== "string" || x.length > 500)) return "must hold only strings";
+  // An empty argument is legitimate (`--setting-sources ""`); an empty program is not.
+  if (!v[0]) return "must start with the program";
   return null;
 }
 

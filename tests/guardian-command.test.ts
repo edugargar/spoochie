@@ -51,9 +51,11 @@ test("the last verdict line wins over an echoed example", () => {
 
 test("the policy takes an argv list and nothing else", () => {
   expect(parsePolicy({ guardianCommand: ["/usr/local/bin/codex", "exec", "-"] })).toEqual({ policy: { guardianCommand: ["/usr/local/bin/codex", "exec", "-"] } });
-  for (const bad of ["codex exec -", [], [""], [1], Array(17).fill("x")]) {
+  for (const bad of ["codex exec -", [], [""], ["", "x"], [1], Array(17).fill("x")]) {
     expect("why" in parsePolicy({ guardianCommand: bad })).toBe(true);
   }
+  // An empty argument after the program is real argv, e.g. claude's --setting-sources "".
+  expect(parsePolicy({ guardianCommand: ["/usr/local/bin/claude", "-p", "--setting-sources", ""] })).toEqual({ policy: { guardianCommand: ["/usr/local/bin/claude", "-p", "--setting-sources", ""] } });
 });
 
 test("spoochie config --guardian-command stores the list, refuses a shell line, and resets", () => {
