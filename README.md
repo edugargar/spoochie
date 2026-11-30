@@ -89,7 +89,10 @@ this repo's releases and checks it against `SHA256SUMS`. `join` ends with
 `spoochie selftest`, which prints `All good` or the step that failed.
 
 From then on you talk to your Claude in plain words: "open a spoochie with Bob about the
-modal". You can reach whoever invited you and whoever you invited. A group widens that:
+modal". Codex, Cursor or another MCP agent can ask too, through `spoochie mcp`: see
+[docs/OTHER-AGENTS.md](docs/OTHER-AGENTS.md). The answering side is always Claude Code.
+
+You can reach whoever invited you and whoever you invited. A group widens that:
 `spoochie group create team` and `spoochie invite --group team ...` make everyone in it a
 contact of everyone else. The full command list, groups included, is in
 [docs/USAGE.md](docs/USAGE.md). Running your own fork is in
@@ -198,7 +201,7 @@ What it doesn't do yet:
 git clone git@github.com:edugargar/spoochie.git && cd spoochie
 bun install --frozen-lockfile
 git config core.hooksPath .githooks
-bun test                      # about 300 tests, no network
+bun test                      # about 450 tests, no network
 bun scripts/real-test.ts      # the real two-person conversation, before any push
 ```
 

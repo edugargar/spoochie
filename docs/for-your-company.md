@@ -30,6 +30,11 @@ at `/Library/Application Support/spoochie/policy.json` on macOS or
 writes into their config, and `spoochie doctor` shows it. Every key is in
 [CONFIGURATION.md](CONFIGURATION.md).
 
+People whose agent is Codex, Cursor or anything else that speaks MCP can ask too, through
+`spoochie mcp`, with the binary and no Claude Code. Without Claude Code the watcher needs
+a program of yours (`"guardianCommand"` in the same policy). The answering side is always
+Claude Code. Setup and limits: [OTHER-AGENTS.md](OTHER-AGENTS.md).
+
 ## Slack, if you want it
 
 - Notices in Slack: each person runs `spoochie slack webhook <incoming webhook URL>` with a

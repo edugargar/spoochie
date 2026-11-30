@@ -30,6 +30,7 @@ spoochie reads three things, in this order of strength:
 | --- | --- | --- |
 | `relays` | 1 to 8 `wss://` URLs | Everyone reads and publishes only there, and a contact whose relays are unknown is assumed to be there too. The person's own `spoochie nostr --relays` is saved but ignored. `ws://` is accepted only for `localhost` and `127.0.0.1`. |
 | `guardian` | boolean | The topic watcher is forced on or off. |
+| `guardianCommand` | list of 1 to 16 strings | The watcher's program instead of `claude -p`, for machines without Claude Code. The program first, then its arguments. It reads the prompt on stdin and prints one line of JSON. See [OTHER-AGENTS.md](OTHER-AGENTS.md). |
 | `aside` | boolean | Whether incoming spoochies go to a separate read-only Claude (on) or into the person's own session (off). |
 | `transcript` | boolean | Whether a conversation's transcript may be published as an Artifact. |
 | `$comment` | anything | Ignored. Use it to say who manages the file. |
@@ -40,7 +41,7 @@ Some rules are deliberate:
 
 - **The policy never writes into anyone's `config.json`.** Each person's own values stay there, and deleting the policy file brings them back.
 - **An unknown key or a wrong type makes the whole file invalid.** A typo like `"gaurdian"` must not leave the watcher off on a whole fleet without anyone noticing. An invalid file sets nothing, and `doctor` reports it as a FAIL with the reason.
-- **A running daemon picks up a changed file without a restart:** `guardian`, `aside` and `transcript` from the next message, `relays` within five minutes, on its next reconnect.
+- **A running daemon picks up a changed file without a restart:** `guardian`, `aside`, `transcript` and `guardianCommand` from the next message, `relays` within five minutes, on its next reconnect.
 - **A person who changes a setting the policy decides is told so,** with the policy's path. Their value is kept, but the policy wins while the file is there.
 
 ### Running your own relays
@@ -57,6 +58,7 @@ Set with `spoochie config --<key> on|off` unless noted. The defaults are what a 
 | --- | --- | --- | --- |
 | `human` | system user | `--human <name>` | The name others see you by. |
 | `guardian` | on | `--guardian` | The topic watcher (Haiku via `claude -p`), one call per message received. It fails closed: if it cannot judge, the message waits for you. |
+| `guardianCommand` | `claude -p` | `--guardian-command '["/path/to/program","arg"]'`, or `default` | Another program for the watcher, as a JSON list. It reads the prompt on stdin and prints one line of JSON. For a machine without Claude Code: [OTHER-AGENTS.md](OTHER-AGENTS.md). |
 | `aside` | on | `--aside` | Incoming spoochies go to a separate read-only Claude, not the session you work in. |
 | `asideCopy` | on | `--copy` | That Claude works on a clean git worktree of HEAD, not your checkout. Uncommitted files are not in the copy. |
 | `transcript` | off | `--transcript` | Publish the transcript as an Artifact on open and on every turn. |

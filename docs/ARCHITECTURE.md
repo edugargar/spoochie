@@ -266,6 +266,9 @@ honour `$HOME`, so isolating tests by `HOME` doesn't work: they wrote into the r
 ```
 src/
   cli.ts        the commands
+  mcp.ts        the MCP server on stdio, for agents that are not Claude Code
+  rpc.ts        one JSON line to the daemon's socket and one back
+  context.ts    the branch, SHA and touched files sent with a question
   daemon.ts     clocks, routing, delivery
   nostr.ts      the transport: NIP-17 messages through public relays
   slack.ts      the bridge: discovery, threads, call budget

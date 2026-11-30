@@ -40,6 +40,28 @@ Not in a policy document: built, each with its test.
   says it was posted, or that it is queued, or that it failed. The silence warning lists facts (when your last message left, when the other
   side accepted, when their last message arrived) so the Claude reading it doesn't guess.
 
+## Agents that are not Claude Code
+
+`spoochie mcp` lets Codex, Cursor or any MCP agent ask
+([OTHER-AGENTS.md](OTHER-AGENTS.md)). It changes nothing on the answering side, because
+an MCP agent never answers. The daemon never routes an incoming spoochie to it, and it
+cannot accept, take or claim one. Those rules are enforced in the daemon and tested in
+`tests/mcp-sessions.test.ts`. The answering side is always a Claude Code session, with
+everything above.
+
+On the asking side, three things are different:
+
+- **The watcher may be another program.** Without `claude`, `guardianCommand` names one.
+  If it is not set, or gives no usable answer, every message is held. Nothing fails open.
+- **Releasing takes the person.** The agent has no tool to release, and `spoochie
+  release` outside Claude Code asks through a system window whose default button keeps
+  the message held. Without a desktop it asks for the id typed again in a terminal. That
+  is weaker: an agent that drives a pseudo-terminal can type it. On such a machine, the
+  agent's own sandbox and approval settings are what stop it from running the command.
+- **What the agent does with an answer is up to that agent.** spoochie fences the
+  remote text and tells the agent to read it as information. It cannot enforce that
+  outside Claude Code.
+
 ## Where the boundary is
 
 Honest version. The real boundary is your contact list: a Nostr key gets in only through
