@@ -37,6 +37,12 @@
  *                                        an older release has none, so the one on the older
  *                                        release invites the other directly, the way someone
  *                                        already on spoochie brings in a newcomer. No seal.
+ *   bun scripts/real-test.ts --asker mcp
+ *                                        Ana is not a Claude Code session: a Claude with no
+ *                                        spoochie plugin, no hooks and no inbox, whose only
+ *                                        way in is `spoochie mcp`, the way Codex or Cursor
+ *                                        would use it. Her watcher runs through
+ *                                        guardianCommand, not the built-in `claude -p`. No seal.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, appendFileSync, chmodSync, statSync } from "node:fs";
@@ -54,6 +60,8 @@ const KEEP = process.argv.includes("--keep");
 const flag = (f: string) => { const i = process.argv.indexOf(f); return i > 0 ? process.argv[i + 1] : undefined; };
 const OLD = flag("--old") as "ana" | "bea" | undefined;
 if (OLD && OLD !== "ana" && OLD !== "bea") { console.error("--old takes ana or bea"); process.exit(2); }
+const MCP = flag("--asker") === "mcp";
+if (MCP && OLD) { console.error("--asker mcp and --old don't mix"); process.exit(2); }
 const OLD_ROOT = OLD ? resolve(flag("--old-root") ?? "") : "";
 if (OLD && !existsSync(join(OLD_ROOT, "src", "startup.ts"))) { console.error("--old needs --old-root <a spoochie checkout>"); process.exit(2); }
 /** Where each person's spoochie comes from: this tree, or the older checkout. */
@@ -161,6 +169,31 @@ function claudeWindow(name: string, home: string, repo: string, prompt: string, 
   void answerTrust(name);
 }
 
+/**
+ * A Claude that is NOT a spoochie session: no plugin (user settings, and with them the
+ * installed plugins, are not loaded), so no hooks and no inbox registration. Its only
+ * way to spoochie is the MCP server, as for Codex or Cursor.
+ */
+function mcpWindow(name: string, home: string, repo: string, prompt: string) {
+  const config = join(LAB, `${name}-mcp.json`);
+  writeFileSync(config, JSON.stringify({ mcpServers: { spoochie: { type: "stdio", command: join(ROOT, "bin", "spoochie"), args: ["mcp"], env: { SPOOCHIE_HOME: home, SPOOCHIE_CWD: repo } } } }));
+  const script = join(LAB, `${name}.command`);
+  writeFileSync(script, [
+    "#!/bin/sh",
+    `printf '\\033]0;sp-real ${name}\\007'`,
+    `cd ${sq(repo)} || exit 1`,
+    `echo $$ > ${sq(join(LAB, `${name}.pid`))}`,
+    `tty > ${sq(join(LAB, `${name}.tty`))}`,
+    // No bypass mode: only the spoochie tools and Write are allowed, as a person would set up an agent.
+    `exec ${sq(CLAUDE!)} --setting-sources "" --strict-mcp-config --mcp-config ${sq(config)} --allowedTools mcp__spoochie Write --add-dir ${sq(LAB)} --name sp-real-${name} ${sq(prompt)}`,
+    "",
+  ].join("\n"));
+  chmodSync(script, 0o700);
+  spawnSync("open", ["-g", "-a", "Terminal", script]);
+  windows.push(name);
+  void answerTrust(name);
+}
+
 /** What shows in that window's Terminal tab, found by its tty. */
 function tab(name: string, action: "read" | "type", text = ""): string {
   let tty = "";
@@ -187,9 +220,14 @@ end tell`], { encoding: "utf8" });
  * typing into the tab (down arrow + Return), without asking for Accessibility permission.
  */
 async function answerTrust(name: string) {
+  // The MCP window also gets "Adding a new directory" for --add-dir: same answer, once each.
+  const prompts = ["trust this folder", "Adding a new directory"];
+  const answered = new Set<string>();
   const end = Date.now() + 60_000;
-  while (Date.now() < end) {
-    if (tab(name, "read").includes("trust this folder")) { tab(name, "type", "[B"); return; }
+  while (Date.now() < end && answered.size < prompts.length) {
+    const seen = tab(name, "read");
+    const p = prompts.find(x => !answered.has(x) && seen.includes(x));
+    if (p) { tab(name, "type", "[B"); answered.add(p); }
     await sleep(1000);
   }
 }
@@ -342,13 +380,27 @@ async function main() {
   }
 
   // 5. Ana asks her Claude, in plain language, to ask Bea.
-  claudeWindow("ana", HOME_A, REPO_A,
-    `Use spoochie to ask @bea what value MAX_RETRIES has in src/config.ts in her repo; ` +
+  const question = `Use spoochie to ask @bea what value MAX_RETRIES has in src/config.ts in her repo; ` +
     `I only use the constant in src/client.ts and can't see her code. When she answers, write just that number ` +
-    `to ${RECEIVED} and close the spoochie.`, rootOf("ana"));
+    `to ${RECEIVED} and close the spoochie.`;
+  if (MCP) {
+    // Ana's watcher through the organization's program, here `claude -p` called as any
+    // other program would be: prompt on stdin, the verdict line somewhere in plain text.
+    const judge = JSON.stringify([CLAUDE, "-p", "--model", "claude-haiku-4-5-20251001", "--max-turns", "1", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-chrome", "--no-session-persistence"]);
+    const set = cli(HOME_A, "config", "--guardian-command", judge);
+    step(set.status === 0, "Ana's watcher is set to an outside program (guardianCommand)", set.status === 0 ? "" : set.stderr.trim());
+    mcpWindow("ana", HOME_A, REPO_A, question.replace("Use spoochie", "Use the spoochie MCP tools"));
+  } else claudeWindow("ana", HOME_A, REPO_A, question, rootOf("ana"));
   const opened = await until(() => threads(HOME_A)[0], 240_000, 2000);
   step(Boolean(opened), "Ana's Claude opens the spoochie", opened ? `thread ${opened.id}, ${opened.transport ?? opened.transporte ?? "?"}` : "");
   if (!opened) throw new Error("Ana didn't open");
+  if (MCP) {
+    // Only through MCP: the session that opened is the MCP server's, and Ana's machine
+    // has no Claude Code session registered at all.
+    const recs = readdirSync(join(HOME_A, "sessions")).map(f => json(join(HOME_A, "sessions", f))).filter(Boolean);
+    step(String(opened.from?.sessionId).startsWith("mcp-") && recs.every((r: any) => r.kind === "mcp"), "it was opened through spoochie mcp, with no Claude Code session on Ana's machine",
+      `${opened.from?.name}; ${recs.length} session record(s): ${recs.map((r: any) => r.kind ?? "claude-code").join(", ")}`);
+  }
   threadIds.push(opened.id);
   const arrived = await until(() => threads(HOME_B).find(t => t.id === opened.id), 120_000, 1000);
   step(Boolean(arrived), "the envelope reaches Bea's daemon");
@@ -400,6 +452,10 @@ async function main() {
   const landed = log(HOME_A).match(new RegExp(`^(\\S+) in ${opened.id} claude in the session`, "m"))?.[1];
   const used = existsSync(RECEIVED) ? statSync(RECEIVED).mtimeMs : 0;
   const took = landed && used ? Math.round((used - Date.parse(landed)) / 1000) : null;
+  if (MCP) {
+    const watched = log(HOME_A).match(new RegExp(`watch ${opened.id} .*`, "g")) ?? [];
+    step(!watched.some(l => l.includes("unchecked")), "Ana's outside watcher judged what arrived", watched.length ? watched.join(" | ") : "nothing long enough to judge");
+  }
   step(took !== null && took <= 90, "Ana's Claude uses it as soon as it lands", took === null ? "can't measure: the inbound line or the file is missing" : `${took} s from the inbox`);
 
   // 9. The close reaches both sides.
@@ -414,6 +470,7 @@ async function main() {
   console.log(`\n${fails ? `${fails} failures` : "Real conversation complete"}. Screenshots:\n${shots.map(c => "  " + c).join("\n")}`);
   if (fails) return 1;
   if (OLD) { console.log("\nMixed-version run: it leaves no seal. The seal comes from the run on this tree alone."); return 0; }
+  if (MCP) { console.log("\nMCP asker run: it leaves no seal. The seal comes from the plain run."); return 0; }
   if (dirty) { console.log("\nDirty tree: no seal left. Commit and run again."); return 1; }
   // resolve, not join: in a worktree --git-common-dir is absolute, and join glued it
   // under ROOT, so the seal landed where the pre-push never looks.
