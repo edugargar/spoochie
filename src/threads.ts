@@ -13,7 +13,12 @@ export const SILENCE_TTL_MS = 10 * 60 * 1000;
  *  and whoever was thinking about a reply finds the door shut for no reason. */
 export const WARN_BEFORE_MS = 3 * 60 * 1000;
 
-export type Side = { sessionId: string; name: string; cwd: string; human?: string; slackUser?: string };
+export type Side = {
+  sessionId: string; name: string; cwd: string; human?: string; slackUser?: string;
+  /** The receiving session is an agent connected through `spoochie mcp`, not Claude Code:
+   *  it answers in its own session with its own permissions, and the notice says so. */
+  agent?: boolean;
+};
 export type Author = "claude" | "human" | "spoochie";
 export type MsgKind = "text" | "patch" | "branch";
 
@@ -316,6 +321,38 @@ export function renderInvite(t: Thread, forSession: string): string {
     `If they say no:  spoochie close ${t.id} --reason declined`,
     `Do not reply through the tunnel until it is accepted. It expires on its own in 4h.`,
   ].filter(x => x !== null).join("\n");
+}
+
+/**
+ * What an agent connected through `spoochie mcp` gets once its person lets a spoochie in.
+ * It never saw the invite: before the yes, nothing of the content reaches it. So this
+ * carries the question, fenced like any other remote text.
+ */
+export function renderOpenedForAgent(t: Thread, forSession: string, by: string): string {
+  const from = otherSide(t, forSession);
+  const ctx = ctxLine(t);
+  const first = t.messages[0];
+  return [
+    `[spoochie ${t.id} | ${t.subject}] ${from.human ?? from.name} asks you, and your human let it in ${by}.`,
+    ctx ? `context: ${ctx}` : null,
+    `from: ${from.cwd}`,
+    ``,
+    first ? fence(body(first)) : "",
+    ``,
+    RECEIVER_RULES,
+    ``,
+    `Reply: spoochie say ${t.id} "<text>"  |  Close: spoochie close ${t.id}`,
+  ].filter(x => x !== null).join("\n");
+}
+
+/** Before the yes, an agent gets only that something waits: no text, no question. */
+export function renderWaitingForAgent(t: Thread, forSession: string): string {
+  const from = otherSide(t, forSession);
+  return [
+    `[spoochie ${t.id}] ${from.human ?? from.name} wants to ask you something about "${t.subject}".`,
+    `Nothing of it reaches you until your human lets it in, in a terminal:  spoochie accept ${t.id}`,
+    `Tell them. Do not run it yourself. It expires on its own in 4h.`,
+  ].join("\n");
 }
 
 // SlackBridge.post and NostrBridge.post look for "accepted the tunnel" to send an

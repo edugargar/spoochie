@@ -71,7 +71,10 @@ export function parts(t: T.Thread): Parts {
       t.context.files?.length ? `${t.context.files.length} ${t.context.files.length === 1 ? "file" : "files"}` : null,
     ].filter(Boolean).join(" · "),
     quote: clip(t.messages[0]?.text ?? ""),
-    footer: "A read-only Claude answers, in a separate window.\nYour own sessions never see it.",
+    // Who answers decides what the person is saying yes to, so the notice says it.
+    footer: t.to.agent
+      ? `Your agent ${t.to.name} answers, in its own session,\nwith the permissions you gave it.`
+      : "A read-only Claude answers, in a separate window.\nYour own sessions never see it.",
   };
 }
 
