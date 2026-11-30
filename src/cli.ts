@@ -5,6 +5,7 @@ import { join, resolve as rpath } from "node:path";
 import { userInfo } from "node:os";
 import { DAEMON_SOCK, envVar } from "./paths.ts";
 import { rpc, ensureDaemon } from "./rpc.ts";
+import { git, autoContext } from "./context.ts";
 import { register, liveSessions, unregister, type SessionRecord } from "./registry.ts";
 import * as Cfg from "./config.ts";
 import { overriddenNotice } from "./policy.ts";
@@ -38,28 +39,11 @@ function whoAmI(): SessionRecord {
   return me;
 }
 
-function git(cwd: string, args: string[]): string | undefined {
-  try { return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined; }
-  catch { return undefined; }
-}
-
 /** Hands a URL to the system's opener (a mailto: lands in the mail client). With
  *  SPOOCHIE_OPEN_CMD set, that command gets it instead, so a test sees the URL and no
  *  mail window opens. */
 function openUrl(url: string) {
   execFileSync(process.env.SPOOCHIE_OPEN_CMD ?? "open", [url], { stdio: ["ignore", "inherit", "pipe"] });
-}
-
-/** The fixed, small envelope: branch, SHA, touched files. Nothing else automatic:
- *  attaching too much is handy until the day a .env slips into the envelope. */
-function autoContext(cwd: string) {
-  const branch = git(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]);
-  if (!branch) return {};
-  return {
-    branch,
-    sha: git(cwd, ["rev-parse", "HEAD"]),
-    files: git(cwd, ["diff", "--name-only", "HEAD"])?.split("\n").filter(Boolean).slice(0, 12),
-  };
 }
 
 /** Flags are looked up only among the arguments, never inside a message's text: a body
@@ -98,6 +82,8 @@ const USAGE = `spoochie - a tunnel between Claude Code sessions of different peo
       --follow  continues an earlier spoochie: inherits the subject and says which one it follows.
                 What was said there was erased on close and does not come back.
       target: a local session name, or @person from your contacts for another machine
+  spoochie mcp                               an MCP server on stdio, for an agent that is not Claude Code
+                                             (Codex, Cursor...): it can ask, never receive. docs/OTHER-AGENTS.md
   spoochie take <id>                         keep a spoochie when you have several sessions
   spoochie accept <id>                       RUN BY THE RECEIVING HUMAN, not their Claude
   spoochie say <id> "<text>" [--files a,b]
@@ -160,6 +146,9 @@ async function main() {
   // As a compiled binary there is no `bun run daemon.ts`: the daemon is this same
   // executable with `daemon`. Importing it starts it.
   if (cmd === "daemon") { await import("./daemon.ts"); return; }
+
+  // An agent that is not Claude Code (Codex, Cursor...) runs this as its MCP server.
+  if (cmd === "mcp") { const { serve } = await import("./mcp.ts"); await serve(); return; }
 
   // The aside Claude's PreToolUse hook. Reads the event from stdin and answers with the
   // decision. It touches neither the daemon nor the registry: it is a pure function on
