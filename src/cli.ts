@@ -896,10 +896,34 @@ async function main() {
     }
     case "take":
     case "accept": {
-      const r = await rpc({ op: cmd, sessionId: whoAmI().sessionId, id: rest[0], by: Cfg.load().human, here: has(rest, "here", "aqui") });
+      let sessionId: string | undefined;
+      try { sessionId = whoAmI().sessionId; } catch (e) { if (cmd === "take") throw e; }
+      if (!sessionId) {
+        // Outside Claude Code: the person of an agent connected through spoochie mcp. The
+        // agent can run this command too, so the yes comes through a window the person
+        // clicks, or the id typed again (dialog.ts confirmByPerson).
+        const g = await rpc({ op: "get", id: rest[0] });
+        if (!g?.ok) out(g);
+        const t = g.thread;
+        if (!t.to?.agent) { console.error(`spoochie: ${t.id} is for a Claude Code session: accept it on the notice or in that session.`); process.exit(1); }
+        const from = isRemote(t.from.sessionId) ? t.from : t.to;
+        const text = `${from.human ?? from.name} wants your agent ${t.to.name} to answer "${t.subject}".\n\n“${String(t.messages?.[0]?.text ?? "").slice(0, 400)}”\n\nYour agent answers in its own session, with the permissions you gave it.`;
+        const { confirmByPerson, AGENT_ACCEPT_BUTTONS } = await import("./dialog.ts");
+        const typed = async () => {
+          if (!process.stdin.isTTY) return null;
+          process.stdout.write(`${text}\nType the id again to let it in: `);
+          const a = await new Promise<string>(r => process.stdin.once("data", d => r(d.toString().trim())));
+          process.stdin.pause();
+          return a;
+        };
+        if (!await confirmByPerson(text, typed, t.id, AGENT_ACCEPT_BUTTONS)) { console.error("spoochie: not accepted. Run this yourself to let it in."); process.exit(1); }
+        sessionId = t.to.sessionId;
+      }
+      const r = await rpc({ op: cmd, sessionId, id: rest[0], by: Cfg.load().human, here: has(rest, "here", "aqui") });
       out(r);
       // `aparte` and `ventana` are what a daemon one version older answers with.
       const aside = r?.aside ?? r?.aparte, inWindow = r?.window ?? r?.ventana;
+      if (r?.ok && r.agent) console.log(`Your agent ${r.agent} has the question now, and answers in its own session.`);
       if (r?.ok && aside) {
         console.log(inWindow
           ? `An aside Claude handles it in a NEW terminal WINDOW, in ${aside}. Nothing more from this spoochie reaches this session: do nothing, carry on with your work.`

@@ -232,18 +232,30 @@ export const RELEASE_BUTTONS = { keep: "Keep it held", release: "Release" };
  *
  * SPOOCHIE_NOTICE set to a program (the tests) gets the text and answers with a button name.
  */
-export async function confirmRelease(text: string, typed: () => Promise<string | null>, id: string): Promise<boolean> {
+export function confirmRelease(text: string, typed: () => Promise<string | null>, id: string): Promise<boolean> {
+  return confirmByPerson(text, typed, id, { no: RELEASE_BUTTONS.keep, yes: RELEASE_BUTTONS.release });
+}
+
+export const AGENT_ACCEPT_BUTTONS = { no: "Not now", yes: "Let it in" };
+
+/**
+ * A yes that has to come from the person, not from the agent sitting in the same
+ * terminal: a system window on a desktop, with "no" as the default button, or the id
+ * typed again without one. Releasing what the watcher held and letting a spoochie in to
+ * an agent both go through here.
+ */
+export async function confirmByPerson(text: string, typed: () => Promise<string | null>, id: string, labels: { no: string; yes: string }): Promise<boolean> {
   const custom = envVar("SPOOCHIE_NOTICE", "SPOOCHIE_AVISO");
   if (custom && custom !== "dialog" && custom !== "terminal") {
     const r = await run(custom, [text]).done;
-    return r.code === 0 && r.output.includes(RELEASE_BUTTONS.release);
+    return r.code === 0 && r.output.includes(labels.yes);
   }
   if (noticeMode() === "dialog") {
     // The text goes in as an argument, never inside the script: it carries a subject
     // and a reason that came from the other machine.
-    const script = `on run argv\ndisplay dialog (item 1 of argv) with title "spoochie" buttons {"${RELEASE_BUTTONS.keep}", "${RELEASE_BUTTONS.release}"} default button "${RELEASE_BUTTONS.keep}" cancel button "${RELEASE_BUTTONS.keep}"\nend run`;
+    const script = `on run argv\ndisplay dialog (item 1 of argv) with title "spoochie" buttons {"${labels.no}", "${labels.yes}"} default button "${labels.no}" cancel button "${labels.no}"\nend run`;
     const r = await run("osascript", ["-e", script, text]).done;
-    return r.code === 0 && r.output.includes(`button returned:${RELEASE_BUTTONS.release}`);
+    return r.code === 0 && r.output.includes(`button returned:${labels.yes}`);
   }
   const answer = await typed();
   return answer !== null && answer === id;
