@@ -112,6 +112,8 @@ spoochie join <line> --code 482913    the code the inviter told you
 spoochie group create|list|remove|admin|leave ...
 spoochie contacts                     who you can reach, and through which group
 spoochie config --human "Alice" --guardian on|off --transcript on|off --threads group|channel|dm [--channel C0…]
+spoochie release <id> | discard <id>  what the watcher held: deliver it, or drop it
+spoochie mcp                          an MCP server for Codex, Cursor or another agent: docs/OTHER-AGENTS.md
 ```
 
 When someone opens one for you, a notice pops up on your Mac, and a line lands in your
