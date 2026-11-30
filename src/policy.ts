@@ -8,7 +8,8 @@
  *   Linux   /etc/spoochie/policy.json
  *   any     SPOOCHIE_POLICY=<path> points somewhere else (tests, a trial)
  *
- *   { "relays": ["wss://relay.example.org"], "guardian": true, "aside": true, "transcript": false }
+ *   { "relays": ["wss://relay.example.org"], "guardian": true, "aside": true, "transcript": false,
+ *     "guardianCommand": ["/usr/local/bin/codex", "exec", "-"] }
  *
  * Every key is optional. A key the file leaves out keeps the person's choice.
  * The person's own values stay in their config.json untouched, so removing the
@@ -25,6 +26,8 @@ export type Policy = {
   aside?: boolean;
   /** Publishing a conversation's transcript as an Artifact. */
   transcript?: boolean;
+  /** The watcher's program, for a fleet without Claude Code: argv, prompt on stdin. */
+  guardianCommand?: string[];
 };
 
 export type PolicyState =
@@ -42,6 +45,14 @@ export function policyPath(): string {
   return process.platform === "darwin" ? "/Library/Application Support/spoochie/policy.json" : "/etc/spoochie/policy.json";
 }
 
+/** Why a watcher command is not usable, or null. An argv list, never a shell line: the
+ *  daemon runs it with execFile, so there is no quoting to get wrong. */
+export function commandProblem(v: unknown): string | null {
+  if (!Array.isArray(v) || !v.length || v.length > 16) return "must be a list of 1 to 16 strings, the program first";
+  if (v.some(x => typeof x !== "string" || !x.length || x.length > 500)) return "must hold only non-empty strings";
+  return null;
+}
+
 /** Checks a parsed policy. Unknown keys are an error: a typo such as "gaurdian" must not
  *  silently leave the watcher off on a whole fleet. */
 export function parsePolicy(j: unknown): { policy: Policy } | { why: string } {
@@ -53,6 +64,10 @@ export function parsePolicy(j: unknown): { policy: Policy } | { why: string } {
       const bad = v.find(u => typeof u !== "string" || !RELAY.test(u));
       if (bad !== undefined) return { why: `relay ${JSON.stringify(bad)} is not a wss:// URL` };
       p.relays = v as string[];
+    } else if (k === "guardianCommand") {
+      const why = commandProblem(v);
+      if (why) return { why: `guardianCommand ${why}` };
+      p.guardianCommand = v as string[];
     } else if (k === "guardian" || k === "aside" || k === "transcript") {
       if (typeof v !== "boolean") return { why: `${k} must be true or false` };
       p[k] = v;

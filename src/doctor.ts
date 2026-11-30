@@ -107,7 +107,9 @@ export async function check(): Promise<Check[]> {
     ok: eff.guardian ? "warn" : true,
     what: "topic watcher",
     detail: eff.guardian
-      ? "on: costs one Haiku call per message received, paid by the receiver"
+      ? eff.guardianCommand?.length
+        ? `on, through ${eff.guardianCommand.join(" ")}: one call per message received`
+        : "on: costs one Haiku call per message received, paid by the receiver"
       : "off",
   });
 

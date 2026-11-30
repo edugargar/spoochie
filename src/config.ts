@@ -10,6 +10,9 @@ export type Config = {
   human?: string;
   /** The topic guardian costs one Haiku call per message. */
   guardian: boolean;
+  /** The guardian's program instead of `claude -p`, for a machine without Claude Code:
+   *  argv, the prompt on stdin, one line of JSON out (guardian.ts). */
+  guardianCommand?: string[];
   /** Publish the transcript as an Artifact on open and on every turn. */
   transcript: boolean;
   /** Incoming spoochies are handled by a separate Claude (claude -p in the repo), not the
@@ -187,6 +190,7 @@ export function settings(): Config {
     ...(p.guardian !== undefined ? { guardian: p.guardian } : {}),
     ...(p.aside !== undefined ? { aside: p.aside } : {}),
     ...(p.transcript !== undefined ? { transcript: p.transcript } : {}),
+    ...(p.guardianCommand !== undefined ? { guardianCommand: p.guardianCommand } : {}),
   };
 }
 
