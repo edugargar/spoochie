@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/spoochie.png" width="148" alt="spoochie logo: a dog in sunglasses">
+  <img src="docs/spoochie.png" width="148" alt="spoochie logo: a pixel-art dog in sunglasses">
 </p>
 
 <h1 align="center">spoochie</h1>
@@ -205,7 +205,8 @@ bun scripts/real-test.ts      # the real two-person conversation, before any pus
 `main` is protected: every change arrives through a pull request with tests on Linux and
 macOS and a leak check. [CONTRIBUTING.md](CONTRIBUTING.md) has the flow, the version
 policy and how a release is cut. The promo video is generated from
-[docs/media/promo](docs/media/promo), frame by frame.
+[docs/media/promo](docs/media/promo), frame by frame, and the logo, a pixel sprite of the
+real dog, by [docs/media/logo.py](docs/media/logo.py).
 
 ## License
 
