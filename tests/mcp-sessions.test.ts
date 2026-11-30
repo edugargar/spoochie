@@ -65,6 +65,7 @@ test("an MCP agent opens, gets the accept and the answer through wait, and close
   }
   // Ana: only an MCP agent, no socket. Bea: a Claude Code session.
   writeFileSync(join(HOME_A, "sessions", "M_A.json"), JSON.stringify({ sessionId: "M_A", name: "repo-ana-codex", cwd: HOME_A, socket: "", token: "", pid: process.pid, startedAt: Date.now(), kind: "mcp" }), { mode: 0o600 });
+  writeFileSync(join(HOME_B, "sessions", "M_B.json"), JSON.stringify({ sessionId: "M_B", name: "repo-bea-codex", cwd: HOME_B, socket: "", token: "", pid: process.pid, startedAt: Date.now() + 1000, kind: "mcp" }), { mode: 0o600 });
   writeFileSync(join(HOME_B, "sessions", "U_B.json"), JSON.stringify({ sessionId: "U_B", name: "repo-bea", cwd: HOME_B, socket: B.sock, token: "t", pid: process.pid, startedAt: Date.now() }), { mode: 0o600 });
   for (const home of [HOME_A, HOME_B]) {
     daemons.push(spawn("bun", ["run", join(import.meta.dir, "..", "src", "daemon.ts")], { env: { ...process.env, SPOOCHIE_HOME: home, SPOOCHIE_NOSTR_DIR: NOSTR, SPOOCHIE_NOTICE: "terminal", SPOOCHIE_WINDOW: "background" }, stdio: "ignore" }));
@@ -80,7 +81,10 @@ test("an MCP agent opens, gets the accept and the answer through wait, and close
   // Transcript is on, but nobody asks an agent without an Artifact tool to publish one.
   expect(thread(HOME_A, open.id).transcriptOwner).toBeUndefined();
 
+  // Bea has a Claude Code session and an agent: the Claude Code session gets it.
   expect(await until(() => B.got.some(x => x.includes(`spoochie accept ${open.id}`)))).toBe(true);
+  expect(thread(HOME_B, open.id).to.sessionId).toBe("U_B");
+  expect((await rpc(HOME_B, { op: "wait", sessionId: "M_B", timeoutMs: 0 })).turns).toEqual([]);
   expect((await rpc(HOME_B, { op: "accept", sessionId: "U_B", id: open.id, by: "Bea", here: true })).ok).toBe(true);
 
   const seen: string[] = [];
@@ -98,24 +102,38 @@ test("an MCP agent opens, gets the accept and the answer through wait, and close
   expect(await until(() => thread(HOME_B, open.id)?.state === "closed")).toBe(true);
 }, deadline(40_000));
 
-test("an MCP agent never receives: a spoochie for Ana waits for a Claude Code session", async () => {
-  const open = await rpc(HOME_B, { op: "open", sessionId: "U_B", to: "@ana", subject: "the other way", body: "can your agent look at this for me?" });
+test("with no Claude Code session, the agent receives, but sees nothing before its person's yes", async () => {
+  const open = await rpc(HOME_B, { op: "open", sessionId: "U_B", to: "@ana", subject: "the other way", body: "can your agent look at the retry loop for me?" });
   expect(open.ok).toBe(true);
-  expect(await until(() => thread(HOME_A, open.id) !== null)).toBe(true);
-  await sleep(1500);
+  expect(await until(() => thread(HOME_A, open.id)?.to?.sessionId === "M_A")).toBe(true);
   const t = thread(HOME_A, open.id);
   expect(t.state).toBe("pending");
-  expect(t.to.sessionId).not.toBe("M_A");
-  expect((await rpc(HOME_A, { op: "wait", sessionId: "M_A", timeoutMs: 0 })).turns).toEqual([]);
+  expect(t.to.agent).toBe(true);
 
-  // Nor by asking for it.
-  for (const op of ["accept", "take", "claim"]) {
-    const r = await rpc(HOME_A, { op, sessionId: "M_A", id: open.id });
-    expect({ op, ok: r.ok }).toEqual({ op, ok: false });
-    expect(r.error).toContain("MCP");
-  }
-  expect(thread(HOME_A, open.id).state).toBe("pending");
-}, deadline(20_000));
+  // Only that something waits, and that its person accepts: not one word of the question.
+  const before = (await rpc(HOME_A, { op: "wait", sessionId: "M_A", timeoutMs: 3000 })).turns.join("\n");
+  expect(before).toContain(`spoochie accept ${open.id}`);
+  expect(before).toContain("Do not run it yourself");
+  expect(before).not.toContain("retry loop");
+
+  // It cannot take over a spoochie either.
+  const take = await rpc(HOME_A, { op: "take", sessionId: "M_A", id: open.id });
+  expect(take.ok).toBe(false);
+  expect(take.error).toContain("MCP");
+
+  // Its person accepts (cli.ts asks them first). Now the question reaches the agent, and no aside is launched.
+  const acc = await rpc(HOME_A, { op: "accept", sessionId: "M_A", id: open.id, by: "Ana" });
+  expect(acc).toMatchObject({ ok: true, agent: "repo-ana-codex" });
+  const after = (await rpc(HOME_A, { op: "wait", sessionId: "M_A", timeoutMs: 3000 })).turns.join("\n");
+  expect(after).toContain("retry loop");
+  expect(after).toContain(`spoochie say ${open.id}`);
+  expect(await until(() => B.got.some(x => x.includes(open.id) && x.includes("accepted the tunnel")))).toBe(true);
+
+  // The agent answers in its own session.
+  expect((await rpc(HOME_A, { op: "say", sessionId: "M_A", id: open.id, text: "the loop stops at 4 retries" })).ok).toBe(true);
+  expect(await until(() => B.got.some(x => x.includes("the loop stops at 4 retries")))).toBe(true);
+  await rpc(HOME_A, { op: "close", sessionId: "M_A", id: open.id, reason: "done" });
+}, deadline(30_000));
 
 test("wait is only for MCP sessions, and is capped", async () => {
   const r = await rpc(HOME_B, { op: "wait", sessionId: "U_B", timeoutMs: 10 });

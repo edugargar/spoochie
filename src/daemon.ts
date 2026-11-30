@@ -105,7 +105,7 @@ async function takeMailbox(sessionId: string, ms: number): Promise<string[]> {
 }
 
 const isMcp = (s: SessionRecord | undefined) => s?.kind === "mcp";
-const MCP_CANNOT_RECEIVE = "an agent connected through MCP can open spoochies and talk in them, not receive or accept one: the answering side is always a Claude Code session, with its person's yes";
+const MCP_CANNOT_TAKE = "an agent connected through MCP cannot take over a spoochie another session handles";
 
 async function send(sess: SessionRecord | undefined, text: string) {
   if (!sess) return false;
@@ -375,7 +375,6 @@ async function handle(req: Req): Promise<any> {
       if (!t) return { ok: false, error: `spoochie ${req.id} doesn't exist` };
       if (t.state === "closed") return { ok: false, error: `spoochie ${req.id} is closed (${t.closeReason})` };
       if (t.state === "open") return { ok: true, id: t.id, already: true };
-      if (isMcp(sessById(req.sessionId))) return { ok: false, error: MCP_CANNOT_RECEIVE };
       if (t.to.sessionId !== req.sessionId) return { ok: false, error: "only the side receiving the invite can accept it" };
       t.state = "open";
       t.acceptedAt = Date.now();
@@ -383,6 +382,15 @@ async function handle(req: Req): Promise<any> {
       t.lastActivityAt = t.acceptedAt;
       T.save(t);
       await sendToSide(t, t.from, T.renderAccepted(t, t.from.sessionId));
+      const accepter = sessById(req.sessionId);
+      if (isMcp(accepter)) {
+        closeDialog(t.id);
+        // Its person said yes from a terminal (cli.ts asks them). No aside: the agent answers.
+        await send(accepter, T.renderOpenedForAgent(t, accepter!.sessionId, "from the terminal"));
+        await refreshTranscript(t);
+        log("accept", t.id, "by", t.acceptedBy, "-> agent", accepter!.name);
+        return { ok: true, id: t.id, state: t.state, agent: accepter!.name };
+      }
       // By default the conversation doesn't go into the session that accepted: an aside
       // Claude in the same directory handles it. --here leaves it where it is.
       const me = sessById(req.sessionId);
@@ -553,7 +561,6 @@ async function handle(req: Req): Promise<any> {
     case "claim": {
       const me = sessById(req.sessionId);
       if (!me) return { ok: false, error: "session not registered" };
-      if (isMcp(me)) return { ok: false, error: MCP_CANNOT_RECEIVE };
       const claimed: string[] = [];
       for (const t of T.all()) {
         if (await assign(t) === me.sessionId) claimed.push(t.id);
@@ -565,7 +572,7 @@ async function handle(req: Req): Promise<any> {
     case "take": {
       const me = sessById(req.sessionId);
       if (!me) return { ok: false, error: "session not registered" };
-      if (isMcp(me)) return { ok: false, error: MCP_CANNOT_RECEIVE };
+      if (isMcp(me)) return { ok: false, error: MCP_CANNOT_TAKE };
       const t = T.load(req.id);
       if (!t) return { ok: false, error: `spoochie ${req.id} doesn't exist` };
       if (t.state === "closed") return { ok: false, error: `spoochie ${req.id} is closed` };
@@ -660,9 +667,13 @@ async function handle(req: Req): Promise<any> {
  * session where the person last typed.
  */
 function pickSession(t: T.Thread): { pick: SessionRecord | null; others: number } {
-  // An aside Claude handles a single spoochie: it's never a candidate for another. An
-  // MCP agent never receives one: it has no notice, no read-only mode and no hook.
-  const live = liveSessions().filter(s => !s.aside && !isMcp(s));
+  // An aside Claude handles a single spoochie: it's never a candidate for another. A
+  // Claude Code session goes first, because it answers through a read-only Claude on a
+  // clean copy. An MCP agent receives only on a machine with no Claude Code session: it
+  // answers in its own session, with its own permissions, and the notice says so.
+  const all = liveSessions().filter(s => !s.aside);
+  const claudeCode = all.filter(s => !isMcp(s));
+  const live = claudeCode.length ? claudeCode : all;
   if (live.length === 0) return { pick: null, others: 0 };
   const others = live.length - 1;
   const byBranch = live.filter(s => repoMatches(s.cwd, t.context.branch));
@@ -734,7 +745,7 @@ async function assign(t: T.Thread): Promise<string | null> {
   if (me && t.from.slackUser === me) return null;
   const { pick, others } = pickSession(t);
   if (!pick) return null;
-  t.to = { ...t.to, sessionId: pick.sessionId, name: pick.name, cwd: pick.cwd, human: Cfg.load().human ?? t.to.human };
+  t.to = { ...t.to, sessionId: pick.sessionId, name: pick.name, cwd: pick.cwd, human: Cfg.load().human ?? t.to.human, agent: isMcp(pick) || undefined };
   T.save(t);
   // Permanent, scoped consent: this person, this repo. No dialog, but
   // not silent: it's said in the thread, which is where the person sees it later.
@@ -753,6 +764,12 @@ async function assign(t: T.Thread): Promise<string | null> {
   if (Dlg.noticeMode() === "dialog") {
     queueNotice(t, pick);
     log("assign", t.id, "-> dialog, repo of", pick.name);
+    return pick.sessionId;
+  }
+  // An agent gets nothing of the content before its person's yes: only that something waits.
+  if (isMcp(pick)) {
+    await send(pick, T.renderWaitingForAgent(t, pick.sessionId));
+    log("assign", t.id, "->", pick.name, "(agent, waiting for its person)");
     return pick.sessionId;
   }
   const extra = others ? `\nIf this is for another session of yours (there are ${others} more open), your human says so and from there:  spoochie take ${t.id}` : "";
@@ -817,7 +834,10 @@ async function onSlackAccept(t: T.Thread, by: string) {
   closeDialog(fresh.id);
   await sendToSide(fresh, fresh.from, T.renderAccepted(fresh, fresh.from.sessionId));
   const local = sessById(fresh.to.sessionId);
-  if (local && !local.aside) {
+  if (isMcp(local)) {
+    // No aside: the agent answers in its own session. It sees the question only now.
+    await send(local, T.renderOpenedForAgent(fresh, local!.sessionId, by));
+  } else if (local && !local.aside) {
     if (Cfg.settings().aside !== false && !fresh.from.sessionId.startsWith(local.sessionId)) {
       // With the notice as a dialog, the session never knew about the spoochie and there's nothing to
       // tell it. With the invite in the terminal there is: one line, and it's the last it sees;
