@@ -140,3 +140,62 @@ test("an agent on stdio asks Bea's Claude: initialize, contacts, open, wait, say
   expect(await until(() => readdirSync(join(HOME_A, "sessions")).length === 0)).toBe(true);
   expect(c.stray).toEqual([]);
 }, deadline(60_000));
+
+test("two agents, no Claude Code anywhere: one asks, the other answers after its person's yes", async () => {
+  const { myKeys } = await import("../src/nostr.ts");
+  const HOME_C = join(BASE, "c"), HOME_D = join(BASE, "d"), REPO_C = join(BASE, "app-c"), REPO_D = join(BASE, "app-d");
+  const kc = myKeys({} as any), kd = myKeys({} as any);
+  for (const [home, repo, k, other, me, otherName] of [[HOME_C, REPO_C, kc, kd, "Cai", "Dan"], [HOME_D, REPO_D, kd, kc, "Dan", "Cai"]] as const) {
+    mkdirSync(repo, { recursive: true });
+    mkdirSync(join(home, "sessions"), { recursive: true, mode: 0o700 });
+    mkdirSync(join(home, "threads"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(home, "config.json"), JSON.stringify({
+      guardian: false, transcript: false, aside: true, human: me,
+      nostr: { sk: k.sk, pk: k.pk, relays: ["wss://x"] },
+      contacts: { [otherName.toLowerCase()]: { id: `U_${otherName}`, name: otherName, npub: other.pk, relays: ["wss://x"] } },
+    }), { mode: 0o600 });
+    procs.push(spawn("bun", ["run", join(import.meta.dir, "..", "src", "daemon.ts")], { env: ENV(home), stdio: "ignore" }));
+  }
+  for (let i = 0; i < 60 && !(existsSync(join(HOME_C, "daemon.sock")) && existsSync(join(HOME_D, "daemon.sock"))); i++) await sleep(100);
+
+  const start = (home: string, repo: string, client: string) => {
+    const p = spawn("bun", ["run", CLI, "mcp"], { env: { ...ENV(home), SPOOCHIE_CWD: repo }, stdio: ["pipe", "pipe", "pipe"] });
+    procs.push(p);
+    const c = mcpClient(p);
+    return { p, c, init: c.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: client, version: "1" } }) };
+  };
+
+  // Cai's agent asks while Dan has nothing running at all.
+  const cai = start(HOME_C, REPO_C, "codex");
+  await cai.init;
+  const opened = await cai.c.call("open", { to: "dan", subject: "the retry limit", body: "what is MAX_RETRIES in src/config.ts?" });
+  expect(opened.isError).toBe(false);
+  const id = opened.text.match(/spoochie (\w+) with/)![1];
+  expect(await until(() => thread(HOME_D, id) !== null)).toBe(true);
+
+  // Dan's agent starts later and claims it: it learns that something waits, not what.
+  const dan = start(HOME_D, REPO_D, "gemini");
+  await dan.init;
+  expect(await until(() => thread(HOME_D, id)?.to?.agent === true)).toBe(true);
+  let seen = "";
+  for (let i = 0; i < 4 && !seen.includes(`spoochie accept ${id}`); i++) seen += (await dan.c.call("wait", { seconds: 2 })).text;
+  expect(seen).toContain(`spoochie accept ${id}`);
+  expect(seen).not.toContain("MAX_RETRIES");
+
+  // Dan says yes (the CLI asks him first; here, straight to the daemon as it would after).
+  const danSession = thread(HOME_D, id).to.sessionId;
+  expect((await rpc(HOME_D, { op: "accept", sessionId: danSession, id, by: "Dan" })).ok).toBe(true);
+  seen = "";
+  for (let i = 0; i < 4 && !seen.includes("MAX_RETRIES"); i++) seen += (await dan.c.call("wait", { seconds: 2 })).text;
+  expect(seen).toContain("MAX_RETRIES");
+
+  expect((await dan.c.call("say", { id, text: "MAX_RETRIES is 7, in src/config.ts" })).isError).toBe(false);
+  let got = "";
+  for (let i = 0; i < 6 && !got.includes("MAX_RETRIES is 7"); i++) got += (await cai.c.call("wait", { seconds: 2 })).text;
+  expect(got).toContain("accepted the tunnel");
+  expect(got).toContain("MAX_RETRIES is 7");
+
+  expect((await cai.c.call("close", { id })).isError).toBe(false);
+  expect(await until(() => thread(HOME_D, id)?.state === "closed")).toBe(true);
+  cai.p.stdin!.end(); dan.p.stdin!.end();
+}, deadline(60_000));
