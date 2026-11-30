@@ -8,7 +8,7 @@ import { rpc, ensureDaemon } from "./rpc.ts";
 import { git, autoContext } from "./context.ts";
 import { register, liveSessions, unregister, type SessionRecord } from "./registry.ts";
 import * as Cfg from "./config.ts";
-import { overriddenNotice } from "./policy.ts";
+import { overriddenNotice, commandProblem } from "./policy.ts";
 import { MAX_MESSAGE, MAX_PATCH, transcriptUrlOf, isRemote } from "./threads.ts";
 import { TRANSCRIPTS_DIR } from "./transcript.ts";
 
@@ -105,6 +105,7 @@ const USAGE = `spoochie - a tunnel between Claude Code sessions of different peo
   spoochie doctor                        checks what has to be right to deliver,
                                          and audits what should no longer be on disk
   spoochie config [--human "Edu"] [--guardian on|off] [--transcript on|off] [--aside on|off] [--copy on|off] [--erase on|off] [--transport nostr|slack] [--threads group|channel|dm] [--channel C0..]
+      --guardian-command '["/usr/local/bin/codex","exec","-"]'  the watcher's program instead of claude -p (default: back to claude -p)
   spoochie nostr [--relays wss://a,wss://b]      your Nostr key and your relays
   spoochie contacts [--forget-key <name>]        your contacts with their keys; forget one to re-invite
   spoochie contacts --level <name> high|normal   high trust: no "off the subject" notices
@@ -230,6 +231,15 @@ async function main() {
     const c = Cfg.load();
     if (flag(rest, "human")) c.human = flag(rest, "human");
     if (flag(rest, "guardian")) c.guardian = flag(rest, "guardian") === "on";
+    const command = flag(rest, "guardian-command");
+    if (command === "default") delete c.guardianCommand;
+    else if (command !== undefined) {
+      let argv: unknown;
+      try { argv = JSON.parse(command); } catch {}
+      const why = commandProblem(argv);
+      if (why) { console.error(`spoochie: --guardian-command takes a JSON list, the program first, e.g. '["/usr/local/bin/codex","exec","-"]', or "default" for claude -p. It ${why}.`); process.exit(2); }
+      c.guardianCommand = argv as string[];
+    }
     if (flag(rest, "transcript")) c.transcript = flag(rest, "transcript") === "on";
     if (flag(rest, "aside", "aparte")) c.aside = flag(rest, "aside", "aparte") === "on";
     if (flag(rest, "copy", "copia")) c.asideCopy = flag(rest, "copy", "copia") === "on";
@@ -247,7 +257,8 @@ async function main() {
     }
     if (flag(rest, "channel", "canal") && c.slack) c.slack.channel = flag(rest, "channel", "canal");
     Cfg.save(c);
-    const touched = (["guardian", "transcript", "aside"] as const).filter(k => flag(rest, k, k === "aside" ? "aparte" : k));
+    const touched: ("guardian" | "transcript" | "aside" | "guardianCommand")[] = (["guardian", "transcript", "aside"] as const).filter(k => flag(rest, k, k === "aside" ? "aparte" : k));
+    if (command !== undefined) touched.push("guardianCommand");
     const notice = overriddenNotice(touched);
     if (notice) console.error(notice);
     console.log(JSON.stringify({

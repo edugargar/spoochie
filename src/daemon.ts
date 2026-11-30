@@ -896,7 +896,7 @@ async function watch(t: T.Thread, m: T.Msg): Promise<boolean> {
   // person to review isn't danger; what it looks for inside it is instructions to the assistant.
   if (!Cfg.settings().guardian || m.author === "spoochie") return true;
   const started = Date.now();
-  const v = await judge(t.subject, m.text);
+  const v = await judge(t.subject, m.text, Cfg.settings().guardianCommand);
   // The message waits for this before it reaches the session; the log says how long.
   // The reason too when nothing was judged: "not logged in" is what the person has to fix.
   log("watch", t.id, v.verdict, `${Date.now() - started} ms`, ...(v.verdict === "unchecked" ? [v.why] : []));
