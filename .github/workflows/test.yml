@@ -28,8 +28,12 @@ jobs:
       # The tests that start daemons wait on the clock. A CI runner is a shared, slow
       # machine: without slack, a timing budget failure reads as a logic failure. Measured
       # locally: the run that failed took 86 s where it normally takes 48.
+      # A hung suite has to fail with its log. Without a limit, the macOS job of #35 was
+      # cancelled at 15 min twice and GitHub kept no log of a cancelled job. The whole
+      # suite takes under 2 min there.
       - run: bun test
         env: { SPOOCHIE_TEST_SLOW: "3" }
+        timeout-minutes: 12
       # The Linux keychain against a real Secret Service: a throwaway D-Bus session with an
       # unlocked GNOME Keyring, so the test never touches a person's keyring.
       # The systemd user service on a real user manager: install, beat, survive a kill,
