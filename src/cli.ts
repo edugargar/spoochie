@@ -9,7 +9,7 @@ import { git, autoContext } from "./context.ts";
 import { register, liveSessions, unregister, type SessionRecord } from "./registry.ts";
 import * as Cfg from "./config.ts";
 import { overriddenNotice } from "./policy.ts";
-import { MAX_MESSAGE, MAX_PATCH, transcriptUrlOf } from "./threads.ts";
+import { MAX_MESSAGE, MAX_PATCH, transcriptUrlOf, isRemote } from "./threads.ts";
 import { TRANSCRIPTS_DIR } from "./transcript.ts";
 
 
@@ -939,9 +939,35 @@ async function main() {
       out(await rpc({ op: "say", sessionId: whoAmI().sessionId, id: rest[0], text: rest[1], kind: "branch" }));
       break;
     case "release":
-    case "discard":
-      out(await rpc({ op: cmd, sessionId: whoAmI().sessionId, id: rest[0] }));
+    case "discard": {
+      // From the Claude Code session that received it, as always. Outside one, it is the
+      // person of an agent that is not Claude Code (spoochie mcp), in a plain terminal.
+      let sessionId: string | undefined;
+      try { sessionId = whoAmI().sessionId; } catch {}
+      if (!sessionId && cmd === "release") {
+        // That agent can run shell commands too, and the message was held from it. So the
+        // yes comes from the person, through a system window (dialog.ts confirmRelease).
+        // Discarding takes nothing: the worst it does is lose a message.
+        const g = await rpc({ op: "get", id: rest[0] });
+        if (!g?.ok) out(g);
+        const t = g.thread;
+        const held = (t.messages ?? []).filter((m: any) => m.hold === "held");
+        if (!held.length) { console.log(`spoochie: nothing is held in ${t.id}`); break; }
+        const peer = isRemote(t.from.sessionId) ? t.from : t.to;
+        const text = `Release ${held.length} message(s) from ${peer.human ?? peer.name} in "${t.subject}"?\n\nThe watcher held it: ${held.map((m: any) => m.danger ?? "no reason given").join("; ")}\n\nReleasing hands it to your agent as it is.`;
+        const { confirmRelease } = await import("./dialog.ts");
+        const typed = async () => {
+          if (!process.stdin.isTTY) return null;
+          process.stdout.write(`${text}\nType the id again to release: `);
+          const a = await new Promise<string>(r => process.stdin.once("data", d => r(d.toString().trim())));
+          process.stdin.pause();
+          return a;
+        };
+        if (!await confirmRelease(text, typed, t.id)) { console.error("spoochie: not released. It stays held; run this yourself to release it."); process.exit(1); }
+      }
+      out(await rpc({ op: cmd, sessionId, id: rest[0] }));
       break;
+    }
     case "close": {
       const group = flag(rest, "group", "grupo");
       if (group) {

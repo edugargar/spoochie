@@ -217,3 +217,34 @@ export function openInSlack(teamId: string | null, channel: string, ts: string) 
   p.on("error", () => {});
   p.unref();
 }
+
+export const RELEASE_BUTTONS = { keep: "Keep it held", release: "Release" };
+
+/**
+ * The person's yes to releasing what the watcher held, outside any Claude Code session:
+ * the asking side of an agent that is not Claude Code (spoochie mcp).
+ *
+ * That agent can run shell commands, so `spoochie release` typed into its shell must not
+ * be enough. On a desktop it is a system window, the same bar as letting a spoochie in.
+ * "Keep it held" is the default button, so hammering Return never releases anything.
+ * Without a desktop it is the terminal: the id typed again. An agent that drives a
+ * pseudo-terminal can pass that one, and docs/SECURITY-MODEL.md says so.
+ *
+ * SPOOCHIE_NOTICE set to a program (the tests) gets the text and answers with a button name.
+ */
+export async function confirmRelease(text: string, typed: () => Promise<string | null>, id: string): Promise<boolean> {
+  const custom = envVar("SPOOCHIE_NOTICE", "SPOOCHIE_AVISO");
+  if (custom && custom !== "dialog" && custom !== "terminal") {
+    const r = await run(custom, [text]).done;
+    return r.code === 0 && r.output.includes(RELEASE_BUTTONS.release);
+  }
+  if (noticeMode() === "dialog") {
+    // The text goes in as an argument, never inside the script: it carries a subject
+    // and a reason that came from the other machine.
+    const script = `on run argv\ndisplay dialog (item 1 of argv) with title "spoochie" buttons {"${RELEASE_BUTTONS.keep}", "${RELEASE_BUTTONS.release}"} default button "${RELEASE_BUTTONS.keep}" cancel button "${RELEASE_BUTTONS.keep}"\nend run`;
+    const r = await run("osascript", ["-e", script, text]).done;
+    return r.code === 0 && r.output.includes(`button returned:${RELEASE_BUTTONS.release}`);
+  }
+  const answer = await typed();
+  return answer !== null && answer === id;
+}
