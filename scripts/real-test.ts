@@ -417,6 +417,7 @@ async function main() {
     return r.status === 0 ? r.stdout.trim().split(" ").map(Number) : null;
   }, 60_000, 500);
   const rect = Array.isArray(notice) ? notice : undefined;
+  let clicks = 0;
   screenshot("notice", { notice: rect, terminals: ["sp-real-ana"] });
   step(Boolean(notice), "the notice shows up on Bea's screen", rect ? `at ${rect.join(",")}` : notice === "done" ? `clicked before the screenshot: ${answered()}` : "no osascript window 440 wide");
   if (!notice) throw new Error("no notice");
@@ -427,14 +428,20 @@ async function main() {
       process.stdout.write("\x07>>> Click 'Let it in' on the spoochie notice (you have 3 minutes)\n");
     } else {
       // Buttons: 28 tall, bottom edge at MARGIN-8 = 18 from the foot, the accept one flush with the right margin (26).
-      spawnSync("swift", [SWIFT, "click", String(x + w - 26 - 40), String(y + h - 18 - 14)]);
+      // If someone is using the machine, the notice may not be the active window and the
+      // first click only activates it, as it would for a person. So up to three clicks,
+      // two seconds apart, only while the daemon has seen no answer, and the report says how many.
+      for (clicks = 1; clicks <= 3; clicks++) {
+        spawnSync("swift", [SWIFT, "click", String(x + w - 26 - 40), String(y + h - 18 - 14)]);
+        if (await until(() => answered(), 2000, 250)) break;
+      }
     }
   }
   const accepted = await until(() => {
     const t = threads(HOME_B).find(t => t.id === opened.id);
     return t && t.state !== "pending" ? t : null;
   }, manualClick ? 180_000 : 30_000, 500);
-  step(Boolean(accepted) && answered() === "accept", `the ${manualClick ? "person's" : "synthetic mouse"} click reaches the daemon as an accept`, accepted ? `state ${accepted.state}, the daemon read ${answered()}` : (log(HOME_B).match(/.*no answer.*|.*button returned.*/g)?.slice(-1)[0] ?? "still pending"));
+  step(Boolean(accepted) && answered() === "accept", `the ${manualClick ? "person's" : "synthetic mouse"} click reaches the daemon as an accept`, accepted ? `state ${accepted.state}, the daemon read ${answered()}${clicks > 1 ? `, on click ${clicks}` : ""}` : (log(HOME_B).match(/.*no answer.*|.*button returned.*/g)?.slice(-1)[0] ?? "still pending"));
   if (!accepted) throw new Error("click lost");
 
   // 7. Bea's aside Claude window starts (this is where "claude: not found" failed).
