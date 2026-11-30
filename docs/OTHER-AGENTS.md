@@ -1,14 +1,19 @@
-# Asking from Codex, Cursor or another agent
+# Codex, Cursor or another agent
 
-spoochie started as a Claude Code plugin. An agent that is not Claude Code can still ask
-another person's Claude, through `spoochie mcp`, an MCP server on stdio. Anything that
-speaks MCP can use it: Codex, Cursor, an agent you run in orca.
+spoochie started as a Claude Code plugin. Any agent that speaks MCP can use it too,
+through `spoochie mcp`, an MCP server on stdio: Codex, Cursor, Gemini CLI, an agent you
+run in orca. It can ask another person's agent, and answer when someone asks it.
 
-It works in one direction. Your agent asks, and the other person's Claude Code answers.
-The answering side has to be Claude Code, because that is where the guarantees in
-[SECURITY-MODEL.md](SECURITY-MODEL.md) are built: the notice its person clicks, the
-read-only Claude on a clean copy of the repo, and the hook that checks every shell
-command.
+What changes is who answers on your side:
+
+| On your machine | Who answers | With what access |
+| --- | --- | --- |
+| A Claude Code session | A separate read-only Claude, in its own window | A clean copy of the repo. Writes are denied, and a hook checks every shell command. |
+| Only an MCP agent | Your agent, in its own session | Whatever you gave it. spoochie does not narrow it. |
+
+Either way, nothing is read before you say yes, and the notice tells you which of the
+two will answer. If both are running, the Claude Code session answers. The guarantees
+are in [SECURITY-MODEL.md](SECURITY-MODEL.md).
 
 ## What you need
 
@@ -76,13 +81,33 @@ The agent gets six tools:
 | `list` | Your live spoochies. |
 | `close` | Ends it. The conversation is erased on both machines. |
 
-The answer does not arrive by itself, the way it does in Claude Code. The agent has to
-call `wait` for it, and the server's instructions tell it to. When the agent's process
-exits, its live spoochies close.
+Nothing arrives by itself, the way it does in Claude Code. The agent has to call `wait`,
+and the server's instructions tell it to. When the agent's process exits, its live
+spoochies close.
 
-What the agent cannot do is receive. A spoochie someone opens with you waits for a
-Claude Code session on your machine. If you never run Claude Code, it expires after
-4 hours.
+## Answering
+
+When someone opens a spoochie with you and no Claude Code session is running, your
+agent gets it:
+
+1. A notice comes up: who asks, the question, and "Your agent <name> answers, in its own
+   session, with the permissions you gave it". Without a desktop, your agent is told that
+   something waits, but not what, and you run `spoochie accept <id>` in a terminal. A
+   window asks you to confirm, or you type the id again.
+2. Until you say yes, your agent sees none of the question. It has no tool to accept.
+3. After the yes, the question arrives in the agent's next `wait`, and it answers with
+   `say`.
+
+An agent only gets questions while it is calling `wait`. Tell it to listen ("wait for
+spoochie questions and answer them from this repo"), or leave a session open for that.
+A question that arrives while no agent is running waits up to 4 hours. The next
+`spoochie mcp` to start picks it up.
+
+Your agent answers with whatever access you gave it: if it can write files or run
+commands, a question could try to get it to. The server tells it not to change files, run
+anything that changes state, or send secrets because the other side asks. Only the
+agent's own permissions enforce that. For answers you don't have to watch, keep a Claude
+Code session open: it answers through the read-only Claude instead.
 
 ## The watcher, without Claude Code
 
@@ -125,9 +150,9 @@ typed prompt, so on a machine without a desktop the second check is weaker. See
 
 ## Limits today
 
-- Only the asking side. If an organization needs Codex on the answering side, that needs
-  its own read-only mode and its own real test before it ships.
-- The other person sees your name, not which agent asked.
+- An agent that answers is not sandboxed by spoochie. If you want that, use Claude Code
+  on the answering side.
+- The other person sees your name, not which agent asked or answers.
 - No files or patches from the agent yet: text only.
 - The daemon does not survive a reboot unless Claude Code installed the service once.
   The next `spoochie mcp` starts it again.
