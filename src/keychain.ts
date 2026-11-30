@@ -38,7 +38,9 @@ export function backend(): Backend | null {
   // here wrote into the real person's keychain (0.10 webhook test, 2026-10-10).
   if (process.env.SPOOCHIE_KEYCHAIN_OFF === "1") return null;
   if (process.platform === "darwin") return runs("security", ["-h"]) ? "security" : null;
-  if (process.platform === "linux") return runs("secret-tool", ["--version"]) ? "secret-tool" : null;
+  // On PATH, not run: secret-tool has no --version, it prints its usage and exits 2,
+  // so asking it for one said "no keychain" on every Linux machine (CI, 2026-11-30).
+  if (process.platform === "linux") return Bun.which("secret-tool", { PATH: process.env.PATH ?? "" }) ? "secret-tool" : null;
   return null;
 }
 
