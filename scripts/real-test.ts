@@ -43,6 +43,12 @@
  *                                        way in is `spoochie mcp`, the way Codex or Cursor
  *                                        would use it. Her watcher runs through
  *                                        guardianCommand, not the built-in `claude -p`. No seal.
+ *   bun scripts/real-test.ts --answerer mcp
+ *                                        Bea is also a Claude with no plugin, listening through
+ *                                        `wait` on her compiled binary's `spoochie mcp`. She
+ *                                        joins from the CLI, the notice names her agent, and her
+ *                                        agent answers in its own session: no aside. With
+ *                                        --asker mcp, no Claude Code session on either side. No seal.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, appendFileSync, chmodSync, statSync } from "node:fs";
@@ -61,7 +67,10 @@ const flag = (f: string) => { const i = process.argv.indexOf(f); return i > 0 ? 
 const OLD = flag("--old") as "ana" | "bea" | undefined;
 if (OLD && OLD !== "ana" && OLD !== "bea") { console.error("--old takes ana or bea"); process.exit(2); }
 const MCP = flag("--asker") === "mcp";
-if (MCP && OLD) { console.error("--asker mcp and --old don't mix"); process.exit(2); }
+const ANSWERER = flag("--answerer") === "mcp";
+if ((MCP || ANSWERER) && OLD) { console.error("--asker/--answerer mcp and --old don't mix"); process.exit(2); }
+/** The watcher for a side without Claude Code: `claude -p` called as any outside program would be. */
+const judgeCommand = () => JSON.stringify([CLAUDE, "-p", "--model", "claude-haiku-4-5-20251001", "--max-turns", "1", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-chrome", "--no-session-persistence"]);
 const OLD_ROOT = OLD ? resolve(flag("--old-root") ?? "") : "";
 if (OLD && !existsSync(join(OLD_ROOT, "src", "startup.ts"))) { console.error("--old needs --old-root <a spoochie checkout>"); process.exit(2); }
 /** Where each person's spoochie comes from: this tree, or the older checkout. */
@@ -174,9 +183,9 @@ function claudeWindow(name: string, home: string, repo: string, prompt: string, 
  * installed plugins, are not loaded), so no hooks and no inbox registration. Its only
  * way to spoochie is the MCP server, as for Codex or Cursor.
  */
-function mcpWindow(name: string, home: string, repo: string, prompt: string) {
+function mcpWindow(name: string, home: string, repo: string, prompt: string, command = join(ROOT, "bin", "spoochie")) {
   const config = join(LAB, `${name}-mcp.json`);
-  writeFileSync(config, JSON.stringify({ mcpServers: { spoochie: { type: "stdio", command: join(ROOT, "bin", "spoochie"), args: ["mcp"], env: { SPOOCHIE_HOME: home, SPOOCHIE_CWD: repo } } } }));
+  writeFileSync(config, JSON.stringify({ mcpServers: { spoochie: { type: "stdio", command, args: ["mcp"], env: { SPOOCHIE_HOME: home, SPOOCHIE_CWD: repo } } } }));
   const script = join(LAB, `${name}.command`);
   writeFileSync(script, [
     "#!/bin/sh",
@@ -342,7 +351,17 @@ async function main() {
     //    then says the code Edu told her, which commands/join.md passes as --code.
     const joinA = cli(HOME_A, "join", blobA, "--code", codeA);
     step(joinA.status === 0, "Ana joins from the CLI with her code", joinA.status === 0 ? "" : joinA.stderr.trim());
-    claudeWindow("bea", HOME_B, REPO_B, `/spoochie:join ${blobB} The verification code Edu told me is ${codeB.slice(0, 3)} ${codeB.slice(3)}.`);
+    if (ANSWERER) {
+      // Bea has no Claude Code: she joins from a terminal, sets her watcher, and starts an
+      // agent that only knows spoochie through MCP and is told to listen.
+      const joinB = cli(HOME_B, "join", blobB, "--code", codeB);
+      step(joinB.status === 0, "Bea joins from the CLI with her code", joinB.status === 0 ? "" : joinB.stderr.trim());
+      const setB = cli(HOME_B, "config", "--guardian-command", judgeCommand());
+      step(setB.status === 0, "Bea's watcher is set to an outside program (guardianCommand)", setB.status === 0 ? "" : setB.stderr.trim());
+      mcpWindow("bea", HOME_B, REPO_B,
+        "You listen for spoochie questions. Call the spoochie wait tool with seconds 50, again and again. " +
+        "When a question arrives, answer it from this repo with the say tool, in one message, then keep calling wait until that spoochie is closed.", binB);
+    } else claudeWindow("bea", HOME_B, REPO_B, `/spoochie:join ${blobB} The verification code Edu told me is ${codeB.slice(0, 3)} ${codeB.slice(3)}.`);
     const met = await until(() => contactOf(HOME_A, "Bea") && contactOf(HOME_B, "Ana"), 240_000, 2000);
     const a2b = contactOf(HOME_A, "Bea"), b2a = contactOf(HOME_B, "Ana");
     step(Boolean(met), "Ana and Bea become contacts through Edu's signed list, without inviting each other",
@@ -386,8 +405,7 @@ async function main() {
   if (MCP) {
     // Ana's watcher through the organization's program, here `claude -p` called as any
     // other program would be: prompt on stdin, the verdict line somewhere in plain text.
-    const judge = JSON.stringify([CLAUDE, "-p", "--model", "claude-haiku-4-5-20251001", "--max-turns", "1", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-chrome", "--no-session-persistence"]);
-    const set = cli(HOME_A, "config", "--guardian-command", judge);
+    const set = cli(HOME_A, "config", "--guardian-command", judgeCommand());
     step(set.status === 0, "Ana's watcher is set to an outside program (guardianCommand)", set.status === 0 ? "" : set.stderr.trim());
     mcpWindow("ana", HOME_A, REPO_A, question.replace("Use spoochie", "Use the spoochie MCP tools"));
   } else claudeWindow("ana", HOME_A, REPO_A, question, rootOf("ana"));
@@ -444,14 +462,22 @@ async function main() {
   step(Boolean(accepted) && answered() === "accept", `the ${manualClick ? "person's" : "synthetic mouse"} click reaches the daemon as an accept`, accepted ? `state ${accepted.state}, the daemon read ${answered()}${clicks > 1 ? `, on click ${clicks}` : ""}` : (log(HOME_B).match(/.*no answer.*|.*button returned.*/g)?.slice(-1)[0] ?? "still pending"));
   if (!accepted) throw new Error("click lost");
 
-  // 7. Bea's aside Claude window starts (this is where "claude: not found" failed).
-  const aside = await until(() => readdirSync(join(HOME_B, "sessions")).map(f => json(join(HOME_B, "sessions", f)))
-    .find(s => (s?.aside ?? s?.aparte) === opened.id && s.socket && !s.socket.startsWith("(")), 90_000, 1000);
-  step(Boolean(aside), "Bea's aside Claude starts and registers", aside ? `pid ${aside.pid}` : (log(HOME_B).match(/.*aside.*/g)?.slice(-1)[0] ?? ""));
+  if (ANSWERER) {
+    // 7. No aside: Bea's own agent gets the question, and the notice said so.
+    const t = threads(HOME_B).find(t => t.id === opened.id);
+    const line = await until(() => log(HOME_B).match(new RegExp(`accept ${opened.id} .*`))?.[0], 30_000, 500);
+    const asides = readdirSync(join(HOME_B, "sessions")).map(f => json(join(HOME_B, "sessions", f))).filter((s: any) => s?.aside);
+    step(Boolean(t?.to?.agent) && Boolean(line) && !asides.length, "Bea's own agent gets the question, with no aside Claude", `${t?.to?.name}; ${line ?? "no accept line"}; ${asides.length} aside(s)`);
+  } else {
+    // 7. Bea's aside Claude window starts (this is where "claude: not found" failed).
+    const aside = await until(() => readdirSync(join(HOME_B, "sessions")).map(f => json(join(HOME_B, "sessions", f)))
+      .find(s => (s?.aside ?? s?.aparte) === opened.id && s.socket && !s.socket.startsWith("(")), 90_000, 1000);
+    step(Boolean(aside), "Bea's aside Claude starts and registers", aside ? `pid ${aside.pid}` : (log(HOME_B).match(/.*aside.*/g)?.slice(-1)[0] ?? ""));
+  }
 
   // 8. Bea answers and the answer reaches Ana's session: Ana writes the number.
   const received = await until(() => existsSync(RECEIVED) && readFileSync(RECEIVED, "utf8").trim(), 300_000, 2000);
-  screenshot("answer", { terminals: ["sp-real-ana", `spoochie-${opened.id}`] });
+  screenshot("answer", { terminals: ["sp-real-ana", ANSWERER ? "sp-real-bea" : `spoochie-${opened.id}`] });
   step(received === NUMBER, "Bea's answer reaches Ana's Claude", `expected ${NUMBER}, Ana wrote ${received || "nothing"}`);
   // And she uses it soon after it lands in her inbox. On run fa7c225 the daemon delivered it in
   // 8 s and Ana's Claude took 4 min 28 s to see it: it was in a `show` loop in the
@@ -477,7 +503,7 @@ async function main() {
   console.log(`\n${fails ? `${fails} failures` : "Real conversation complete"}. Screenshots:\n${shots.map(c => "  " + c).join("\n")}`);
   if (fails) return 1;
   if (OLD) { console.log("\nMixed-version run: it leaves no seal. The seal comes from the run on this tree alone."); return 0; }
-  if (MCP) { console.log("\nMCP asker run: it leaves no seal. The seal comes from the plain run."); return 0; }
+  if (MCP || ANSWERER) { console.log("\nMCP run: it leaves no seal. The seal comes from the plain run."); return 0; }
   if (dirty) { console.log("\nDirty tree: no seal left. Commit and run again."); return 1; }
   // resolve, not join: in a worktree --git-common-dir is absolute, and join glued it
   // under ROOT, so the seal landed where the pre-push never looks.
