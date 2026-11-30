@@ -16,6 +16,10 @@ export type SessionRecord = {
   /** Last time the person typed in that session (the record's mtime, which the
    *  UserPromptSubmit hook touches). It is what says "the terminal I am working in". */
   activeAt?: number;
+  /** "mcp": an agent that is not Claude Code (Codex, Cursor, anything that speaks MCP),
+   *  connected through `spoochie mcp`. It has no inbox socket: the daemon keeps its turns
+   *  until it asks for them. It can open spoochies and talk in them, never receive one. */
+  kind?: "mcp";
 };
 
 /** The id ends up as a file name. When the hook brings no session_id the socket path
@@ -67,8 +71,9 @@ export function liveSessions(): SessionRecord[] {
     if (loosePermissions(p)) { console.error(`spoochie: ignoring ${f}, its permissions are open (chmod 600)`); continue; }
     let rec: SessionRecord;
     try { rec = fromOlderRecord(JSON.parse(readFileSync(p, "utf8"))); } catch { continue; }
-    // An aside Claude receives through stdin from the daemon: it has no socket to check.
-    if (!alive(rec.pid) || (!rec.aside && !existsSync(rec.socket))) { try { unlinkSync(p); } catch {} continue; }
+    // An aside Claude receives through stdin from the daemon, and an MCP agent asks the
+    // daemon for its turns: neither has a socket to check.
+    if (!alive(rec.pid) || (!rec.aside && rec.kind !== "mcp" && !existsSync(rec.socket))) { try { unlinkSync(p); } catch {} continue; }
     try { rec.activeAt = Math.max(rec.startedAt, statSync(p).mtimeMs); } catch { rec.activeAt = rec.startedAt; }
     out.push(rec);
   }

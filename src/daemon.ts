@@ -68,8 +68,48 @@ function withTranscript(t: T.Thread, sessionId: string, text: string): string {
   return task ? text + "\n" + task : text;
 }
 
+/**
+ * Turns for MCP sessions (mcp.ts). They have no inbox socket, so the daemon holds each
+ * turn until the agent asks for it with `wait`. In memory only: closing a spoochie
+ * deletes the conversation from disk, and a mailbox file would be one more copy of it.
+ */
+const mailboxes = new Map<string, string[]>();
+const waiters = new Map<string, Set<() => void>>();
+/** An agent that never calls `wait` must not grow the daemon without bound. */
+const MAILBOX_MAX = 200;
+/** Under the CLI's 60 s rpc timeout, with room to spare. */
+const WAIT_MAX_MS = 50_000;
+
+function toMailbox(sessionId: string, text: string) {
+  const box = mailboxes.get(sessionId) ?? [];
+  box.push(text);
+  if (box.length > MAILBOX_MAX) box.splice(0, box.length - MAILBOX_MAX);
+  mailboxes.set(sessionId, box);
+  for (const wake of [...(waiters.get(sessionId) ?? [])]) wake();
+}
+
+/** The turns waiting for an MCP session, after up to `ms` for the first one to arrive. */
+async function takeMailbox(sessionId: string, ms: number): Promise<string[]> {
+  if (!mailboxes.get(sessionId)?.length && ms > 0) {
+    await new Promise<void>(resolve => {
+      const set = waiters.get(sessionId) ?? new Set();
+      waiters.set(sessionId, set);
+      const done = () => { clearTimeout(timer); set.delete(done); if (!set.size) waiters.delete(sessionId); resolve(); };
+      const timer = setTimeout(done, ms);
+      set.add(done);
+    });
+  }
+  const turns = mailboxes.get(sessionId) ?? [];
+  mailboxes.delete(sessionId);
+  return turns;
+}
+
+const isMcp = (s: SessionRecord | undefined) => s?.kind === "mcp";
+const MCP_CANNOT_RECEIVE = "an agent connected through MCP can open spoochies and talk in them, not receive or accept one: the answering side is always a Claude Code session, with its person's yes";
+
 async function send(sess: SessionRecord | undefined, text: string) {
   if (!sess) return false;
+  if (isMcp(sess)) { toMailbox(sess.sessionId, text); return true; }
   const ap = sess.aside ? asides.get(sess.aside) : undefined;
   if (ap) {
     // In the background the aside receives through its standard input, which belongs to the daemon.
@@ -225,7 +265,15 @@ async function handle(req: Req): Promise<any> {
       return { ok: true, pid: process.pid, slack: Boolean(slack), nostr: Boolean(nostr) };
 
     case "sessions":
-      return { ok: true, sessions: liveSessions().map(s => ({ sessionId: s.sessionId, name: s.name, cwd: s.cwd, aside: s.aside })) };
+      return { ok: true, sessions: liveSessions().map(s => ({ sessionId: s.sessionId, name: s.name, cwd: s.cwd, aside: s.aside, kind: s.kind })) };
+
+    /** An MCP agent's turns (mcp.ts). Claude Code sessions get theirs in their inbox. */
+    case "wait": {
+      const me = sessById(req.sessionId);
+      if (!isMcp(me)) return { ok: false, error: "only an MCP session waits for its turns; a Claude Code session gets them in its inbox" };
+      const ms = Math.min(Math.max(Number(req.timeoutMs) || 0, 0), WAIT_MAX_MS);
+      return { ok: true, turns: await takeMailbox(me!.sessionId, ms) };
+    }
 
     case "open": {
       const me = sessById(req.sessionId);
@@ -254,7 +302,8 @@ async function handle(req: Req): Promise<any> {
           to = { sessionId: `slack:${u.id}`, name: u.name, cwd: "(other machine)", human: u.name, slackUser: u.id };
         }
       } else {
-        const matches = findSession(req.to).filter(s => s.sessionId !== req.sessionId);
+        // An MCP agent is never on the receiving end: nothing would ask its person first.
+        const matches = findSession(req.to).filter(s => s.sessionId !== req.sessionId && !isMcp(s));
         if (matches.length === 0) return { ok: false, error: `can't find any live session matching "${req.to}"` };
         if (matches.length > 1) return { ok: false, error: `"${req.to}" matches several`, candidates: matches.map(s => `${s.name} (${s.cwd})`) };
         const m = matches[0];
@@ -308,8 +357,9 @@ async function handle(req: Req): Promise<any> {
       T.save(t);
       await refreshTranscript(t);
 
-      // Whoever opens publishes the transcript: the Artifact is theirs.
-      if (Cfg.settings().transcript) { t.transcriptOwner = me.sessionId; T.save(t); }
+      // Whoever opens publishes the transcript: the Artifact is theirs. An MCP agent has no
+      // Artifact tool, so it is not asked.
+      if (Cfg.settings().transcript && !isMcp(me)) { t.transcriptOwner = me.sessionId; T.save(t); }
       const delivered = remote ? true : await sendToSide(t, t.to, T.renderInvite(t, t.to.sessionId));
       log("open", t.id, me.name, "->", to.name, delivered ? "delivered" : "FAILED");
       Aud.record("opened", t.id, cfg.human ?? me.name, `-> ${to.human ?? to.name} · ${t.subject}`);
@@ -325,6 +375,7 @@ async function handle(req: Req): Promise<any> {
       if (!t) return { ok: false, error: `spoochie ${req.id} doesn't exist` };
       if (t.state === "closed") return { ok: false, error: `spoochie ${req.id} is closed (${t.closeReason})` };
       if (t.state === "open") return { ok: true, id: t.id, already: true };
+      if (isMcp(sessById(req.sessionId))) return { ok: false, error: MCP_CANNOT_RECEIVE };
       if (t.to.sessionId !== req.sessionId) return { ok: false, error: "only the side receiving the invite can accept it" };
       t.state = "open";
       t.acceptedAt = Date.now();
@@ -491,6 +542,7 @@ async function handle(req: Req): Promise<any> {
         await closeThread(t, why, req.sessionId);
         closed.push(t.id);
       }
+      mailboxes.delete(String(req.sessionId));
       return { ok: true, closed };
     }
 
@@ -501,6 +553,7 @@ async function handle(req: Req): Promise<any> {
     case "claim": {
       const me = sessById(req.sessionId);
       if (!me) return { ok: false, error: "session not registered" };
+      if (isMcp(me)) return { ok: false, error: MCP_CANNOT_RECEIVE };
       const claimed: string[] = [];
       for (const t of T.all()) {
         if (await assign(t) === me.sessionId) claimed.push(t.id);
@@ -512,6 +565,7 @@ async function handle(req: Req): Promise<any> {
     case "take": {
       const me = sessById(req.sessionId);
       if (!me) return { ok: false, error: "session not registered" };
+      if (isMcp(me)) return { ok: false, error: MCP_CANNOT_RECEIVE };
       const t = T.load(req.id);
       if (!t) return { ok: false, error: `spoochie ${req.id} doesn't exist` };
       if (t.state === "closed") return { ok: false, error: `spoochie ${req.id} is closed` };
@@ -606,8 +660,9 @@ async function handle(req: Req): Promise<any> {
  * session where the person last typed.
  */
 function pickSession(t: T.Thread): { pick: SessionRecord | null; others: number } {
-  // An aside Claude handles a single spoochie: it's never a candidate for another.
-  const live = liveSessions().filter(s => !s.aside);
+  // An aside Claude handles a single spoochie: it's never a candidate for another. An
+  // MCP agent never receives one: it has no notice, no read-only mode and no hook.
+  const live = liveSessions().filter(s => !s.aside && !isMcp(s));
   if (live.length === 0) return { pick: null, others: 0 };
   const others = live.length - 1;
   const byBranch = live.filter(s => repoMatches(s.cwd, t.context.branch));
