@@ -89,8 +89,9 @@ this repo's releases and checks it against `SHA256SUMS`. `join` ends with
 `spoochie selftest`, which prints `All good` or the step that failed.
 
 From then on you talk to your Claude in plain words: "open a spoochie with Bob about the
-modal". Codex, Cursor or another MCP agent can ask too, through `spoochie mcp`: see
-[docs/OTHER-AGENTS.md](docs/OTHER-AGENTS.md). The answering side is always Claude Code.
+modal". Codex, Cursor or another MCP agent can ask and answer too, through
+`spoochie mcp`. Without Claude Code your agent answers with its own permissions, not
+through the read-only Claude: see [docs/OTHER-AGENTS.md](docs/OTHER-AGENTS.md).
 
 You can reach whoever invited you and whoever you invited. A group widens that:
 `spoochie group create team` and `spoochie invite --group team ...` make everyone in it a

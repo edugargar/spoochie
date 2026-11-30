@@ -83,7 +83,7 @@ const USAGE = `spoochie - a tunnel between Claude Code sessions of different peo
                 What was said there was erased on close and does not come back.
       target: a local session name, or @person from your contacts for another machine
   spoochie mcp                               an MCP server on stdio, for an agent that is not Claude Code
-                                             (Codex, Cursor...): it can ask, never receive. docs/OTHER-AGENTS.md
+                                             (Codex, Cursor...): it asks, and answers when no Claude Code session runs. docs/OTHER-AGENTS.md
   spoochie take <id>                         keep a spoochie when you have several sessions
   spoochie accept <id>                       RUN BY THE RECEIVING HUMAN, not their Claude
   spoochie say <id> "<text>" [--files a,b]

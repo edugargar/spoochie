@@ -42,19 +42,35 @@ Not in a policy document: built, each with its test.
 
 ## Agents that are not Claude Code
 
-`spoochie mcp` lets Codex, Cursor or any MCP agent ask
-([OTHER-AGENTS.md](OTHER-AGENTS.md)). It changes nothing on the answering side, because
-an MCP agent never answers. The daemon never routes an incoming spoochie to it, and it
-cannot accept, take or claim one. Those rules are enforced in the daemon and tested in
-`tests/mcp-sessions.test.ts`. The answering side is always a Claude Code session, with
-everything above.
+`spoochie mcp` lets Codex, Cursor or any MCP agent ask and answer
+([OTHER-AGENTS.md](OTHER-AGENTS.md)).
 
-On the asking side, three things are different:
+**When an agent answers, the read-only guarantee is gone.** The daemon routes an incoming
+spoochie to an agent only when no Claude Code session is live on that machine. What still
+holds:
+- the contact list
+- the person's yes, before which the agent sees no word of the question
+- signatures and encryption
+- the fence
+- the watcher
+
+What no longer holds:
+- the clean copy
+- the denied writes
+- the shell hook
+
+The agent answers with whatever permissions its person gave it. The notice says so in
+place of "A read-only Claude answers", so the yes is given knowing it. The agent has no
+tool to accept. `spoochie accept` outside Claude Code asks through a system window, or
+for the id typed again without a desktop. Tested in `tests/mcp-sessions.test.ts`,
+`tests/accept-terminal.test.ts` and `tests/notice-agent.test.ts`.
+
+With an MCP agent, whether it asks or answers, three more things are different:
 
 - **The watcher may be another program.** Without `claude`, `guardianCommand` names one.
   If it is not set, or gives no usable answer, every message is held. Nothing fails open.
-- **Releasing takes the person.** The agent has no tool to release, and `spoochie
-  release` outside Claude Code asks through a system window whose default button keeps
+- **Releasing and accepting take the person.** The agent has no tool for either, and
+  `spoochie release` or `accept` outside Claude Code asks through a system window whose default button keeps
   the message held. Without a desktop it asks for the id typed again in a terminal. That
   is weaker: an agent that drives a pseudo-terminal can type it. On such a machine, the
   agent's own sandbox and approval settings are what stop it from running the command.
