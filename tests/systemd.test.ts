@@ -44,6 +44,9 @@ test.if(process.platform === "linux" && analyze)("systemd-analyze accepts the un
   const file = join(dir, "spoochie.service");
   writeFileSync(file, wantedUnit([process.execPath, "run", "/tmp/with space/daemon.ts"], "/opt/100%/bin"));
   const r = Bun.spawnSync(["systemd-analyze", "verify", file]);
-  expect(r.stderr.toString()).toBe("");
+  // verify also loads the machine's own units and warns about them (on the CI runner,
+  // xfs_scrub and walinuxagent use the removed CPUAccounting=). Only lines about ours count.
+  const ours = r.stderr.toString().split("\n").filter(l => l.includes(dir));
+  expect(ours).toEqual([]);
   expect(r.exitCode).toBe(0);
 });
