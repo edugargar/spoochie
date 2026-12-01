@@ -114,3 +114,17 @@ test("a roster sent as kind \"group\", and a hello sent as kind \"hello\", are t
   expect(hellos).toEqual([ana.pk]);
   b.close();
 });
+
+test("the log says which relay refused a publish and why, even when another one took it", async () => {
+  const edu = keys(), kim = keys();
+  const pool: Pool = {
+    publish: relays => relays.map(u => u === "wss://kim" ? Promise.reject(new Error("Policy violated and pubkey is not in our web of trust.")) : Promise.resolve()),
+    subscribe: () => ({ close() {} }),
+  };
+  const { b, got } = bridge(edu, pool);
+  expect(await b.sendRoster(kim.pk, ["wss://kim", "wss://other"], roster(edu.pk))).toBe(true);
+  await sleep(10);
+  const line = got.logs.map(l => l.join(" ")).find(l => l.includes("publish"));
+  expect(line).toContain("2/3 relays took it");
+  expect(line).toContain("kim: Policy violated and pubkey is not in our web of trust.");
+});
