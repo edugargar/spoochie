@@ -64,7 +64,7 @@ Set with `spoochie config --<key> on|off` unless noted. The defaults are what a 
 | `transcript` | off | `--transcript` | Publish the transcript as an Artifact on open and on every turn. |
 | `eraseOnClose` | on | `--erase` | Closing deletes the conversation locally, and on Slack whatever the bot posted. |
 | `transport` | `nostr` | `--transport nostr\|slack` | How threads travel with a contact who has a Nostr key. |
-| `nostr.relays` | six public relays | `spoochie nostr --relays wss://a,wss://b` | Where you read and publish. The organization policy overrides it. |
+| `nostr.relays` | seven public relays | `spoochie nostr --relays wss://a,wss://b` | Where you read and publish. The organization policy overrides it. |
 | `notices.slackWebhook` | none | `spoochie slack webhook <url>` | Your own incoming webhook. It posts a line when a spoochie reaches you. No bot token needed. |
 | `slack.*` | none | `spoochie setup` | Optional Slack bot transport. See [USAGE.md](USAGE.md). |
 

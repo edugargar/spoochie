@@ -229,9 +229,11 @@ and resends the current one to each member at most once a day, for anyone who wa
 offline longer than the relays keep an envelope.
 
 Size, measured: a roster of 100 members with three relays each is 28 KB of JSON and a
-66 KB wrap; with the six default relays each (0.10), 31 KB and a 77 KB wrap. nos.lol,
-offchain.pub and nostr.bitcoiner.social take 128 KB per event, which a roster passes at
-about 200 members with three relays each. A member entry carries at most 8 relays.
+66 KB wrap; with the seven default relays each (0.11), 33 KB and a 75 KB wrap. A roster
+passes 128 KB per event at about 200 members with three relays each. A member entry
+carries at most 8 relays. On 2026-12-01 offchain.pub and nostr.bitcoiner.social refused
+any event over about 4.4 KB from a key outside their web of trust, which a roster of three
+already is; relay.nos.social took 130 KB.
 
 ## Transports
 

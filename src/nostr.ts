@@ -15,7 +15,7 @@
  * Who can talk to me: only someone in my contacts with their key (the invite carries it).
  * An envelope from an unknown key is ignored without opening the tunnel.
  *
- * Relays are whichever each person picks; by default six public free ones. Writes go
+ * Relays are whichever each person picks; by default seven public free ones. Writes go
  * to the recipient's relays and mine, reads come from mine.
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, rmdirSync, statSync } from "node:fs";
@@ -32,17 +32,22 @@ import { MAX_BYTES, SPOOL } from "./files.ts";
 import { VERSION } from "./version.ts";
 import type { Roster } from "./groups.ts";
 
-/** Six relays from six operators. A spoochie goes through as long as one relay that both
+/** Seven relays from seven operators. A spoochie goes through as long as one relay that both
  *  sides use takes the event, and the first three once refused every publish at the same
  *  time. The first three stay: a 0.10 install listens only on them, and every publish goes
- *  to the other side's relays plus mine, so old and new installs still meet. Each of the
- *  six takes events of at least 128 KB, which is what a full roster needs (groups.ts). */
+ *  to the other side's relays plus mine, so old and new installs still meet. A full roster
+ *  needs events of at least 128 KB (groups.ts), and not every relay takes them from anyone. */
 /** How many times a join sends its hello before saying the inviter's relays did not take it. */
 const HELLO_TRIES = 4;
 
 export const DEFAULT_RELAYS = [
   "wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net",
   "wss://offchain.pub", "wss://relay.snort.social", "wss://nostr.bitcoiner.social",
+  // On 2026-12-01 offchain.pub and nostr.bitcoiner.social refused any event over about
+  // 4.4 KB from a key outside their web of trust, a three-member roster among them, and
+  // damus took gift wraps without returning them. Of 24 public relays probed that day,
+  // relay.nos.social was the one that stored and returned a 130 KB gift wrap.
+  "wss://relay.nos.social",
 ];
 const RUMOR = 14, SEAL = 13, WRAP = 1059, DELETION = 5;
 /** NIP-59 fakes created_at up to two days back: subscriptions have to look from before that. */
@@ -64,7 +69,7 @@ export function pkOf(npubOrHex: string): string | null {
   try { const d = nip19.decode(npubOrHex); return d.type === "npub" ? (d.data as string) : null; } catch { return null; }
 }
 /** The relays assumed for someone whose own are unknown: the organization's, if its
- *  policy sets them, or the six public ones. */
+ *  policy sets them, or the seven public ones. */
 export const fallbackRelays = (): string[] => policy().relays ?? DEFAULT_RELAYS;
 /** Where I read and publish. An organization's relays win over the person's own choice. */
 export const myRelays = (c: Cfg.Config): string[] => policy().relays ?? (c.nostr?.relays?.length ? c.nostr.relays : DEFAULT_RELAYS);
