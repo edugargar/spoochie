@@ -476,7 +476,12 @@ async function handle(req: Req): Promise<any> {
           if (ok) await bridge(tt)?.thinkingOn(tt, peer.human ?? peer.name);
           if (!ok) {
             const me = sessById(T.mySide(tt, req.sessionId).sessionId);
-            if (me) await send(me, `[spoochie ${tt.id}] your message did NOT go out ${tt.transport === "nostr" ? "over Nostr" : "to Slack"}. Don't assume they've read it.`);
+            // Which message, and what the relays said. Two failures in a row used to send the
+            // same line twice, and Claude Code drops a message identical to the previous one,
+            // so the second failure was never seen.
+            const why = tt.transport === "nostr" ? nostr?.whyNot(tt.id) : undefined;
+            const what = `your message of ${new Date(mm.at).toISOString().slice(11, 19)} UTC ("${mm.text.slice(0, 60).replace(/\s+/g, " ")}${mm.text.length > 60 ? "..." : ""}")`;
+            if (me) await send(me, `[spoochie ${tt.id}] ${what} did NOT go out${tt.transport === "nostr" ? ": none of the relays ${peer.human ?? peer.name} reads took it" : " to Slack"}.${why ? ` The relays said: ${why}.` : ""} Don't assume they've read it. Try again in a minute with the same spoochie say, or tell your human.`);
           }
         });
         const result = await Promise.race([sent, new Promise<null>(r => setTimeout(() => r(null), 8_000))]);
