@@ -509,3 +509,23 @@ test("chunks half received under 0.10's spool names are finished under the new o
   expect(existsSync(join(SPOOL, "sp10", ".partes"))).toBe(false);
   expect(existsSync(join(SPOOL, "sp10", ".listos.json"))).toBe(false);
 });
+
+test("a send that no relay of theirs takes says what each relay answered", async () => {
+  const a = keys(), b = keys();
+  // One relay refuses, the other never answers: what 2026-12-01 looked like.
+  const pool: Pool = {
+    publish: (relays) => relays.map(r => r.includes("refuser")
+      ? Promise.reject(new Error("blocked: pubkey is not in our web of trust"))
+      : new Promise(() => {})),
+    subscribe: () => ({ close() {} }),
+  };
+  const logLines: string[] = [];
+  const A = new NostrBridge(a.sk, a.pk, ["wss://mine"], { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: (...x) => { logLines.push(x.join(" ")); } }, pool, { publishWaitMs: 200 });
+  const t: T.Thread = { id: "nrf", subject: "s", from: { sessionId: "A1", name: "a", cwd: "/a" }, to: { sessionId: `nostr:${b.pk}`, name: "Bea", cwd: "(other)" }, state: "open", createdAt: 1, lastActivityAt: 1, context: {}, transport: "nostr", nostr: { peer: b.pk, relays: ["wss://refuser.example", "wss://silent.example"], sent: [] }, messages: [] };
+  T.save(t);
+  expect(await A.post(t, "hello")).toBe(false);
+  const why = A.whyNot("nrf")!;
+  expect(why).toContain("refuser.example: blocked: pubkey is not in our web of trust");
+  expect(why).toContain("silent.example: no answer in 0.2 s");
+  expect(logLines.some(l => l.includes("none of the other side's relays took it") && l.includes("refuser.example"))).toBe(true);
+});

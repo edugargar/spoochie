@@ -257,6 +257,10 @@ export class NostrBridge {
   private closed = false;
   private refreshMs: number;
   private publishWaitMs: number;
+  /** Why the last send on each thread did not go out, for the notice the sender gets. */
+  private failures = new Map<string, string>();
+  /** Why the last send on this thread did not go out, in the relays' own words. */
+  whyNot(id: string): string | undefined { return this.failures.get(id); }
   private retryGapMs: number;
   /** Where my relays come from, read again on every refresh. Set by `fromConfig`, so an
    *  organization policy that changes its relays reaches a running daemon within one
@@ -520,10 +524,13 @@ export class NostrBridge {
   private async send(t: T.Thread, envelope: Envelope, text: string): Promise<boolean> {
     if (!t.nostr) return false;
     const { wrap, wsk } = wrapEnvelope(this.sk, t.nostr.peer, envelope, text);
-    if (!(await this.deliver(t.nostr.relays, wrap, false))) {
-      this.cb.log("nostr", "none of the other side's relays took it", t.nostr.relays.join(" "));
+    const report: string[] = [];
+    if (!(await this.deliver(t.nostr.relays, wrap, false, report))) {
+      this.cb.log("nostr", "none of the other side's relays took it", t.nostr.relays.join(" "), "|", report.join(" | "));
+      this.failures.set(t.id, report.join("; ") || "no relay answered");
       return false;
     }
+    this.failures.delete(t.id);
     const fresh = T.load(t.id) ?? t;
     fresh.nostr = { ...(fresh.nostr ?? t.nostr), sent: [...(fresh.nostr?.sent ?? []), { id: wrap.id, wsk }] };
     T.save(fresh);
@@ -611,7 +618,7 @@ export class NostrBridge {
    * to `publishWaitMs`, so the other publishes are not cut off. The daemon's pool stays
    * open, so a send returns at the first of their relays that takes it.
    */
-  private async deliver(theirs: string[], wrap: Event, waitAll: boolean): Promise<boolean> {
+  private async deliver(theirs: string[], wrap: Event, waitAll: boolean, report: string[] = []): Promise<boolean> {
     const targets = [...new Set([...theirs, ...this.relays])];
     const counts = new Set(theirs.length ? theirs : targets);
     let delivered = false;
@@ -626,9 +633,15 @@ export class NostrBridge {
     ));
     Promise.all(all).then(() => { if (said.length) this.cb.log("nostr", "publish", wrap.id.slice(0, 12), `${targets.length - said.length}/${targets.length} relays took it;`, said.join(" | ")); });
     const timeout = new Promise(r => setTimeout(r, this.publishWaitMs).unref?.());
-    if (waitAll) { await Promise.race([Promise.all(all), timeout]); return delivered; }
+    const answered = new Set<number>();
+    all.forEach((p, i) => p.then(() => answered.add(i)));
+    const snapshot = () => {
+      report.push(...said, ...targets.filter((_, i) => !answered.has(i) && counts.has(targets[i])).map(u => `${new URL(u).host}: no answer in ${this.publishWaitMs / 1000} s`));
+    };
+    if (waitAll) { await Promise.race([Promise.all(all), timeout]); snapshot(); return delivered; }
     const firstOfTheirs = Promise.any(all.map(p => p.then(() => { if (!delivered) throw new Error("not theirs"); })));
     await Promise.race([firstOfTheirs.catch(() => {}), Promise.all(all), timeout]);
+    snapshot();
     return delivered;
   }
 }
