@@ -25,15 +25,13 @@ practice. In short:
 - A key enters your contact list only through your own invitation: the invitation
   carries a one-time nonce, the newcomer's hello (a `hola` envelope) must return it, and
   the key is bound to the id and name you wrote down when inviting, never to what the
-  hello claims. A hello over Slack must be signed with the ed25519 key already pinned for
-  that Slack id. A contact that already has a key never gets it replaced by any hello; the attempt
+  hello claims. A contact that already has a key never gets it replaced by any hello; the attempt
   is logged as rejected. Before 0.9.8 none of this held: anyone with your npub and a
-  teammate's Slack id could put their own key under that teammate's name.
+  teammate's id could put their own key under that teammate's name.
 - On close, each side asks the relays to delete what it published and deletes locally.
-- Keys and tokens live in `~/.claude/spoochie/config.json` with mode 0600, in a
-  directory with mode 0700. `spoochie keychain on` (opt-in) moves the four secrets to the
-  macOS keychain: the signing key, the Nostr key, the bot token and, since 0.10, your Slack
-  webhook URL, which lets whoever holds it post in your Slack.
+- Keys live in `~/.claude/spoochie/config.json` with mode 0600, in a
+  directory with mode 0700. `spoochie keychain on` (opt-in) moves the two secrets to the
+  macOS keychain: the signing key and the Nostr key.
 - **Invitations need a code that does not travel with them (0.10).** The line is a
   one-time credential, so whoever reads it first (a forwarded mail, a chat) used to join
   as the invited person. Now `invite` also prints a 6-digit code to say by another
@@ -53,11 +51,8 @@ practice. In short:
   can add members and admins and remove plain members; only the owner can remove or
   demote an admin, and the owner can never be removed. So one stolen admin key can add
   people to everyone's contacts, which every machine shows, but cannot take the group.
-- An invitation is base64 JSON that anyone can decode. It carries public keys, a Slack
-  id and a name, and never a token: `--con-slack`, which put one back, was removed in
-  0.9.9. Before 0.9.7 every invitation carried the Slack bot token, and between 0.9.7
-  and 0.9.8 that flag could. If one of those was pasted somewhere public, rotate the
-  token in the Slack app. `join` drops a token it finds in an old invitation and says so.
+- An invitation is base64 JSON that anyone can decode. It carries public keys, relays,
+  ids and names, and never a secret.
 - The side Claude runs in a fresh git worktree with a read-only tool allowlist. It
   cannot write to your checkout; it can read it, including files you would not share.
 - Binaries are built by GitHub Actions from a tag and verified by SHA256 before they
@@ -82,9 +77,7 @@ reads whatever the relays still hold for it. The first signing key of a contact 
 pinned on sight (TOFU); the invitation code, said by another channel, is what binds it to
 the right person. A stolen owner key takes the group; a member who missed a list
 converges at most a day later, when the admin's daemon resends it. A compromised
-machine on either side has everything. The Slack path (for contacts
-without a Nostr key) trusts Slack and everyone who holds the bot token, including the
-first envelope from a Slack id nobody has heard from (its key is pinned on sight).
+machine on either side has everything.
 
 ## Advisories
 
@@ -95,16 +88,12 @@ first envelope from a Slack id nobody has heard from (its key is pinned on sight
   stop your daemon on demand with a group id of `constructor`. Both are in 0.9.11 and
   earlier. Update to 0.10.0 or later, then run `spoochie contacts` and remove anyone you
   did not invite with `spoochie forget @<name>`.
-- **0.9.8** (2026-09-07). Key exchange accepted unauthenticated hello (`hola`) messages: over
-  Nostr from any key claiming a Slack id, over Slack from anyone holding the bot
-  token. An attacker could bind their key to a contact's name and receive that
+- **0.9.8** (2026-09-07). Key exchange accepted unauthenticated hello (`hola`) messages: from
+  any key claiming a contact's id. An attacker could bind their key to a contact's name and receive that
   contact's spoochies, end-to-end encrypted to the wrong person. Fixed as described
   above. If you ran 0.9.0 to 0.9.7, run `spoochie doctor`: it lists each contact's key,
   and `spoochie contacts` shows when it was set; if in doubt, `spoochie contacts
   --forget-key <name>` and invite them again.
-- **0.9.7** (2026-09-07). Invitations carried the Slack bot token in decodable base64.
-  Rotate the token in the Slack app if an old invitation may have reached anyone
-  outside the team.
 
 ## Verifying a release binary
 
@@ -131,7 +120,7 @@ version out.
 - The test suite on Linux and macOS, including two real daemons talking over a
   directory that stands in for the relays, and on Linux the keychain against a real
   GNOME Keyring and the systemd unit through `systemd-analyze verify`.
-- `scripts/leaks.ts`: no real Slack ids, tokens, private keys, 64-hex keys, or emails
+- `scripts/leaks.ts`: no real user ids, tokens, private keys, 64-hex keys, or emails
   outside a short domain list, in the tree, in commit messages, or as author/committer.
   Plus a private word list (a repository secret) that this file will not reproduce.
 - GitHub secret scanning with push protection is on for the repository.

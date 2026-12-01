@@ -174,21 +174,19 @@ test("a config.json from 0.10, with its Spanish keys, loads whole and saves in E
   expect(c.aside).toBe(false);
   expect(c.asideCopy).toBe(false);
   expect(c.eraseOnClose).toBe(false);
-  expect(c.transport).toBe("slack");
-  expect(c.notices?.slackWebhook).toBe("https://hooks.slack.com/services/T/B/X");
+  // The removed transport's settings are dropped on load (0.12 is Nostr only).
+  for (const k of ["transport", "notices", "slack"]) expect((c as any)[k]).toBeUndefined();
   expect(c.invites?.n1).toEqual({ name: "Sam", at: 5, group: "g1", code: "123456", tries: 1 });
   expect(c.groups?.g1?.v).toBe(3);
   expect(c.pendingGroups?.g2).toEqual({ name: "other", admin: "a", at: 7 });
   expect(c.contacts?.sam).toEqual({ id: "U_SAM", name: "Sam", level: "high", lastSeen: 99, direct: true, groups: ["g1"], auto: ["repo"] });
-  expect(c.slack?.threads).toBe("channel");
-  expect(c.slack?.channel).toBe("C_SPOOCHIE");
 
   Cfg.save(c);
   const text = readFileSync(F, "utf8");
   for (const k of ["aparte", "borrarAlCerrar", "avisos", "invitaciones", "grupo", "transporte", "nivel", "visto", "directo", "hilos", "canal", "alto"]) {
     expect(text).not.toContain(`"${k}`);
   }
-  expect(JSON.parse(text).slack.threads).toBe("channel");
+  for (const k of ["transport", "notices", "slack", "hooks."]) expect(text).not.toContain(k);
 });
 
 test("what a 0.10 process saved meanwhile, under the Spanish names, is kept by the next save", async () => {
@@ -214,8 +212,7 @@ test("0.10's keychain marker \"@llavero\" reads as \"@keychain\", and a real sec
   const { fromOlderConfig } = await import("../src/config.ts");
   const c = fromOlderConfig({
     keys: { pub: "P", priv: "@llavero" }, nostr: { sk: "@llavero", pk: "p" },
-    slack: { userId: "U", pollMs: 1, botToken: "@llavero" }, avisos: { slackWebhook: "@llavero" },
   });
-  expect([c.keys.priv, c.nostr.sk, c.slack.botToken, c.notices.slackWebhook]).toEqual(["@keychain", "@keychain", "@keychain", "@keychain"]);
+  expect([c.keys.priv, c.nostr.sk]).toEqual(["@keychain", "@keychain"]);
   expect(fromOlderConfig({ keys: { pub: "P", priv: "MC4CAQAwBQYDK2VwBCIEI" } }).keys.priv).toBe("MC4CAQAwBQYDK2VwBCIEI");
 });

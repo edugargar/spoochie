@@ -12,7 +12,7 @@ import { until, deadline } from "./wait.ts";
  * Seen in the 01-10 real test: the inviter's daemon starts with the session,
  * with no key; `invite` creates and stores it, the daemon doesn't notice and listens to nobody.
  * Whoever joined saw "I've sent them your key" and the selftest green, and nothing reached
- * the other side in 4 minutes. After a manual slack-reload, the hello came in within 1 s.
+ * the other side in 4 minutes. After a manual reload, the hello came in within 1 s.
  */
 const HOME = mkdtempSync(join(tmpdir(), "sp-inv-"));
 const NOSTR = mkdtempSync(join(tmpdir(), "sp-inv-relays-"));

@@ -3,8 +3,8 @@
  * `security`, or on Linux the Secret Service (GNOME Keyring, KWallet) through
  * `secret-tool` from libsecret. Without either, they stay in config.json at 0600.
  *
- * `config.json` holds the ed25519 private key you sign with, the Nostr secret key that
- * decrypts everything sent to you, and the team's bot token. All three in the clear,
+ * `config.json` holds the ed25519 private key you sign with and the Nostr secret key that
+ * decrypts everything sent to you. Both in the clear,
  * protected only by the file permissions (0600). That means any process running as you
  * (an npm dependency, a script pasted from the internet, anything) can impersonate you by
  * reading a file.
@@ -80,6 +80,16 @@ export function remove(account: string): boolean {
 /** The secrets to move, with the name they live under in the keychain. The account names
  *  (the values) stay Spanish: they are already stored in people's keychains, and renaming
  *  one means moving a secret through `security`, which is exactly the migration this file
- *  refuses to do on its own. The webhook came in 0.10: anyone holding its URL can post in
- *  your Slack as your notices. */
-export const ACCOUNTS = { signing: "clave-de-firma", nostr: "clave-nostr", bot: "token-de-bot", webhook: "webhook-slack" } as const;
+ *  refuses to do on its own. */
+export const ACCOUNTS = { signing: "clave-de-firma", nostr: "clave-nostr" } as const;
+
+/** Accounts 0.11 and earlier stored for the transport 0.12 removed: a team bot token and
+ *  a webhook URL. Nothing reads them any more, and a credential nothing uses is still a
+ *  credential, so the daemon deletes them once on start. */
+export const RETIRED_ACCOUNTS = ["token-de-bot", "webhook-slack"] as const;
+
+/** Deletes the retired accounts that are still there. Returns which ones went. */
+export function dropRetired(): string[] {
+  if (!available()) return [];
+  return RETIRED_ACCOUNTS.filter(a => read(a) !== null && remove(a));
+}

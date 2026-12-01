@@ -19,7 +19,7 @@ that fences it. An envelope with no `v` predates the field and is treated as 1.
 Since spoochie ships as a binary pinned to a plugin version, two machines on different
 versions is the normal case for weeks after a release, not an edge case.
 
-This holds on both transports. It did not: over Nostr the envelope was dropped before
+It did not always hold: over Nostr the envelope was dropped before
 anything could say so, which is worse than either branch of the rule, because the sender
 sees it delivered.
 
@@ -29,104 +29,56 @@ sees it delivered.
 {
   "v": 1,                       // protocol version
   "id": "k7f",                  // thread id; [A-Za-z0-9_-], validated on receipt
-  "kind": "invite",             // invite | msg | accept | close | notice | hola | rota | file | grupo
-  "from": "U0EDU001",           // sender: Slack user id, or "nostr:<pubkey>"
-  "to": "U0SAM001",             // recipient; empty on a "hola"
-  "ts": 1789012345,             // seconds since epoch, set by the signer
-  "sv": 2,                      // signature version
+  "kind": "invite",             // invite | msg | accept | close | notice | file | hola | grupo
   "app": "0.9.9",               // sender's spoochie version
   "subject": "the modal breaks",
   "fromName": "Edu",
   "via": "codex-mcp-client",   // since 0.11, invite only: the asker's agent, when it is not Claude Code
   "kindOfMsg": "text",          // text | patch | branch
   "context": { "branch": "fix/modal", "sha": "…", "files": ["src/modal.tsx"] },
-  "thread": { "channel": "C0…", "ts": "1789012345.000100" },
-  "pk": "<base64 SPKI ed25519 public key>",
-  "sig": "<base64 signature>"
+  "relays": ["wss://…"]         // invite and hola: the sender's relays
 }
 ```
 
-Four wire names are Spanish: the kinds `hola`, `rota` and `grupo`, the id `aviso` on a
-bare DM notice, and the rotation's `pkNueva` field. They stay as they are for every 0.9.x
-and 0.10 peer until protocol v2. Senders keep writing them; receivers newer than 0.10.0
-also accept `hello`, `rotate`, `group` and `newPk`, so v2 can switch names without breaking
-anyone who has updated.
+The sender is not a field: it is the Nostr key that sealed the envelope. A `hola` also
+carries `k`, `spk` and `code` (see below), and a `file` chunk carries `file`.
 
-The message **text** is not in the envelope. On Slack it is the message body; on Nostr it
-is the sealed rumor's `content`. The envelope is metadata plus a signature over both.
+Two wire names are Spanish: the kinds `hola` and `grupo`. They stay as they are for every
+0.9.x and 0.10 peer until protocol v2. Senders keep writing them; receivers newer than
+0.10.0 also accept `hello` and `group`, so v2 can switch names without breaking anyone
+who has updated.
 
-## The signature
+The message **text** is not in the envelope. It is the sealed rumor's `content`, and the
+envelope rides in the rumor's `sp` tag.
 
-Signature version 2 (spoochie 0.9.9 and later). Ed25519 over these bytes:
+## Who sent it
 
-```
-JSON.stringify([
-  2,
-  id,
-  kind,
-  from,
-  to ?? "",
-  ts ?? 0,
-  app ?? "",
-  subject ?? "",
-  thread ? `${thread.channel}/${thread.ts}` : "",
-  kindOfMsg ?? "",
-  sha256(canon(text)),        // hex
-])
-```
-
-A fixed order, every field present even when empty, so two different envelopes cannot
-produce the same bytes. `kindOfMsg` is in there because it decides whether the guardian
-reads the message at all, so leaving it outside meant one unsigned word could switch the
-guardian off for that message. `canon()` (`src/signing.ts`) undoes what Slack does to text in
-transit: CRLF to LF, `&amp;`/`&lt;`/`&gt;` back to characters, `<url|label>` to `label`,
-trimmed. Without that, a signature made before posting would not verify after.
-
-Version 1 signed only `id`, `kind`, `from` and the text hash. It still verifies, and is
-labelled as old. Do not produce it.
-
-### Two kinds act on their own
-
-`accept` opens the tunnel and starts the side Claude. `close` closes the spoochie and
-purges what it stored. Nobody reads them; they just happen. So for those two, "not
-rejected" is not enough: they need a signature that verifies. An unsigned envelope from
-an id with no pinned key is still delivered **as a message**, labelled unsigned, because
-a person reads it and sees the label. As an `accept` or a `close` it is dropped and said
-in the thread.
-
-A version 1 signature is not enough either: it covers neither the timestamp nor the
-recipient, so one stays valid forever and in any thread. That costs no compatibility,
-because 0.9.8 signed only invitations and messages, never an accept or a close.
-
-That breaks accept and close over Slack with machines older than 0.9.9, which send them
-unsigned. The fallbacks are unchanged: accept in the notification or by writing in the
-thread, and a tunnel dies on its own after 10 minutes of silence.
-
-`notice` carries no signature. It does nothing on arrival, and signing it would mean
-signing the ones the *receiver* posts into the thread ("is looking at their code"), which
-have no owner there.
+The seal (kind 13) is signed by the sender's Nostr key, and the rumor inside must carry
+the same key. That is the proof of the sender: a wrap whose seal does not verify, or
+whose rumor names another key, is dropped.
 
 ### What a receiver checks, in order
 
-1. `v` is understood (above), or the message is not delivered.
-2. `sig` and `pk` present. **Absent, and the sender's key is already pinned: rejected.**
-   Absent from an id with no pinned key: delivered, labelled unsigned.
-3. The signature verifies over the bytes above.
-4. `ts` is within **24 hours** either way. Outside: rejected as stale. A correctly signed
-   envelope someone kept and replayed is not a message that arrived late.
-5. `to`, when non-empty, is the receiver. Otherwise: rejected as addressed to someone
-   else.
-6. `pk` equals the key pinned for `from`. First key ever seen for an id **that is already
-   in your contacts** is pinned, SSH-style. An id that is not in your contacts is
-   rejected: nobody invited them and they invited nobody.
+1. The wrap opens with the receiver's key, the seal verifies, and the rumor's key is the
+   seal's. Otherwise: dropped.
+2. The sealing key is in your contacts. An envelope from any other key is dropped
+   without opening a tunnel, except a `hola` that carries the nonce of an invitation you
+   issued (below).
+3. `v` is understood (above), or the message is not delivered.
+
+`accept` opens the tunnel and starts the side Claude. `close` closes the spoochie and
+purges what it stored. Nobody reads them; they just happen, so they are only taken from
+a contact's key, like everything else.
+
+`notice` does nothing on arrival.
 
 ## What the receiver does not take from the envelope
 
-Three fields ride outside the signature and are read by a person or fed to the side
+Some fields are read by a person or fed to the side
 Claude, so the receiver does not take them at face value:
 
-- **The display name.** `fromName` is not signed, so a correctly signed envelope could be
-  shown under any name, and that name is the first thing the notification says. It comes
+- **The display name.** `fromName` is whatever the sender wrote, so an envelope from a
+  real contact could be shown under any name, and that name is the first thing the notification says. It comes
   from your own address book instead; the envelope's name is the last resort, for an id
   that is somehow not in it.
 - **The subject.** One line, 200 characters.
@@ -143,22 +95,21 @@ notice, which the guardian never reads.
 
 ## Trust and keys
 
-- A person has an ed25519 key pair (signing, above) and a secp256k1 Nostr key pair
-  (transport). Both are created on join.
-- An invitation is base64url JSON carrying **public** keys, relays, the newcomer's Slack
-  id and name, a team name, and a single-use nonce. Never a secret; there is no flag to
+- A person has an ed25519 key pair (it signs group rosters, below) and a secp256k1 Nostr
+  key pair (transport). Both are created on join.
+- An invitation is base64url JSON carrying **public** keys, relays, the
+  newcomer's name, the group's id and name when there is one, and a single-use nonce. Never a secret; there is no flag to
   put one in. Since 0.10 it also carries `"c": 1`: the inviter holds a 6-digit
   verification code for it, said to the newcomer by another channel and never written in
   the invitation, and `join` refuses to run without it. An unredeemed invitation expires
   after 30 days, or after 72 hours if it carries a group, because redeeming that one puts
   a key in every member's contacts.
-- `kind: "hola"` announces a Nostr key. Over Nostr it is only accepted with the nonce of
-  an invitation you issued, bound to what you wrote when inviting. Over Slack it must be
-  signed with the ed25519 key already pinned for that id. Since 0.10 a hola over Nostr
+- `kind: "hola"` announces a Nostr key. It is only accepted with the nonce of
+  an invitation you issued, bound to what you wrote when inviting. Since 0.10 a hola
   also carries `spk`, the sender's ed25519 public key (base64 SPKI), so an admin who let
   them into a group has a key to list next to their name. A hola without it still joins,
   as a direct contact and out of the group.
-- Since 0.10 a hola over Nostr carries `code`, the invitation's verification code, as
+- Since 0.10 a hola carries `code`, the invitation's verification code, as
   six digits. The hola is gift-wrapped to the inviter's key, so only they read it. When
   the invitation was issued with a code, the hola must carry the same one (compared in
   constant time) or it is refused and the nonce stays unspent, so the real newcomer can
@@ -166,10 +117,8 @@ notice, which the guardian never reads.
   leaves a guesser 3 chances in a million. A hola with no `code` at all is refused
   without counting (a joiner older than 0.10). Invitations recorded before 0.10 have no
   code and work as before. The code never appears in a log or in `strangers.json`.
-- `kind: "rota"` announces a **new** ed25519 key, signed with the old one; the signed
-  text is the new public key. A contact with no pinned key cannot rotate.
-- A key already in your contacts is never replaced by a hola. Only by a rotation, or by
-  hand (`spoochie contacts --forget-key`).
+- A key already in your contacts is never replaced by a hola. Only by hand
+  (`spoochie contacts --forget-key`).
 
 ## Groups
 
@@ -239,17 +188,14 @@ carries at most 8 relays. On 2026-12-01 offchain.pub and nostr.bitcoiner.social 
 any event over about 4.4 KB from a key outside their web of trust, which a roster of three
 already is; relay.nos.social took 130 KB.
 
-## Transports
+## Transport
 
-**Nostr** (default when both sides have a key). NIP-59 gift wrap: the rumor holds the
+Nostr, the only transport since 0.12. NIP-59 gift wrap: the rumor holds the
 text and the `sp` tag with the envelope; sealed and wrapped with NIP-44 to the
 recipient's key, published to the sender's relays. Wrap kind `1059`, filtered by the `p`
 tag. The relay sees an encrypted blob addressed to a pubkey and nothing else. Files
-travel as 20 KB chunks, one envelope each.
-
-**Slack**. The envelope rides in `metadata.event_payload` of the message; the text is the
-message body. Anyone holding the bot token can post as anyone, which is exactly why the
-signature exists.
+travel as 20 KB chunks, one envelope each. A contact with no Nostr key cannot be
+reached and has to be invited again.
 
 ## Limits on how many, not just how big
 

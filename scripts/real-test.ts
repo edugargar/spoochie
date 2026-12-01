@@ -107,7 +107,7 @@ const log = (home: string) => { try { return readFileSync(join(home, "daemon.log
 
 /**
  * Screenshots of the test's windows and nothing else. The whole screen takes the
- * Slack, the mail and whatever the person running it has open (measured on the first run):
+ * chat, the mail and whatever the person running it has open (measured on the first run):
  * here the notice is cropped by its rectangle and each Terminal by its window id.
  */
 function screenshot(name: string, what: { notice?: number[]; terminals?: string[] }) {
@@ -332,7 +332,7 @@ async function main() {
     step(Boolean(ok), "Bea's session gets registered");
   };
   if (!OLD) {
-    // 3. Edu creates a group and invites both, without Slack: the lines you send by hand.
+    // 3. Edu creates a group and invites both: the lines you send by hand.
     const made = cli(HOME_E, "group", "create", "team");
     step(made.status === 0, "Edu creates the group team", made.status === 0 ? "" : made.stderr.trim());
     // Since 0.10 each invite has a verification code, printed apart on stderr and never in

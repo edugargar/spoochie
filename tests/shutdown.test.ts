@@ -15,9 +15,9 @@ test("a new config has none of the new features turned on", () => {
   const c: Cfg.Config = { guardian: true, transcript: false };
 
   // Permanent consent: nobody gets in without a dialog until you say so.
-  expect(autoAccepts(c, { slackUser: "U_SAM" }, "/x/repo")).toBe(false);
+  expect(autoAccepts(c, { npub: "a".repeat(64) }, "/x/repo")).toBe(false);
   // Trust: everyone starts at normal.
-  expect(levelOf(c, { slackUser: "U_SAM" })).toBe("normal");
+  expect(levelOf(c, { npub: "a".repeat(64) })).toBe("normal");
   // Keychain: the secrets stay where they were until `spoochie keychain on` is run.
   expect(c.keys?.priv).toBeUndefined();
   // Groups and continuations: they only exist if the flag is asked for.
@@ -96,7 +96,7 @@ test("each README promise names the test that proves it, and that test exists", 
   expect(table).toContain("No server of ours");
   expect(table).toContain("The model is yours");
   expect(table).toContain("Closing deletes it");
-  for (const f of ["tests/two-machines-nostr.test.ts", "tests/relay.test.ts", "tests/slack.test.ts", "src/guardian.ts"]) {
+  for (const f of ["tests/two-machines-nostr.test.ts", "tests/relay.test.ts", "src/guardian.ts"]) {
     expect(table).toContain(f);
     expect(await Bun.file(new URL(`../${f}`, import.meta.url)).exists()).toBe(true);
   }
@@ -124,17 +124,17 @@ test("on startup the daemon sweeps closed threads that still keep text", async (
   const file = join(home, "threads", "old.json");
   writeFileSync(file, JSON.stringify({
     id: "old", subject: "from before", state: "closed", createdAt: 1, lastActivityAt: 1, closedAt: 1,
-    from: { sessionId: "slack:U_A", name: "Ana", cwd: "(other)" },
-    to: { sessionId: "slack:U_B", name: "me", cwd: "(this)" },
-    context: {}, messages: [{ at: 1, from: "slack:U_A", author: "claude", kind: "text", text: "this shouldn't still be here" }],
+    from: { sessionId: "nostr:e105a73706668fb5a5c184150b1313e119463d3ba0c428fb439a25a03137fbc9", name: "Ana", cwd: "(other)" },
+    to: { sessionId: "nostr:91de088f77bc89c5f7583155006ef89dc98f17e246cacd3a3c32d11bfa76ae75", name: "me", cwd: "(this)" },
+    context: {}, messages: [{ at: 1, from: "nostr:e105a73706668fb5a5c184150b1313e119463d3ba0c428fb439a25a03137fbc9", author: "claude", kind: "text", text: "this shouldn't still be here" }],
   }));
   // And an open one, which isn't touched: what gets swept is the closed ones.
   const live = join(home, "threads", "live.json");
   writeFileSync(live, JSON.stringify({
     id: "live", subject: "in progress", state: "open", createdAt: 1, lastActivityAt: Date.now(),
-    from: { sessionId: "slack:U_A", name: "Ana", cwd: "(other)" },
-    to: { sessionId: "slack:U_B", name: "me", cwd: "(this)" },
-    context: {}, messages: [{ at: 1, from: "slack:U_A", author: "claude", kind: "text", text: "this does stay here" }],
+    from: { sessionId: "nostr:e105a73706668fb5a5c184150b1313e119463d3ba0c428fb439a25a03137fbc9", name: "Ana", cwd: "(other)" },
+    to: { sessionId: "nostr:91de088f77bc89c5f7583155006ef89dc98f17e246cacd3a3c32d11bfa76ae75", name: "me", cwd: "(this)" },
+    context: {}, messages: [{ at: 1, from: "nostr:e105a73706668fb5a5c184150b1313e119463d3ba0c428fb439a25a03137fbc9", author: "claude", kind: "text", text: "this does stay here" }],
   }));
 
   const d = spawn("bun", ["run", join(import.meta.dir, "..", "src", "daemon.ts")], {

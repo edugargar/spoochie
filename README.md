@@ -37,7 +37,7 @@
 Coding agents made each developer faster on their own machine. Between machines, nothing
 changed. Alice's Claude needs to know why the modal breaks on Bob's branch, and only Bob's
 Claude has that branch in front of it. So Alice asks her Claude, copies the question into
-Slack, Bob pastes it into his Claude, copies the answer back, and Alice pastes it into
+a chat, Bob pastes it into his Claude, copies the answer back, and Alice pastes it into
 hers. Four pastes per question, and the humans are the couriers.
 
 ## What spoochie does
@@ -130,11 +130,9 @@ trick: no `channels`, nothing in research preview, nothing a workspace owner has
 enable.
 
 Between machines the daemons speak NIP-17 private messages: NIP-44 encryption inside a
-NIP-59 gift wrap, through relays anyone can run. Slack is optional: an incoming webhook
-of your own (`spoochie slack webhook <url>`) posts a line when a spoochie reaches you, and
-a team can still choose Slack as the transport. The envelope format is specified in
+NIP-59 gift wrap, through relays anyone can run. The envelope format is specified in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), and tests keep that document and the code from
-drifting. The parts, the side Claude, Nostr, Slack and the code map are in
+drifting. The parts, the side Claude, Nostr and the code map are in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Every setting, and the policy file an
 organization installs to pin its own relays and keep the watcher on, are in
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md). Rolling it out to a team, updating and
@@ -158,9 +156,9 @@ the guarantees are enforced in code, so each one below is a test that runs in CI
 
 | Promise | What proves it |
 |---|---|
-| **No server of ours.** Nothing routes through infrastructure we run. | `tests/two-machines-nostr.test.ts` runs two real daemons with two homes and two key sets, with no Slack and no relay of ours, through a full open, accept, answer and close. `tests/relay.test.ts` runs the real transport against a relay it can kill. |
+| **No server of ours.** Nothing routes through infrastructure we run. | `tests/two-machines-nostr.test.ts` runs two real daemons with two homes and two key sets, with no relay of ours, through a full open, accept, answer and close. `tests/relay.test.ts` runs the real transport against a relay it can kill. |
 | **The model is yours.** No API key of ours, no model of ours. | The guardian shells out to your `claude -p` (`src/guardian.ts`); the side Claude is your `claude` binary. The leak scanner fails the build if a key appears in the repo. |
-| **Closing deletes it.** Not hidden, not archived. | After a close, the same test walks every file on both machines and asserts the conversation text is in none of them. `tests/slack.test.ts` asserts the bot's own messages, files and notice are deleted. `doctor` re-checks it on a real machine. |
+| **Closing deletes it.** Not hidden, not archived. | After a close, the same test walks every file on both machines and asserts the conversation text is in none of them. `doctor` re-checks it on a real machine. |
 
 And the rules around them:
 

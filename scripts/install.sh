@@ -185,9 +185,7 @@ finish() {
 # ──────────────────────────────────────────────────────────────────────────
 # Signing a person up for spoochie. Run by whoever is installing, on their machine.
 #
-# This used to be five steps, with two tokens copied by hand from a Slack screen that
-# needs admin access. Too much: the user token was only there to look people up, and
-# the bot does that. Now whoever signs you up sends you one line and this pastes it.
+# Whoever signs you up sends you one line and this pastes it.
 
 TOTAL_STAGES=4
 SPOOCHIE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -212,10 +210,9 @@ pause
 # ── 2 ─────────────────────────────────────────────────────────────────────
 stage "Paste the invitation"
 say "Whoever signs you up ran 'spoochie invite' and sent you a line that starts"
-say "with 'spoochie join'. Paste it here in full, with its --user if it has one."
-say ""
-say "You don't need to install anything in Slack or have any token of your own:"
-say "the invitation carries the bot's, which belongs to the app and not to anyone."
+say "with 'spoochie join'. Paste it here in full, and add --code with the 6 digits"
+say "they told you apart. There is no account and no token: the line carries public"
+say "keys only."
 say ""
 ask LINE "Paste the full line:"
 LINE="${LINE#spoochie }"
@@ -242,7 +239,7 @@ pause
 
 # ── 4 ─────────────────────────────────────────────────────────────────────
 stage "Check that it really delivers"
-say "Two checks. The first one doesn't touch Slack or need anyone."
+say "Two checks. The first one doesn't touch the relays or need anyone."
 say ""
 sp selftest || true
 say ""

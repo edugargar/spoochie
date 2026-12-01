@@ -7,8 +7,8 @@
  * spoochie was then dropped as "key not in contacts". Edu saw nothing, and the fix was
  * reading the relays by hand.
  *
- * What gets written down here is just enough to decide: the key, the name and the Slack
- * id the envelope CLAIMS (none of it is checked), what kind of envelope it was and when.
+ * What gets written down here is just enough to decide: the key, the name the envelope
+ * CLAIMS (unchecked), what kind of envelope it was and when.
  * Never the subject or the text: that is not mine to keep, and what was said is deleted
  * on close. `spoochie doctor` shows it, and `spoochie contacts --bind` is the way out
  * when the person is who they say they are.
@@ -22,7 +22,6 @@ export type Stranger = {
   pk: string;
   /** What the envelope says. Unchecked. */
   name?: string;
-  slack?: string;
   /** "hello" for a join hello, otherwise the envelope's kind. */
   kind: string;
   reason?: string;
@@ -58,18 +57,16 @@ const clean = (s: unknown, max: number) => typeof s === "string"
  * Records an attempt. Returns true if it is the first from that key in a day, which is
  * when it is worth interrupting the person; repeats only bump the count.
  */
-export function record(x: { pk: string; kind: string; name?: unknown; slack?: unknown; reason?: string }, now = Date.now()): boolean {
+export function record(x: { pk: string; kind: string; name?: unknown; reason?: string }, now = Date.now()): boolean {
   if (!/^[0-9a-f]{64}$/.test(x.pk)) return false;
   const all = readAll().filter(d => now - d.lastAt < REMEMBER_MS);
   const prev = all.find(d => d.pk === x.pk);
   // The day counts from the last notice, not from the last attempt: otherwise a key that
   // keeps trying every hour would never notify again.
   const fresh = !prev || now - (prev.notifiedAt ?? prev.firstAt) >= DAY_MS;
-  const slack = typeof x.slack === "string" && /^[UW][A-Z0-9]{6,20}$/.test(x.slack) ? x.slack : undefined;
   const d: Stranger = {
     pk: x.pk,
     name: clean(x.name, 60) ?? prev?.name,
-    slack: slack ?? prev?.slack,
     kind: clean(x.kind, 20) ?? "?",
     reason: clean(x.reason, 120),
     firstAt: prev?.firstAt ?? now,

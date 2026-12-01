@@ -66,7 +66,6 @@ const OLD_COMMANDS: Record<string, string> = {
   grupo: "group",
 };
 /** Flag values. The Spanish ones are the spellings up to 0.9.10, and still work. */
-const THREADS_VALUES: Record<string, "group" | "channel" | "dm"> = { group: "group", channel: "channel", dm: "dm", grupo: "group", canal: "channel" };
 const LEVEL_VALUES: Record<string, "high" | "normal"> = { high: "high", normal: "normal", alto: "high" };
 
 function out(r: any) {
@@ -100,18 +99,17 @@ const USAGE = `spoochie - a tunnel between Claude Code sessions of different peo
   spoochie search "<text>"               searches the spoochies on this machine
   spoochie transcript <id> [--url <artifact-url>]
   spoochie selftest                      tests the whole loop here, without needing anyone
-  spoochie rotate [--yes]                changes your signing key and tells your contacts
   spoochie forget @sam [--reason "..."]  drops them from your contacts and closes their spoochies
-  spoochie keychain [on|off]             your keys and the token, in the system keychain
+  spoochie keychain [on|off]             your keys, in the system keychain
   spoochie audit [--n 50]                who opened, who accepted, what was held and who released it
   spoochie doctor                        checks what has to be right to deliver,
                                          and audits what should no longer be on disk
-  spoochie config [--human "Edu"] [--guardian on|off] [--transcript on|off] [--aside on|off] [--copy on|off] [--erase on|off] [--transport nostr|slack] [--threads group|channel|dm] [--channel C0..]
+  spoochie config [--human "Edu"] [--guardian on|off] [--transcript on|off] [--aside on|off] [--copy on|off] [--erase on|off]
       --guardian-command '["/usr/local/bin/codex","exec","-"]'  the watcher's program instead of claude -p (default: back to claude -p)
   spoochie nostr [--relays wss://a,wss://b]      your Nostr key and your relays
   spoochie contacts [--forget-key <name>]        your contacts with their keys; forget one to re-invite
   spoochie contacts --level <name> high|normal   high trust: no "off the subject" notices
-  spoochie contacts --bind <name|U0..> --npub <key>   their Nostr key by hand, when their join never arrived
+  spoochie contacts --bind <name> --npub <key>   their Nostr key by hand, when their join never arrived
   spoochie trust @sam --repo <repo> [--remove]  their spoochies about that repo come in without a dialog
   spoochie group create <name>                 a group: everyone in it is in everyone's contacts
   spoochie group list                          your groups, their members and admins
@@ -127,18 +125,9 @@ const USAGE = `spoochie - a tunnel between Claude Code sessions of different peo
   spoochie invite [--name Sam] [--group <name>]   prints the invite to send by any channel
   spoochie invite --mail sam@example.com [--name Sam] [--group <name>]
                                          opens it in your mail client, ready to send
-  spoochie invite --to <U0..> [--name Sam]   your own Slack bot DMs it, if you have one
       --group  admins only: once they join, everyone in the group is in their contacts
-  spoochie join <string> [--user <U0..>] run by whoever is joining
+  spoochie join <string> --code <6 digits>   run by whoever is joining
       (paste the whole line, it cleans itself up; the string carries no token)
-
-  Slack notices of your own, no token needed:
-  spoochie slack webhook https://hooks.slack.com/...   your daemon posts there when a spoochie reaches you
-  spoochie slack webhook --off
-
-  Joining by hand, if you prefer the tokens one by one:
-  spoochie slack setup --token xoxp-... --bot-token xoxb-...
-  spoochie slack setup --token-file <path.json>     |   spoochie slack off
 `;
 
 async function main() {
@@ -246,45 +235,22 @@ async function main() {
     if (flag(rest, "aside", "aparte")) c.aside = flag(rest, "aside", "aparte") === "on";
     if (flag(rest, "copy", "copia")) c.asideCopy = flag(rest, "copy", "copia") === "on";
     if (flag(rest, "erase", "borrar")) c.eraseOnClose = flag(rest, "erase", "borrar") === "on";
-    if (flag(rest, "transport", "transporte")) {
-      const v = flag(rest, "transport", "transporte");
-      if (v !== "nostr" && v !== "slack") { console.error("spoochie: --transport nostr | slack"); process.exit(1); }
-      c.transport = v;
-    }
-    const threads = flag(rest, "threads", "hilos");
-    if (threads && c.slack) {
-      const stored = THREADS_VALUES[threads];
-      if (!stored) { console.error("spoochie: --threads group | channel | dm"); process.exit(1); }
-      c.slack.threads = stored;
-    }
-    if (flag(rest, "channel", "canal") && c.slack) c.slack.channel = flag(rest, "channel", "canal");
     Cfg.save(c);
     const touched: ("guardian" | "transcript" | "aside" | "guardianCommand")[] = (["guardian", "transcript", "aside"] as const).filter(k => flag(rest, k, k === "aside" ? "aparte" : k));
     if (command !== undefined) touched.push("guardianCommand");
     const notice = overriddenNotice(touched);
     if (notice) console.error(notice);
-    console.log(JSON.stringify({
-      ...c,
-      slack: c.slack ? {
-        userId: c.slack.userId,
-        threads: c.slack.threads ?? "group",
-        channel: c.slack.channel,
-        source: c.slack.tokenFile ? `${c.slack.tokenFile} (${c.slack.tokenKey})` : "token stored here",
-        valid: Boolean(Cfg.slackToken(c)),
-      } : undefined,
-    }, null, 2));
+    console.log(JSON.stringify(c, null, 2));
     return;
   }
 
   // ── Joining in a single paste ─────────────────────────────────────────────
   //
-  // Until 0.10 the easy road was `invite --to U…`: the bot DMed the newcomer. Only Edu
-  // held the bot token, so only Edu could invite anyone. The invite is a line with no
-  // secret in it, so it can go by any channel: printed to send yourself, or opened in
-  // your own mail client with --mail. The Slack DM stays for whoever has a bot.
+  // The invite is a line with no secret in it, so it can go by any channel: printed to
+  // send yourself, or opened in your own mail client with --mail.
   if (cmd === "invite") {
     const c = Cfg.load();
-    const { createInvite, inviteText, inviteData, inviteMailto, codeLine } = await import("./join.ts");
+    const { createInvite, inviteText, inviteMailto, codeLine } = await import("./join.ts");
     // The code goes to stderr, apart from the text to send: `spoochie invite | pbcopy`
     // copies the line without it. A line alone let whoever read it first join as the
     // invited person (keys.ts), so the code must reach them by a different channel.
@@ -301,12 +267,13 @@ async function main() {
     // started earlier, without it: unless told, it does not listen, and the newcomer's
     // hello stays on the relays. Measured in the real test: 4 minutes without Bea's key;
     // after the reload it came in within 1 s.
-    if (existsSync(DAEMON_SOCK)) await rpc({ op: "slack-reload" }).catch(() => {});
-    const self = { id: c.slack?.userId ?? `nostr:${nk.pk}`, name: c.human ?? userInfo().username, pk: myKeys(c).pub, np: nk.pk, r: N.myRelays(c) };
+    if (existsSync(DAEMON_SOCK)) await rpc({ op: "reload" }).catch(() => {});
+    const self = { id: `nostr:${nk.pk}`, name: c.human ?? userInfo().username, pk: myKeys(c).pub, np: nk.pk, r: N.myRelays(c) };
     const name = flag(rest, "name", "nombre");
     const to = flag(rest, "to");
-    // `--to ana@example.com` used to ask Slack who that was. Now an address means mail.
+    // `--to` takes a mail address, like --mail.
     const mail = flag(rest, "mail") ?? (to?.includes("@") ? to : undefined);
+    if (to && !mail) { console.error(`--to takes a mail address. Leave it out to print the invite and send it yourself.`); process.exit(2); return; }
 
     // Into a group: only an admin can, because only an admin's daemon can add the newcomer
     // to the list and sign it when their hello arrives.
@@ -324,47 +291,6 @@ async function main() {
       group = { id: g.id, name: g.name };
     }
 
-    const bot = Cfg.slackBotToken(c);
-    if (to && !mail && (!bot || !c.slack?.userId)) {
-      console.error(`--to ${to} sends the invite through your own Slack bot, and there is none set up here.`);
-      console.error(`Leave --to out and send the line yourself, or use --mail <their address>.`);
-      process.exit(1); return;
-    }
-
-    // With --to <Slack id>, your bot DMs them the invite with the steps inside.
-    if (to && !mail && bot) {
-      const { whoIs } = await import("./slack.ts");
-      type SlackReply = import("./slack.ts").SlackReply;
-      const team = await whoIs(bot);
-      if (!team) { console.error("the bot token you have is not valid (auth.test)"); process.exit(1); return; }
-      const api = (m: string, body: unknown): Promise<SlackReply> => fetch(`https://slack.com/api/${m}`, {
-        method: "POST", headers: { authorization: `Bearer ${bot}`, "content-type": "application/json" }, body: JSON.stringify(body),
-      }).then(r => r.json() as Promise<SlackReply>);
-      let dest: { id: string; name: string } | null = Cfg.contact(c, to);
-      if (!dest && /^[UW][A-Z0-9]{6,}$/.test(to)) {
-        // Without users:read the name cannot come from Slack; the inviter supplies it with --name.
-        const r = await api("users.info", { user: to });
-        const real = name ?? (r.ok ? (r.user?.profile?.real_name ?? r.user?.name) : undefined);
-        if (!real) { console.error(`the app cannot read ${to}'s name; tell me yourself:  spoochie invite --to ${to} --name Sam`); process.exit(1); return; }
-        dest = { id: to, name: real };
-      }
-      if (!dest) {
-        console.error(`I don't know who to send it to: pass their Slack id, --to U01234567 (it is on their profile, "Copy member ID"), or --mail <their address>.`);
-        process.exit(1); return;
-      }
-      const { newInvite, inviteLifetimeText } = await import("./keys.ts");
-      const { k, code } = newInvite(c, { ...dest, group: group?.id });
-      Cfg.save(c);
-      const blob = createInvite({ ...inviteData({ team: team.team, to: dest, me: self, k }), ...(group ? { g: group } : {}), c: 1 });
-      const im = await api("conversations.open", { users: dest.id });
-      if (!im.ok) { console.error(`cannot open the DM with ${dest.name}: ${im.error}`); process.exit(1); return; }
-      const post = await api("chat.postMessage", { channel: im.channel.id, text: inviteText(blob, self.name, { group: group?.name, expires: inviteLifetimeText(group?.id) }) });
-      if (!post.ok) { console.error(`could not send the DM: ${post.error}`); process.exit(1); return; }
-      Cfg.addContact(c, dest); Cfg.save(c);
-      console.log(`Sent to ${dest.name} by your bot's DM, with the steps inside. You can now write to @${Cfg.contactKey(dest.name)}.`);
-      tellCode(dest.name, code, inviteLifetimeText(group?.id));
-      return;
-    }
 
     // Any other channel. The newcomer's id is `nostr:<their key>`, which their hello
     // brings; the name is the one you give here.
@@ -398,7 +324,7 @@ async function main() {
   if (cmd === "join") {
     const { cleanString, readInvite } = await import("./join.ts");
     // Everything pasted gets cleaned, not just rest[0]: the newcomer pastes the whole
-    // line as it was sent, with "spoochie join" in front and Slack's quotes.
+    // line as it was sent, with "spoochie join" in front and a chat app's quotes.
     const blob = cleanString(rest.join(" "));
     if (!blob) {
       console.error("I don't see any invite in what you pasted.");
@@ -421,19 +347,11 @@ async function main() {
       process.exit(3); return;
     }
 
-    // An invite from 0.9.7 or earlier made with --con-slack carried the bot token inside.
-    // Here it is thrown away: accepting a whole team's credential because it came in a
-    // pasted string is exactly what we stopped doing. It is said out loud, because the
-    // sender has to know they handed it out and must rotate it.
-    if (invite.carriedToken) {
-      console.error(`Careful: that invite carries the team's Slack bot token. I did not store it.`);
-      console.error(`Tell whoever sent it: that credential travelled through a DM and has to be rotated in the Slack app.`);
-    }
 
     const c = Cfg.load();
-    // Contact, name, optional Slack id and the pending group: join.ts, so a test can see it.
+    // Contact, name and the pending group: join.ts, so a test can see it.
     const { applyInvite } = await import("./join.ts");
-    const { userId } = applyInvite(c, invite, { user: flag(rest, "user"), name: flag(rest, "name", "nombre"), username: userInfo().username });
+    applyInvite(c, invite, { name: flag(rest, "name", "nombre"), username: userInfo().username });
     const { myKeys } = await import("./signing.ts");
     const signing = myKeys(c);
     const N = await import("./nostr.ts");
@@ -441,15 +359,13 @@ async function main() {
     Cfg.save(c);
     if (invite.i) console.log(`${invite.i.name} invited you: you can now write to @${Cfg.contactKey(invite.i.name)}.`);
     if (invite.g) console.log(`You are joining the group ${invite.g.name}. Its member list arrives from ${invite.i?.name ?? "the admin"} once your key reaches them; then everyone in it is in your contacts.`);
-    // A Slack id is optional now. Said only when there is one, so nobody reads its
-    // absence as a missing step.
-    console.log(userId ? `Done${invite.t ? ` in ${invite.t}` : ""}, as ${userId} in Slack.` : `Done.`);
+    console.log(`Done.`);
     console.log(`Your Nostr key: ${N.npub(nk.pk)} (relays: ${N.myRelays(c).join(", ")}).`);
     // The hello: the inviter gets my key over Nostr and can open encrypted spoochies to me.
     if (invite.i?.np) {
       const b = new N.NostrBridge(nk.sk, nk.pk, N.myRelays(c), { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} },
         process.env.SPOOCHIE_NOSTR_DIR ? N.filePool(process.env.SPOOCHIE_NOSTR_DIR) : undefined);
-      const ok = await b.hello(invite.i.np, invite.i.r ?? [], c.human ?? userInfo().username, userId, invite.k, signing.pub, code);
+      const ok = await b.hello(invite.i.np, invite.i.r ?? [], c.human ?? userInfo().username, invite.k, signing.pub, code);
       // Without `spk` the admin has no signing key to list for me, and I stay a direct
       // contact outside the group (rosters.ts). Probe on 2026-10-10: the hello carried only
       // name, relays and nonce.
@@ -461,7 +377,7 @@ async function main() {
     }
     try { const { installService } = await import("./startup.ts"); installService(); } catch {}
     await ensureDaemon();
-    await rpc({ op: "slack-reload" }).catch(() => {});
+    await rpc({ op: "reload" }).catch(() => {});
 
     // The check lives in here on purpose: joining without knowing whether it delivers
     // is half a step, and half a step is the one nobody takes.
@@ -485,7 +401,7 @@ async function main() {
     Cfg.save(c);
     const notice = relays ? overriddenNotice(["relays"]) : null;
     if (notice) console.error(notice);
-    console.log(JSON.stringify({ npub: N.npub(k.pk), pk: k.pk, relays: N.myRelays(c), transport: c.transport ?? "nostr (if the other side has a key)" }, null, 2));
+    console.log(JSON.stringify({ npub: N.npub(k.pk), pk: k.pk, relays: N.myRelays(c) }, null, 2));
     return;
   }
 
@@ -506,39 +422,6 @@ async function main() {
   // Secrets go to the macOS keychain (see `keychain` below). By hand and reversible: an
   // automatic migration of someone's keys, if it goes wrong, locks them out of their
   // contacts with no way back.
-  // Changing your signing key without the whole team having to re-invite you.
-  if (cmd === "rotate") {
-    const c = Cfg.load();
-    const { newKeys, myKeys } = await import("./signing.ts");
-    const old = myKeys(c);
-    const bot = Cfg.slackBotToken(c);
-    if (!bot || !c.slack?.userId) { console.error("the rotation is announced through the bot's DM, and there is no Slack set up here"); process.exit(1); return; }
-    const contacts = Object.values(c.contacts ?? {}).filter(x => x.pk && !x.id.startsWith("nostr:"));
-    if (!has(rest, "yes", "si")) {
-      console.log(`You are about to change your signing key. ${contacts.length} contact(s) would be told, signed with the old key.`);
-      console.log(`Each one checks it against the key of yours they already have and keeps the new one.`);
-      console.log(`If your old key was stolen, the thief can sign that too: that is why the DM says so in plain text and tells them to ask.`);
-      console.log(`\nWhen you are sure:  spoochie rotate --yes`);
-      return;
-    }
-    const { SlackBridge } = await import("./slack.ts");
-    const fresh = newKeys();
-    const bridge = SlackBridge.fromConfig(async () => {}, async () => {}, async () => {}, async () => {}, async () => {});
-    if (!bridge) { console.error("cannot open the Slack bridge"); process.exit(1); return; }
-    let n = 0;
-    for (const x of contacts) {
-      const ok = await bridge.rotate(x.id, fresh.pub, old.priv, old.pub, c.human ?? "someone");
-      if (ok) n++; else console.error(`could not notify ${x.name}`);
-    }
-    c.keys = fresh;
-    Cfg.save(c);
-    const { record } = await import("./audit.ts");
-    record("key-pinned", "-", c.human ?? "this machine", `own rotation · notified ${n}/${contacts.length}`);
-    console.log(`New key in place and announced to ${n} of ${contacts.length} contact(s).`);
-    if (n < contacts.length) console.log(`Those who did not hear about it will have to run  spoochie contacts --forget-key ${c.human ?? ""}  and re-invite you.`);
-    return;
-  }
-
   // Dropping someone from your contacts: closes their spoochies and stops knowing them.
   if (cmd === "forget") {
     const who = (rest[0] ?? "").replace(/^@/, "");
@@ -722,7 +605,7 @@ async function main() {
       if (!x) { console.error(`I have nobody called @${k}`); process.exit(1); return; }
       delete x.npub; delete x.relays;
       Cfg.save(c);
-      console.log(`Forgot ${x.name}'s Nostr key. With ${x.name} it goes over Slack until you invite them again (spoochie invite --to ${x.id}).`);
+      console.log(`Forgot ${x.name}'s Nostr key. No spoochie reaches ${x.name} until you invite them again:  spoochie invite --name "${x.name}"`);
       return;
     }
     const Trust = await import("./trust.ts");
@@ -780,76 +663,6 @@ async function main() {
     return;
   }
 
-  if (cmd === "slack") {
-    const c = Cfg.load();
-    if (rest[0] === "off") { delete c.slack; Cfg.save(c); console.log("Slack turned off"); }
-    // Your own incoming webhook: your daemon posts a line there when a spoochie reaches
-    // you. No token, no bot, nobody else's credential; Slack gives one per person from
-    // the "Incoming Webhooks" app.
-    else if (rest[0] === "webhook") {
-      if (has(rest, "off")) {
-        delete c.notices?.slackWebhook;
-        { const L = await import("./keychain.ts"); L.remove(L.ACCOUNTS.webhook); }
-        Cfg.save(c);
-        console.log("No more Slack notices from your daemon. The macOS notice stays.");
-        return;
-      }
-      const url = rest[1];
-      if (!url || !/^https:\/\/hooks\.slack\.com\/[^\s]+$/.test(url)) {
-        console.error("usage:  spoochie slack webhook https://hooks.slack.com/services/...   |   spoochie slack webhook --off");
-        console.error("It is the URL of an incoming webhook of your own (Slack: Apps > Incoming Webhooks > Add to Slack, pick your DM or a channel).");
-        process.exit(2); return;
-      }
-      c.notices = { ...c.notices, slackWebhook: url };
-      // To the keychain only if you already keep your keys there (`spoochie keychain on`,
-      // which is opt-in): the URL is a credential, whoever has it posts in your Slack.
-      // Otherwise it sits in config.json at 0600 like the rest, and `keychain on` moves it.
-      const L = await import("./keychain.ts");
-      const kept = L.available() && Boolean(L.read(L.ACCOUNTS.signing)) && L.store(L.ACCOUNTS.webhook, url);
-      Cfg.save(c);
-      if (kept) console.log(`The webhook URL is in ${L.backendName()}; config.json keeps a marker.`);
-      console.log(`When a spoochie reaches you, your daemon posts a line there too: who, the subject, and to answer in the notice on your Mac.`);
-    }
-    else if (rest[0] === "setup") {
-      const tokenFile = flag(rest, "token-file");
-      const tokenKey = flag(rest, "token-key") ?? "userToken";
-      const botTokenKey = flag(rest, "bot-token-key") ?? "botToken";
-      let token = flag(rest, "token");
-      let botToken = flag(rest, "bot-token");
-      if (tokenFile) {
-        try {
-          const j = JSON.parse(readFileSync(rpath(tokenFile), "utf8"));
-          token = j[tokenKey]; botToken = j[botTokenKey];
-        } catch { console.error(`cannot read ${tokenFile}`); process.exit(1); }
-        if (!token) { console.error(`${tokenFile} has no "${tokenKey}" key`); process.exit(1); }
-      }
-      if (!token || !botToken) {
-        console.error("spoochie needs two tokens from the same Slack app:");
-        console.error("  --token xoxp-...      yours, a user token. Only used to look people up.");
-        console.error("  --bot-token xoxb-...  the app's. Posts and reads the threads.");
-        console.error("Or both from a file:  --token-file <path.json>");
-        process.exit(2);
-      }
-      // Both are checked before saving anything: a setup that says "done" and then does
-      // not deliver is worse than one that fails here.
-      const { whoIs } = await import("./slack.ts");
-      const me = await whoIs(token);
-      if (!me) { console.error("the user token is not valid: Slack won't tell me who you are (auth.test)"); process.exit(1); }
-      const bot = await whoIs(botToken);
-      if (!bot) { console.error("the bot token is not valid (auth.test)"); process.exit(1); }
-      const user = flag(rest, "user") ?? me.userId;
-      console.log(`You are ${me.user} in ${me.team} (${user}), and the bot is ${bot.user}`);
-      if (!c.human) c.human = me.user;
-      c.slack = tokenFile
-        ? { tokenFile: rpath(tokenFile), tokenKey, botTokenKey, userId: user, pollMs: 20_000 }
-        : { userToken: token, botToken, userId: user, pollMs: 20_000 };
-      Cfg.save(c);
-      await ensureDaemon();
-      out(await rpc({ op: "slack-reload" }));
-    } else console.log(USAGE);
-    return;
-  }
-
   await ensureDaemon();
 
   switch (cmd) {
@@ -895,7 +708,7 @@ async function main() {
       // otherwise the transcript stays on disk and nobody sees the link.
       if (r?.ok && Cfg.settings().transcript) {
         console.log(`\nNEXT STEP, do it now: publish ${join(TRANSCRIPTS_DIR, `${r.id}.html`)} with the Artifact tool`);
-        console.log(`and then register the URL so it shows up in the Slack thread:`);
+        console.log(`and then register the URL so both sides get the link:`);
         console.log(`  spoochie transcript ${r.id} --url <url>`);
       }
       if (r?.ok) console.log(`\n${HOW_TO_WAIT}`);
@@ -934,7 +747,7 @@ async function main() {
       if (r?.ok && aside) {
         console.log(inWindow
           ? `An aside Claude handles it in a NEW terminal WINDOW, in ${aside}. Nothing more from this spoochie reaches this session: do nothing, carry on with your work.`
-          : `An aside Claude handles it in the background in ${aside}. Nothing more from this spoochie reaches this session. It shows in Slack and with  spoochie show ${rest[0]}.`);
+          : `An aside Claude handles it in the background in ${aside}. Nothing more from this spoochie reaches this session. It shows with  spoochie show ${rest[0]}.`);
       }
       break;
     }
@@ -951,13 +764,10 @@ async function main() {
       if (text.length > MAX_MESSAGE) { console.error(`the message is over ${MAX_MESSAGE} characters (${text.length}). Cut it yourself or send a patch.`); process.exit(2); }
       const r = await rpc({ op: "say", sessionId: me.sessionId, id, text, files: fileList(rest), author: has(args(rest, 2), "human") ? "human" : "claude" });
       out(r);
-      // Over Nostr there is no Slack thread: the aside of a Nostr spoochie read "go out to
-      // Slack" and told its person the message had gone somewhere it never goes.
-      // A daemon one version older answers `transporte`, and "publicado", "encolado", "retenido".
-      const where = (r?.transport ?? r?.transporte) === "nostr" ? "over Nostr" : "to Slack";
+      // A daemon one version older answers "publicado", "encolado", "retenido".
       const delivered = ({ publicado: "published", encolado: "queued", retenido: "held" } as Record<string, string>)[r?.delivered] ?? r?.delivered;
-      if (delivered === "published") console.log(`Sent ${where === "to Slack" ? "in the Slack thread" : "over Nostr, encrypted"}. The other side's answer will reach you here as one more turn; there is nothing to do.`);
-      else if (delivered === "queued") console.log(`Queued: it goes out ${where} in a few seconds. If it failed, I would tell you right here. Don't treat it as stuck.`);
+      if (delivered === "published") console.log(`Sent over Nostr, encrypted. The other side's answer will reach you here as one more turn; there is nothing to do.`);
+      else if (delivered === "queued") console.log(`Queued: it goes out over Nostr in a few seconds. If it failed, I would tell you right here. Don't treat it as stuck.`);
       else if (delivered === "held") console.log("Held by the other side's guardian until their person releases it.");
       break;
     }
@@ -967,8 +777,7 @@ async function main() {
       const f = flag(rest, "diff-file");
       const diff = f ? readFileSync(rpath(f), "utf8") : git(me.cwd, ["diff", "HEAD"]);
       if (!diff?.trim()) { console.error("there is no diff to send"); process.exit(2); }
-      // Over Slack a patch bigger than this arrived cut, with a "continues in the
-      // transcript" the other side cannot apply. Better to say so here.
+      // A patch bigger than this goes as a branch: see MAX_PATCH. Better to say so here.
       if (diff.length > MAX_PATCH) {
         console.error(`the patch is ${diff.length} characters and the tunnel fits ${MAX_PATCH}.`);
         console.error(`Push the branch and send it:  spoochie branch ${id ?? "<id>"} <branch>`);
@@ -1031,7 +840,7 @@ async function main() {
     }
     case "selftest": {
       const { selftest } = await import("./selftest.ts");
-      console.log("Testing the whole loop on this machine, without touching Slack or your state.\n");
+      console.log("Testing the whole loop on this machine, without touching the relays or your state.\n");
       let failed = 0;
       for (const p of await selftest()) {
         if (!p.ok) failed++;

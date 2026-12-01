@@ -12,7 +12,7 @@ import { join } from "node:path";
 function home() {
   const h = mkdtempSync(join(tmpdir(), "sp-alias-"));
   mkdirSync(join(h, "sessions"), { recursive: true, mode: 0o700 });
-  writeFileSync(join(h, "config.json"), JSON.stringify({ human: "Ana", guardian: false, transcript: false, slack: { userId: "U_ANA" } }), { mode: 0o600 });
+  writeFileSync(join(h, "config.json"), JSON.stringify({ human: "Ana", guardian: false, transcript: false }), { mode: 0o600 });
   return h;
 }
 function cli(h: string, args: string[], input = "") {
@@ -41,12 +41,11 @@ for (const [old, now, input] of PAIRS) {
 
 test("the old config flags store the same config as the new ones", () => {
   const a = home(), b = home();
-  expect(cli(a, ["config", "--aparte", "off", "--copia", "off", "--borrar", "off", "--transporte", "slack", "--hilos", "canal", "--canal", "C0TEST"]).code).toBe(0);
-  expect(cli(b, ["config", "--aside", "off", "--copy", "off", "--erase", "off", "--transport", "slack", "--threads", "channel", "--channel", "C0TEST"]).code).toBe(0);
+  expect(cli(a, ["config", "--aparte", "off", "--copia", "off", "--borrar", "off"]).code).toBe(0);
+  expect(cli(b, ["config", "--aside", "off", "--copy", "off", "--erase", "off"]).code).toBe(0);
   const read = (h: string) => JSON.parse(readFileSync(join(h, "config.json"), "utf8"));
   expect(read(a)).toEqual(read(b));
   // And what lands on disk has the English names, whichever flags wrote it.
   expect(read(b).aside).toBe(false);
-  expect(read(b).slack?.threads).toBe("channel");
   expect(read(a).aparte).toBeUndefined();
 });

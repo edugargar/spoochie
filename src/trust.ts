@@ -24,12 +24,8 @@ import * as Cfg from "./config.ts";
 
 export type Level = "high" | "normal";
 
-/** The contact behind a sender, whether Slack id or Nostr key. */
-export function contactOf(c: Cfg.Config, sender: { slackUser?: string; npub?: string }): { name: string; level?: Level; auto?: string[] } | null {
-  if (sender.slackUser) {
-    const byId = Cfg.contactById(c, sender.slackUser);
-    if (byId) return byId as { name: string; level?: Level; auto?: string[] };
-  }
+/** The contact behind a sender, by their Nostr key. */
+export function contactOf(c: Cfg.Config, sender: { npub?: string }): { name: string; level?: Level; auto?: string[] } | null {
   if (sender.npub) {
     const byKey = Cfg.contactByNpub(c, sender.npub);
     if (byKey) return byKey as { name: string; level?: Level; auto?: string[] };
@@ -37,7 +33,7 @@ export function contactOf(c: Cfg.Config, sender: { slackUser?: string; npub?: st
   return null;
 }
 
-export function levelOf(c: Cfg.Config, sender: { slackUser?: string; npub?: string }): Level {
+export function levelOf(c: Cfg.Config, sender: { npub?: string }): Level {
   return contactOf(c, sender)?.level === "high" ? "high" : "normal";
 }
 
@@ -52,7 +48,7 @@ export const repoName = (cwd: string) => cwd.replace(/\/+$/, "").split("/").pop(
  * be a master key to every machine you work on, and the repo is exactly what limits what
  * the answering Claude can read.
  */
-export function autoAccepts(c: Cfg.Config, sender: { slackUser?: string; npub?: string }, cwd: string): boolean {
+export function autoAccepts(c: Cfg.Config, sender: { npub?: string }, cwd: string): boolean {
   const contact = contactOf(c, sender);
   if (!contact?.auto?.length) return false;
   return contact.auto.includes(repoName(cwd));

@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { newKeys } from "../src/signing.ts";
-import { cleanString, readInvite, createInvite, inviteData, codeArg, codeLine, printedCode } from "../src/join.ts";
+import { cleanString, readInvite, createInvite, codeArg, codeLine, printedCode } from "../src/join.ts";
 
 // An invite is worth the inviter's public keys, not any secret.
 const ME = { id: "U0EDU001", name: "Edu", np: "a".repeat(64) };
@@ -10,7 +10,7 @@ test("the string is pulled out of the whole pasted command", () => {
   expect(cleanString(`spoochie join ${blob} --email ana@example.com`)).toBe(blob);
 });
 
-test("the string is pulled out of the plugin slash command and Slack backticks", () => {
+test("the string is pulled out of the plugin slash command and chat backticks", () => {
   expect(cleanString("/spoochie:join `" + blob + "`")).toBe(blob);
 });
 
@@ -29,31 +29,23 @@ test("a long flag is not mistaken for the string", () => {
 
 test("the invite carries the inviter's key, and no secret", () => {
   expect(readInvite(blob)?.i?.np).toBe("a".repeat(64));
-  expect(readInvite(blob)?.t).toBe("Team");
-  expect(Buffer.from(blob, "base64url").toString()).not.toContain("xoxb-");
+  expect(Object.keys(readInvite(blob)!)).toEqual(["i"]);
 });
 
 test("what is not an invite does not get through", () => {
   expect(readInvite("not-base64-of-anything")).toBeNull();
-  expect(readInvite(Buffer.from(JSON.stringify({ t: "Team" })).toString("base64url"))).toBeNull();
-  // A bare token no longer makes a string valid: with no Nostr key it is not an invite.
-  expect(readInvite(Buffer.from(JSON.stringify({ b: "xoxb-" + "z".repeat(40) })).toString("base64url"))).toBeNull();
+  // With no Nostr key it is not an invite, whatever else it carries.
+  expect(readInvite(Buffer.from(JSON.stringify({ n: "Sam" })).toString("base64url"))).toBeNull();
 });
 
 import { inviteText } from "../src/join.ts";
 import * as Cfg from "../src/config.ts";
 
 test("an addressed invite carries who it is for and who invites, and survives pasting", () => {
-  const blob = createInvite({ t: "Team", u: "U0SAM001", n: "Sam", i: ME });
+  const blob = createInvite({ n: "Sam", i: ME });
   const read = readInvite(cleanString(inviteText(blob, "Edu"))!);
-  expect(read?.u).toBe("U0SAM001");
   expect(read?.n).toBe("Sam");
   expect(read?.i).toEqual({ id: "U0EDU001", name: "Edu", np: "a".repeat(64) });
-});
-
-test("a recipient that does not look like a Slack id is ignored", () => {
-  const blob = createInvite({ i: ME, u: "../etc" as any });
-  expect(readInvite(blob)?.u).toBeUndefined();
 });
 
 test("the DM carries the four steps and the whole string", () => {
@@ -72,34 +64,6 @@ test("the contacts resolve @name ignoring case and spaces", () => {
   expect(Cfg.contact(c, "sam")).toBeNull();
 });
 
-test("there is no way to put the bot token in an invite", async () => {
-  const { inviteData, createInvite, readInvite, inviteText } = await import("../src/join.ts");
-  const me = { id: "U0EDU001", name: "Edu", np: "a".repeat(64), r: ["wss://x"] };
-  const inv = inviteData({ team: "Team", to: { id: "U0SAM001", name: "Sam" }, me });
-  expect(inv.u).toBe("U0SAM001");
-  expect(inv.i?.np).toBe("a".repeat(64));
-  // Anyone can open the string with a base64 decoder: there is no token inside, and no
-  // flag is left that puts it back. There used to be one: --con-slack.
-  const blob = createInvite(inv);
-  const inside = Buffer.from(blob, "base64url").toString();
-  expect(inside).not.toContain("xoxb-");
-  expect(inside).not.toContain("xoxp-");
-  expect(JSON.parse(inside).b).toBeUndefined();
-  expect(readInvite(blob)?.u).toBe("U0SAM001");
-  expect(inviteText(blob, "Edu")).toContain("There is no password inside");
-  expect(inviteText(blob, "Edu")).not.toContain("token");
-});
-
-test("an old invite with a token inside is read, but the token is dropped and reported", async () => {
-  const { createInvite, readInvite } = await import("../src/join.ts");
-  // What `spoochie invite --con-slack` sent up to 0.9.8.
-  const old = createInvite({ t: "Team", u: "U0SAM001", i: ME, ...({ b: "xoxb-" + "z".repeat(40) } as any) });
-  const read = readInvite(old);
-  expect(read?.u).toBe("U0SAM001");
-  expect(read?.carriedToken).toBe(true);
-  expect(JSON.stringify(read)).not.toContain("xoxb-");
-});
-
 /**
  * The seam between the two halves of the join.
  *
@@ -115,10 +79,7 @@ test("the nonce survives the whole trip: recorded on invite, carried in the stri
   const c: any = {};
   const { k } = newInvite(c, { id: "U_SAM", name: "Sam" }, 1000);
 
-  const blob = createInvite(inviteData({
-    team: "Team", to: { id: "U_SAM", name: "Sam" },
-    me: { id: "U_EDU", name: "Edu", np: "a".repeat(64), r: ["wss://one"] }, k,
-  }));
+  const blob = createInvite({ n: "Sam", i: { id: "U_EDU", name: "Edu", np: "a".repeat(64), r: ["wss://one"] }, k });
   const read = readInvite(blob);
   expect(read?.k).toBe(k);
   // And with that nonce, the inviter recognises who is joining.
@@ -163,35 +124,35 @@ test("joining with a group leaves it pending on the inviter, who becomes a direc
   const { applyInvite } = await import("../src/join.ts");
   const c: Cfg.Config = { guardian: true, transcript: false };
   const inv = readInvite(createInvite({ n: "Bea", i: { id: `nostr:${"a".repeat(64)}`, name: "Edu", np: "a".repeat(64) }, g: { id: "q3V0abcdEFGH", name: "team" } }))!;
-  const r = applyInvite(c, inv, { username: "bea-mac", now: 5000 });
+  applyInvite(c, inv, { username: "bea-mac", now: 5000 });
   // Only that admin can send the first list (groups.ts: judge).
   expect(c.pendingGroups).toEqual({ q3V0abcdEFGH: { name: "team", admin: "a".repeat(64), at: 5000 } });
   const edu = Cfg.contactByNpub(c, "a".repeat(64)) as any;
   expect(edu.id).toBe(`nostr:${"a".repeat(64)}`);
   expect(edu.direct).toBe(true);
   expect(c.human).toBe("Bea");
-  // No Slack id anywhere, and none needed.
-  expect(r.userId).toBeUndefined();
-  expect(c.slack).toBeUndefined();
 });
 
-test("joining without a group leaves nothing pending, and a Slack id is kept only when given", async () => {
+test("joining without a group leaves nothing pending", async () => {
   const { applyInvite } = await import("../src/join.ts");
   const c: Cfg.Config = { guardian: true, transcript: false };
-  const inv = readInvite(createInvite({ i: ME }))!;
-  expect(applyInvite(c, inv, { user: "U0BEA001", username: "bea" }).userId).toBe("U0BEA001");
+  // An invite from 0.11 or earlier may carry a recipient id and a team: they are not copied.
+  const inv = readInvite(createInvite({ i: ME, ...({ u: "U0BEA001", t: "Team" } as any) }))!;
+  expect(JSON.stringify(inv)).not.toContain("U0BEA001");
+  applyInvite(c, inv, { username: "bea" });
   expect(c.pendingGroups).toBeUndefined();
-  expect(c.slack?.userId).toBe("U0BEA001");
   expect((Cfg.contactById(c, "U0EDU001") as any).direct).toBe(true);
 });
 
-test("an inviter without Slack keeps their whole nostr: id", () => {
+test("an inviter keeps their whole nostr: id", () => {
   const id = `nostr:${"c".repeat(64)}`;
   expect(readInvite(createInvite({ i: { id, name: "Edu", np: "c".repeat(64) } }))?.i?.id).toBe(id);
 });
 
-test("the invite text no longer asks for a Slack id", () => {
-  expect(inviteText(createInvite({ i: ME }), "Edu")).not.toContain("Slack");
+test("the invite text carries no secret and asks for no account", () => {
+  const t = inviteText(createInvite({ i: ME }), "Edu");
+  expect(t).toContain("There is no password inside");
+  expect(t).not.toContain("token");
 });
 
 /**

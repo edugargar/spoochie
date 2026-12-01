@@ -24,11 +24,10 @@ export type Config = {
    *  it works in the real checkout. */
   asideCopy?: boolean;
   /** Closing a spoochie deletes the conversation: locally (id, subject, who and when
-   *  remain) and on the transport (on Slack, everything the bot posted; what a person
-   *  typed by hand stays, the bot cannot delete it). On by default. */
+   *  remain), and a deletion request goes to the relays for what was sent. On by default. */
   eraseOnClose?: boolean;
-  /** Who invited you, and whom you have invited. "@edu" resolves here before asking
-   *  Slack, which needs users:read to search by name. */
+  /** Who invited you, whom you have invited, and the members of your groups. "@edu"
+   *  resolves here. */
   contacts?: Record<string, {
     id: string; name: string; pk?: string; npub?: string; relays?: string[];
     /** Trust level. "high" silences the "off topic" labels, which are noise when you
@@ -53,8 +52,6 @@ export type Config = {
   /** The group named by the invite I joined with, until its first roster arrives. Only
    *  that admin can send me the first one. */
   pendingGroups?: Record<string, { name: string; admin: string; at: number }>;
-  /** Per-person notices outside the Mac. Your own incoming webhook: nobody else's token. */
-  notices?: { slackWebhook?: string };
   /** Unredeemed invites, by nonce: who was invited and when. A hello over Nostr only gets
    *  in with one of these (keys.ts). They expire after 30 days. */
   invites?: Record<string, { id?: string; name?: string; at: number; group?: string;
@@ -62,41 +59,13 @@ export type Config = {
     code?: string; tries?: number }>;
   /** This person's Nostr keys (secp256k1, hex) and relays. Born at join. */
   nostr?: { sk?: string; pk?: string; relays?: string[] };
-  /** How spoochies travel with someone who has a Nostr key: "nostr" (default if both
-   *  have one) or "slack". Over Nostr, Slack notices come only from your own webhook (`notices`). */
-  transport?: "nostr" | "slack";
-  /** The ed25519 key envelopes are signed with. Born at join. */
+  /** The ed25519 key group rosters are signed with. Born at join. */
   keys?: { pub: string; priv: string };
-  slack?: {
-    /** User token (xoxp-) of your Slack app, obtained via OAuth. Yours, not shared.
-     *  Empty if you use tokenFile. No longer needed for anything: the bot token is enough. */
-    userToken?: string;
-    /** JSON file to read the token from, to avoid a second copy to rotate if another
-     *  tool of yours already stores one. */
-    tokenFile?: string;
-    /** Key inside that JSON. Defaults to "userToken". */
-    tokenKey?: string;
-    /** The app's bot token (xoxb-). It is an app credential, not a personal one: all
-     *  spoochie traffic lives in the DM between the bot and each person, which is ONE
-     *  channel per machine to poll instead of someone's 197 DMs. */
-    botToken?: string;
-    botTokenKey?: string;
-    /** Your Slack user id, to know which messages in the thread are yours. */
-    userId: string;
-    /** Where the thread of each spoochie you open lives. "group": a group DM with the
-     *  bot, you and the other person, which you both see (needs mpim:write, mpim:read and
-     *  mpim:history on the app). "channel": a fixed channel (`channel`), which everyone in
-     *  it sees. "dm": the DM between the bot and the recipient, which you do not see.
-     *  Defaults to "group", and if the app lacks the permissions it falls back to "dm"
-     *  with a warning. */
-    threads?: "group" | "channel" | "dm";
-    channel?: string;
-    /** How often open threads are polled. */
-    pollMs: number;
-  };
 };
 
 const FILE = join(ROOT, "config.json");
+/** Top-level keys of a 0.11 config that 0.12 no longer reads. */
+const RETIRED_KEYS = ["slack", "notices", "transport", "transporte", "avisos"];
 const DEFAULTS: Config = { guardian: true, transcript: false, aside: true };
 
 /**
@@ -110,18 +79,19 @@ export function fromOlderConfig(j: any): any {
     aparte: "aside", aparteCopia: "asideCopy", borrarAlCerrar: "eraseOnClose", avisos: "notices",
     invitaciones: "invites", grupos: "groups", grupoPendiente: "pendingGroups", transporte: "transport",
   });
-  renameKey(j.slack, "hilos", "threads");
-  renameValue(j.slack, "threads", { grupo: "group", canal: "channel" });
-  renameKey(j.slack, "canal", "channel");
   eachEntry(j.invites, inv => renameKey(inv, "grupo", "group"));
   // The keychain marker was "@llavero".
-  for (const [o, k] of [[j.keys, "priv"], [j.nostr, "sk"], [j.slack, "botToken"], [j.notices, "slackWebhook"]] as const) {
+  for (const [o, k] of [[j.keys, "priv"], [j.nostr, "sk"]] as const) {
     renameValue(o, k, { [L.OLD_MARKER]: L.MARKER });
   }
   eachEntry(j.contacts, x => {
     renameKey(x, "nivel", "level", { alto: "high" });
     renameKeys(x, { visto: "lastSeen", directo: "direct", grupos: "groups" });
   });
+  // 0.12 travels only over Nostr. What 0.11 and earlier kept for the other transport
+  // (its tokens, its notices, the transport choice) is dropped on load, and the next
+  // save writes the file without it. The keychain copies go in `dropRetiredSecrets`.
+  for (const k of RETIRED_KEYS) delete j[k];
   return j;
 }
 
@@ -129,7 +99,7 @@ const BACKUP = `${FILE}.bak`;
 
 /**
  * Whether the file exists but could not be read. While this is true, `save` does not
- * write: in here are your signing key, your Nostr key, the bot token and your whole
+ * write: in here are your signing key, your Nostr key and your whole
  * contacts list, and saving over something we do not understand loses them for good.
  */
 let broken = false;
@@ -173,7 +143,7 @@ export function load(): Config {
     return fillFromKeychain(backup);
   }
   broken = true;
-  console.error(`spoochie: ${FILE} does not parse and there is no usable backup. I will NOT write over it: it holds your signing key, your Nostr key, the bot token and your contacts. Put it aside and look at what is inside.`);
+  console.error(`spoochie: ${FILE} does not parse and there is no usable backup. I will NOT write over it: it holds your signing key, your Nostr key and your contacts. Put it aside and look at what is inside.`);
   return { ...DEFAULTS };
 }
 
@@ -200,22 +170,18 @@ export function settings(): Config {
  * "@keychain" and have the other side drop the envelopes without knowing why.
  */
 export function fillFromKeychain(c: Config): Config {
-  const needs = c.keys?.priv === L.MARKER || c.nostr?.sk === L.MARKER || c.slack?.botToken === L.MARKER || c.notices?.slackWebhook === L.MARKER;
+  const needs = c.keys?.priv === L.MARKER || c.nostr?.sk === L.MARKER;
   if (!needs) return c;
   if (c.keys?.priv === L.MARKER) { const v = L.read(L.ACCOUNTS.signing); if (v) c.keys = { ...c.keys, priv: v }; }
   if (c.nostr?.sk === L.MARKER) { const v = L.read(L.ACCOUNTS.nostr); if (v) c.nostr = { ...c.nostr, sk: v }; }
-  if (c.slack?.botToken === L.MARKER) { const v = L.read(L.ACCOUNTS.bot); if (v) c.slack = { ...c.slack!, botToken: v }; }
-  if (c.notices?.slackWebhook === L.MARKER) { const v = L.read(L.ACCOUNTS.webhook); if (v) c.notices = { ...c.notices, slackWebhook: v }; }
   return c;
 }
 
-/** Moves the three secrets to the keychain and leaves the marker in the file. Returns which ones. */
+/** Moves the two secrets to the keychain and leaves the marker in the file. Returns which ones. */
 export function toKeychain(c: Config): string[] {
   const moved: string[] = [];
   if (c.keys?.priv && c.keys.priv !== L.MARKER && L.store(L.ACCOUNTS.signing, c.keys.priv)) { c.keys.priv = L.MARKER; moved.push("signing key"); }
   if (c.nostr?.sk && c.nostr.sk !== L.MARKER && L.store(L.ACCOUNTS.nostr, c.nostr.sk)) { c.nostr.sk = L.MARKER; moved.push("Nostr key"); }
-  if (c.slack?.botToken && c.slack.botToken !== L.MARKER && L.store(L.ACCOUNTS.bot, c.slack.botToken)) { c.slack.botToken = L.MARKER; moved.push("bot token"); }
-  if (c.notices?.slackWebhook && c.notices.slackWebhook !== L.MARKER && L.store(L.ACCOUNTS.webhook, c.notices.slackWebhook)) { c.notices.slackWebhook = L.MARKER; moved.push("Slack webhook"); }
   return moved;
 }
 
@@ -225,36 +191,12 @@ export function fromKeychain(c: Config): string[] {
   const pairs: [keyof typeof L.ACCOUNTS, (v: string) => void][] = [
     ["signing", v => { c.keys = { ...c.keys!, priv: v }; }],
     ["nostr", v => { c.nostr = { ...c.nostr, sk: v }; }],
-    ["bot", v => { c.slack = { ...c.slack!, botToken: v }; }],
-    ["webhook", v => { c.notices = { ...c.notices, slackWebhook: v }; }],
   ];
   for (const [account, put] of pairs) {
     const v = L.read(L.ACCOUNTS[account]);
     if (v) { put(v); L.remove(L.ACCOUNTS[account]); restored.push(account); }
   }
   return restored;
-}
-
-/** The token, wherever it comes from. Reading it from another tool's file instead of
- *  copying it avoids two copies to rotate separately. */
-export function slackToken(c: Config): string | null {
-  if (c.slack?.userToken) return c.slack.userToken;
-  if (!c.slack?.tokenFile) return null;
-  try {
-    const j = JSON.parse(readFileSync(c.slack.tokenFile, "utf8"));
-    const t = j[c.slack.tokenKey ?? "userToken"];
-    return typeof t === "string" && t ? t : null;
-  } catch { return null; }
-}
-
-/** The bot token, from the same file if needed. */
-export function slackBotToken(c: Config): string | null {
-  if (c.slack?.botToken) return c.slack.botToken;
-  if (!c.slack?.tokenFile) return null;
-  try {
-    const t = JSON.parse(readFileSync(c.slack.tokenFile, "utf8"))[c.slack.botTokenKey ?? "botToken"];
-    return typeof t === "string" && t ? t : null;
-  } catch { return null; }
 }
 
 /** Contacts are stored under their name lowercased and without spaces, which is how it
@@ -400,8 +342,6 @@ export function mask(c: Config): Config {
   const copy: Config = JSON.parse(JSON.stringify(c));
   if (copy.keys?.priv && L.read(L.ACCOUNTS.signing)) copy.keys.priv = L.MARKER;
   if (copy.nostr?.sk && L.read(L.ACCOUNTS.nostr)) copy.nostr.sk = L.MARKER;
-  if (copy.slack?.botToken && L.read(L.ACCOUNTS.bot)) copy.slack.botToken = L.MARKER;
-  if (copy.notices?.slackWebhook && L.read(L.ACCOUNTS.webhook)) copy.notices.slackWebhook = L.MARKER;
   return copy;
 }
 
@@ -413,7 +353,7 @@ export function mask(c: Config): Config {
  * mean touching the protocol to answer something the conversation itself already
  * answers. What is stored is a fact we already have: when their last one arrived.
  * `spoochie contacts` shows it, and with that you decide whether to open a tunnel now or
- * write on Slack.
+ * reach them some other way.
  */
 export function touchContact(sender: { id?: string; npub?: string }, now = Date.now()) {
   const c = load();

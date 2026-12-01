@@ -18,7 +18,7 @@
  *   context      11 pt monospaced, tertiary color (the branch is code, it reads as code)
  *   -----
  *   what happens 11 pt, tertiary color
- *   buttons      "Not now", "Open in Slack", "Let it in" (this one has the accent and Return)
+ *   buttons      "Not now", "Let it in" (this one has the accent and Return)
  *
  * The background is an NSVisualEffectView with the popover material, the same
  * translucent glass as the system menus. The title bar is there but hidden: no title,
@@ -44,8 +44,8 @@ import { envVar } from "./paths.ts";
 export const WIDTH = 440;
 const MARGIN = 26;
 
-/** What the notice shows, already in pieces. The window, the Slack DM and the aside's
- *  first turn share it, so the three say the same thing. */
+/** What the notice shows, already in pieces. The window and the aside's first turn
+ *  share it, so both say the same thing. */
 export type Parts = { who: string; subject: string; context: string; quote: string; footer: string };
 
 /** The quote is trimmed by sentences, not by characters: cutting mid-word and pasting
@@ -78,7 +78,7 @@ export function parts(t: T.Thread): Parts {
   };
 }
 
-export const BUTTONS = { decline: "Not now", slack: "Open in Slack", accept: "Let it in" };
+export const BUTTONS = { decline: "Not now", accept: "Let it in" };
 
 /**
  * Where the window goes, in points, counting from the top left.
@@ -106,14 +106,14 @@ export function requestedPosition(): { x: number; y: number } | null {
  * Testing it by clicking with the window visible flickers over the work of whoever runs
  * the tests, so with this variable the window comes out transparent, with no Dock icon
  * and without taking focus, and a timer presses the button with that number (1 decline,
- * 2 Slack, 3 accept). Everything else is the real window: the same NSWindow, the same
+ * 3 accept). Everything else is the real window: the same NSWindow, the same
  * action, the same modal and the same output. Only the process that generates the
  * script reads it, that is the daemon of whoever runs it; nothing arriving through the
  * tunnel can set it.
  */
-export function requestedClick(): 1 | 2 | 3 | 0 {
+export function requestedClick(): 1 | 3 | 0 {
   const v = envVar("SPOOCHIE_WINDOW_CLICK", "SPOOCHIE_VENTANA_CLIC");
-  return v === "1" ? 1 : v === "2" ? 2 : v === "3" ? 3 : 0;
+  return v === "1" ? 1 : v === "3" ? 3 : 0;
 }
 
 /**
@@ -129,11 +129,8 @@ export function windowScript(t: T.Thread, icon: string | null): string {
     icon: icon ?? "",
     pos: requestedPosition(),
     click: requestedClick(),
-    // "Open in Slack" only when the thread lives there. Over Nostr there is none, and the
-    // button opened an empty app_redirect (real test 2026-10-10, three people, no Slack).
     buttons: [
       { title: BUTTONS.decline, tag: 1, key: "" },
-      ...(t.slack ? [{ title: BUTTONS.slack, tag: 2, key: "" }] : []),
       { title: BUTTONS.accept, tag: 3, key: "\r" },
     ],
     width: WIDTH,

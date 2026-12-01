@@ -4,8 +4,8 @@
  * `daemon.log` exists and is good for debugging, but it mixes everything and gets rotated
  * without a second look: what lives there is a process's state. What is missing is the
  * other question, the one asked after something happens: who opened, who accepted, what
- * the guardian held back, who released it and when. Today that is spread across the Slack
- * thread (deleted on close), the transcript (same) and the daemon log (nobody reads it).
+ * the guardian held back, who released it and when. Today that is spread across the
+ * transcript (deleted on close) and the daemon log (nobody reads it).
  *
  * It goes here, one line per fact, in plain text, never deleted. Only facts and names,
  * never the text of the messages: deleting on close has to stay true, and a log that kept

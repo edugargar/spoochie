@@ -17,7 +17,7 @@ sequenceDiagram
     CA->>DA: spoochie open @bob --subject "the modal breaks"
     DA->>R: invitation, encrypted to Bob's key
     R-->>DB: delivers it
-    DB->>B: macOS notice "Alice is calling" [Let it in] (and a line in Bob's own Slack webhook, if he set one)
+    DB->>B: macOS notice "Alice is calling" [Let it in]
     B->>DB: clicks Let it in
     DB->>CB: opens a new Terminal window with a read-only Claude, hands it the thread
     CB->>CB: reads its local files
@@ -79,8 +79,6 @@ Parts:
   private messages through public relays, no server of ours.
 - **groups**: a member list signed by an admin, which makes everyone in it a contact of
   everyone else (`src/groups.ts`). It travels over the same relays.
-- **Slack**: optional. Your own incoming webhook for notices, and the legacy transport for
-  peers from before 0.9 or teams that choose it.
 - **guardian**: on the receiving side, Haiku reads every incoming message. Off-topic
   gets a label; a message that asks the receiving Claude to act is held until the
   receiving human releases it.
@@ -96,8 +94,8 @@ Parts:
 A spoochie that lands in the session you are working in smears someone else's
 conversation over your screen. So it never does. On macOS an incoming spoochie is a
 **system dialog**, outside every terminal, with the spoochie dog on it: who is asking, the
-subject, the question, and three buttons. "Let it in" accepts; "Not now" closes the
-tunnel as rejected; "Open in Slack" opens the thread, where replying also accepts. Your
+subject, the question, and two buttons. "Let it in" accepts; "Not now" closes the
+tunnel as rejected. Your
 open sessions see nothing at all, before or after.
 
 Once you accept, the daemon opens a **new terminal window** running a Claude of its own
@@ -131,11 +129,10 @@ into that session as a turn instead, and its Claude asks you.
   `~/.claude/spoochie/aside/<id>.log`.
 - `--here` on `accept` or `take` keeps the old behaviour: that session answers itself.
 - `spoochie config --aside off` turns the side Claude off for good.
-- Where it runs is posted in the Slack thread, not in your terminals.
 
 ## Nostr: no server, your keys, encrypted, deleted
-Since 0.9, the conversation between two machines travels over [Nostr](https://nostr.com)
-by default, and Slack is the notifier. There is no server of ours and no account for
+Since 0.9, the conversation between two machines travels over [Nostr](https://nostr.com).
+There is no server of ours and no account for
 anyone: each person gets a secp256k1 key pair at join (in `~/.claude/spoochie/config.json`,
 mode 0600), and messages go through public relays that already exist. Anyone can run
 one; each person picks theirs (`spoochie nostr --relays wss://a,wss://b`; six free
@@ -155,79 +152,26 @@ Who can reach you: only someone whose key is in your contacts, which is what the
 invitation puts there. A perfectly formed envelope from an unknown key is dropped
 without opening a tunnel. The invitation carries the inviter's key and relays; when the
 newcomer joins, their daemon sends a hello with their key back over Nostr, and the two
-can talk. People who were already on spoochie by Slack exchange keys automatically: each
-daemon sends its key by Slack DM once to every contact that has none, and the other
-daemon answers with its own. Nothing to re-join.
+can talk. Since 0.12 Nostr is the only transport: a contact with no Nostr key cannot be
+reached and has to be invited again with `spoochie invite --name <name>`.
 
-Since 0.10 nobody's bot notifies anybody else. When someone opens a spoochie with you
-over Nostr, your own daemon raises the dialog on your Mac and, if you set one, posts a
-line to your own Slack webhook. The thread itself is not in Slack. `spoochie config --transport slack` puts threads back in Slack
-for everyone; contacts without a Nostr key use Slack regardless.
+When someone opens a spoochie with you, your own daemon raises the dialog on your Mac.
 
 Files (screenshots, logs) travel too, since 0.9.2: each file goes in 20 KB chunks, one
 encrypted envelope per chunk, and the other daemon reassembles it in its own spool and
-announces the local path, exactly as the Slack bridge does. The relay sees neither the
-name nor the bytes. The 10 MB cap is the same as over Slack; a 500 KB screenshot is 25
+announces the local path. The relay sees neither the
+name nor the bytes. The cap is 10 MB; a 500 KB screenshot is 25
 envelopes. Chunks that arrive before the invitation wait in the spool until it does.
 
 Tested against real relays (publish, receive, decrypt, delete) and with two real daemons
 talking through a shared directory that stands in for the relays, with the whole
 lifecycle and a check that no plaintext ever touches the "relay".
 
-## Slack, inside
-This section is about the Slack transport, which you only get with
-`spoochie config --transport slack` or with a peer from before 0.9. Since 0.10 the
-normal path needs no Slack at all; a webhook of your own is the only Slack piece most
-people will use.
-
-Two places, two jobs. The **DM between the bot and each person** is the mailbox: it is
-the one channel each machine polls for what arrives. The **thread of each spoochie**
-lives, by default, in a **group DM with the bot, you and the other person**, so both of
-you see the whole conversation in Slack. (The first version kept the thread in the
-receiver's bot DM, and the person who opened it never saw it in Slack.) When you open a
-spoochie, the daemon posts the invitation in that group and drops the same invitation in
-the receiver's bot DM with a pointer to the group; their daemon follows the pointer and
-polls the group thread from then on.
-
-`spoochie config --threads` picks where threads live:
-
-- `group` (default): a group DM per pair. Private to the two of you. Needs `mpim:write`,
-  `mpim:read` and `mpim:history` on the bot; without them the daemon says so once and
-  falls back to `dm`.
-- `channel --channel C0…`: one channel for every spoochie of the team. Everyone in the channel
-  sees everything, which may be the point. Invite the bot to the channel.
-- `dm`: the receiver's bot DM only. The opener sees replies in their terminal, not in Slack.
-
-Bot scopes for the normal path: `chat:write`, `im:write`, `im:read`, `im:history`, plus
-the three `mpim:*` above for group threads. `docs/slack-app-manifest.yml` is the whole
-app, ready to paste into "Create app from manifest", so nobody edits scopes by hand. `spoochie invite --to` resolves the newcomer
-on the inviter's side, and the invitation carries both ids, so nobody is looked up in
-Slack afterwards. `users:read` and `users:read.email` are only needed to invite by email
-or by name, and for `@someone` who isn't in your local contacts. No user token is needed
-for anything. Both machines need 0.7.1 or later for group threads: an older receiver
-ignores the pointer and answers in its DM.
-
-Alternatives I tried and dropped, with the measurement:
-
-- **Socket Mode**: with several connections from the same app, Slack delivers each event
-  to ONE of them. A spoochie for Bob could be grabbed by Alice's daemon.
-- **Walking your DMs looking for the header**: the first version, and it fell over on the
-  first real account. 197 DMs, `conversations.history` is Tier 3, and Slack returned
-  `ratelimited` on the second channel.
-
-`conversations.replies` and `conversations.history` are Tier 3: about 50 per minute **per
-method and per app**, shared by the whole team. So each daemon caps itself: at most 4
-threads per tick, round-robin, and the inbox poll adapts to the team size (your contacts
-plus you) so that discovery never uses more than 25 `history` calls a minute in total:
-every 5 s for up to 2 people, 10 s for 4, 36 s for 15, 60 s for 25. An invitation shows
-up within one poll. For 15 people with two conversations at once that's 25 `history` and
-24 `replies` calls per minute. On a 429, `Retry-After` is honoured and everything stops.
-
 ## Screenshots and files
 
 `--files a.png,b.diff` on `open` or `say`. Within one machine they travel as absolute
-paths and the Claude across opens them under its permissions. Across machines the bot
-uploads them to the thread and the daemon on the other side downloads them to its own
+paths and the Claude across opens them under its permissions. Across machines they
+travel over Nostr in encrypted chunks and the daemon on the other side reassembles them in its own
 spool, so what that session receives is a path that exists on **its** disk. 10 MB cap:
 spoochie is for clues, not for moving binaries.
 
@@ -235,10 +179,8 @@ spoochie is for clues, not for moving binaries.
 
 When a spoochie closes, the conversation is deleted: locally only the envelope stays
 (id, subject, who, when, why it closed) so `list` still works and the same id can't be
-reused; the messages, the downloaded files and the HTML transcript go. In Slack, 45 s
-later (enough for the other daemon to read the close), everything the bot posted goes
-too: the thread, its files, and the pointer in the receiver's DM. What a person typed by
-hand stays, because the bot can't delete it. The knowledge lives on in the Claude that
+reused; the messages, the downloaded files and the HTML transcript go. The relays are
+asked to delete every event the spoochie published. The knowledge lives on in the Claude that
 had the conversation: the asking session keeps every answer in its context and carries
 on. `spoochie config --erase off` keeps conversations instead.
 
@@ -248,14 +190,13 @@ ten minutes later.
 
 ## The transcript
 
-Off by default, and we turned it off for ourselves too: the Slack thread already is the
-shared record, and publishing costs the opener's session one Artifact call per turn. The
+Off by default, and we turned it off for ourselves too: publishing costs the opener's session one Artifact call per turn. The
 HTML file in `~/.claude/spoochie/transcripts/` is written regardless, for free, and
 `spoochie show <id>` reads the thread. If you turn it on, it republishes itself. The daemon keeps the HTML current but can't publish an Artifact,
 which is a tool of the Claude session, so the republish request rides along with the turn
 that session is already receiving. For a spoochie you open, your session publishes it.
 For one that arrives, the Claude on the side publishes it from its window, so your
-working session never sees the request and the link still shows up in the Slack thread.
+working session never sees the request.
 
 ## Code map
 
@@ -271,8 +212,6 @@ src/
   context.ts    the branch, SHA and touched files sent with a question
   daemon.ts     clocks, routing, delivery
   nostr.ts      the transport: NIP-17 messages through public relays
-  slack.ts      the bridge: discovery, threads, call budget
-  webhook.ts    your own Slack incoming webhook, for notices
   groups.ts     member lists signed by an admin, and the contacts they bring
   rosters.ts    when a group's list is sent and what happens when one arrives
   threads.ts    the envelope, the fence, the limits

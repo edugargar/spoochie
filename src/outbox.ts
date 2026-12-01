@@ -2,13 +2,13 @@
  * Outbox with merging, kept on disk.
  *
  * A Claude that thinks the channel truncates sends its answer as 23 messages in a row, and
- * in Slack that is a wall of numbered chunks. Text messages from the same side that
+ * the other side gets a wall of numbered chunks. Text messages from the same side that
  * land in the same window go out as one. Two and a half seconds go unnoticed
  * next to how long a model takes to think.
  *
  * What is pending is written to ~/.claude/spoochie/outbox.json: a daemon restart (an
  * update, launchd relaunching it) no longer loses the messages that were
- * waiting for their window, nor the ones Slack rejected; on startup they resume, and what
+ * waiting for their window, nor the ones no relay took; on startup they resume, and what
  * fails is retried every minute until it goes out.
  *
  * It lives apart from the daemon because importing daemon.ts starts a daemon, and this is

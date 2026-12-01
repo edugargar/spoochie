@@ -81,7 +81,7 @@ test("the bridge materializes an invite from a contact, delivers their turns, ig
   expect(t.nostr!.relays).toEqual(["wss://a"]);
   expect(t.from.sessionId).toBe(`nostr:${a.pk}`);
   expect(t.from.human).toBe("Ana");
-  expect(t.from.slackUser).toBe("U_A");
+  expect((t.from as any).slackUser).toBeUndefined();
   expect(t.context.branch).toBe("feat/x");
   expect(atB[0].m.text).toBe("look at your Button");
   expect(atB[0].m.signature).toBe("ok");

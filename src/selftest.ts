@@ -6,7 +6,7 @@
  * from one to the other and goes through the same stops as a real spoochie: the approval
  * gate, the round trip, the close and the notice to the other side.
  *
- * It does NOT touch Slack or your real state: it runs in its own temporary SPOOCHIE_HOME.
+ * It does NOT touch the relays or your real state: it runs in its own temporary SPOOCHIE_HOME.
  */
 import net from "node:net";
 import { spawn } from "node:child_process";

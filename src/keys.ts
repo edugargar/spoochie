@@ -1,12 +1,10 @@
 /**
  * Who can put a Nostr key in your contacts, and when.
  *
- * A "hola" used to count on its own. One arriving over Nostr said "I am Slack user U_SAM,
- * here is my key" and the contacts believed it; one arriving over Slack came unsigned and
- * anyone with the bot token could write it. With your npub (public, it is in every
- * invite) and a teammate's Slack id, a stranger on the internet replaced that teammate's
- * key and your next spoochies, encrypted and all, went to them. Reviewed on 07-09 after
- * the token-in-the-invite issue.
+ * A "hola" used to count on its own: one arriving over Nostr claimed an id and a key, and
+ * the contacts believed it. With your npub (public, it is in every invite) and a
+ * teammate's id, a stranger on the internet replaced that teammate's key and your next
+ * spoochies, encrypted and all, went to them. Reviewed on 07-09.
  *
  * Now:
  * - A key already in your contacts is never replaced by a hello. It is changed by hand
@@ -17,12 +15,9 @@
  *   (a relay change).
  * - Since 0.10 the nonce is not enough either: the hello has to carry the invite's
  *   verification code, which the inviter says by another channel (`newInvite`).
- * - A hello over Slack only counts signed with the ed25519 key already pinned for that id
- *   ("ok"), or from an id already in your contacts with no pinned key ("new").
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import * as Cfg from "./config.ts";
-import type { Verdict } from "./signing.ts";
 
 export const INVITE_EXPIRES_MS = 30 * 24 * 3600 * 1000;
 /** A group invite lets a key into every member's contacts, not only the inviter's, so it
@@ -153,31 +148,3 @@ export function helloByNostr(c: Cfg.Config, x: { from: string; name: string; k?:
   return { ok: true, id, name, binding, ...(inv?.group ? { group: inv.group } : {}) };
 }
 
-/** A hello arriving over Slack: `from` is the Slack id the envelope claims, and it only counts if signed. */
-export function helloBySlack(c: Cfg.Config, x: { from: string; name: string; np: string; relays?: string[]; verdict: Verdict }): Decision {
-  const known = Cfg.contactById(c, x.from);
-  if (x.verdict === "bad" || x.verdict === "unsigned") return { ok: false, reason: `hello from ${x.from} ${x.verdict === "bad" ? "with a signature that is not theirs" : "unsigned"}` };
-  if (x.verdict === "new" && !known) return { ok: false, reason: `hello from an id that is not in your contacts (${x.from})` };
-  const name = known?.name ?? x.name;
-  const binding = bindKey(c, { id: x.from, name, npub: x.np, relays: x.relays });
-  if (binding === "conflict") return { ok: false, reason: `${name} already has another key; not replacing it` };
-  return { ok: true, id: x.from, name, binding };
-}
-
-/**
- * An incoming signing key rotation.
- *
- * Only accepted if the envelope was signed with the key ALREADY pinned for that id
- * ("ok"). "new" does not count: that would be someone we knew nothing about debuting
- * with a key change, which is exactly what we do not want.
- */
-export function incomingRotation(c: Cfg.Config, from: string, newPk: string, verdict: Verdict): { ok: false; reason: string } | { ok: true; name: string; before: string } {
-  if (verdict !== "ok") return { ok: false, reason: `the rotation signature does not match the pinned key (${verdict})` };
-  const x = Cfg.contactById(c, from);
-  if (!x?.pk) return { ok: false, reason: "there was no key pinned for that id" };
-  if (!/^[A-Za-z0-9+/=]{20,}$/.test(newPk)) return { ok: false, reason: "the new key does not look like a key" };
-  if (x.pk === newPk) return { ok: false, reason: "the new key is the same one already pinned" };
-  const before = x.pk;
-  Cfg.addContact(c, { id: x.id, name: x.name, pk: newPk });
-  return { ok: true, name: x.name, before };
-}

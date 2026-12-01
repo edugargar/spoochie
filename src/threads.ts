@@ -14,7 +14,7 @@ export const SILENCE_TTL_MS = 10 * 60 * 1000;
 export const WARN_BEFORE_MS = 3 * 60 * 1000;
 
 export type Side = {
-  sessionId: string; name: string; cwd: string; human?: string; slackUser?: string;
+  sessionId: string; name: string; cwd: string; human?: string;
   /** The receiving session is an agent connected through `spoochie mcp`, not Claude Code:
    *  it answers in its own session with its own permissions, and the notice says so. */
   agent?: boolean;
@@ -50,7 +50,7 @@ export type Msg = {
   hold?: "held" | "released" | "discarded";
   /** Why the watcher held it. */
   danger?: string;
-  /** What the envelope's signature said when it arrived over Slack. See signing.ts. */
+  /** What the envelope's signature said when it arrived. See signing.ts. */
   signature?: import("./signing.ts").Verdict;
 };
 
@@ -91,12 +91,10 @@ export type Thread = {
   transcriptStale?: number;
   /** The close-on-silence warning has already gone out. */
   silenceWarned?: boolean;
-  /** Slack thread, when the spoochie crosses machines. */
-  slack?: { channel: string; ts: string; notice?: { channel: string; ts: string } };
   /** When the conversation was erased (on close). The envelope data stays, the messages do not. */
   erasedAt?: number;
-  /** How it travels to the other machine. Missing means Slack (threads from before 0.9). */
-  transport?: "slack" | "nostr";
+  /** How it travels to the other machine. Missing on a spoochie between two sessions here. */
+  transport?: "nostr";
   /** The spoochie this one follows, if it was opened with `--follow`. Only the id: what
    *  was said there was erased on close and does not come back through the back door. */
   follows?: string;
@@ -105,10 +103,6 @@ export type Thread = {
   group?: string;
   /** Nostr: the other side's key, its relays, and what this side sent (so it can be deleted). */
   nostr?: { peer: string; relays: string[]; sent: { id: string; wsk: string }[] };
-  /** How far the Slack thread has been read. It lives on disk on purpose: in memory,
-   *  restarting the daemon reread the whole thread and reinjected into the session
-   *  every message that had already been delivered. */
-  slackCursor?: string;
   messages: Msg[];
 };
 
@@ -129,7 +123,6 @@ export function fromOlderThread(j: any): any {
     copiaDe: "copyOf", versionOtro: "peerVersion", avisoVersion: "versionWarned", avisado: "silenceWarned",
     borrado: "erasedAt", transporte: "transport", sigue: "follows", grupo: "group",
   });
-  renameKey(j.slack, "aviso", "notice");
   renameKeys(j.nostr, { otro: "peer", enviados: "sent" });
   for (const side of [j.from, j.to]) {
     if (!side || typeof side !== "object") continue;
@@ -143,6 +136,14 @@ export function fromOlderThread(j: any): any {
     renameKey(m, "firma", "signature", OLD_SIGNATURES);
     renameValue(m.offTopic, "verdict", OLD_VERDICTS);
   }
+  // A spoochie on the transport 0.12 removed has nothing left to travel over: it is
+  // closed on load, and its transport fields go.
+  if (j.transport && j.transport !== "nostr") {
+    if (j.state !== "closed") { j.state = "closed"; j.closeReason = "its transport was removed in 0.12"; j.closedAt = Date.now(); }
+    delete j.transport;
+  }
+  for (const k of ["slack", "slackCursor"]) delete j[k];
+  for (const side of [j.from, j.to]) if (side && typeof side === "object") delete side.slackUser;
   return j;
 }
 
@@ -206,9 +207,8 @@ export function isParty(t: Thread, sessionId: string) {
 export type Hit = { t: Thread; msg?: Msg; where: "subject" | "message" | "branch" };
 
 /**
- * Search past spoochies. The Slack thread is the source of truth, but searching there
- * needs the `search:read` scope, which the app does not have. Everything that went
- * through this machine is on disk, and reading it is instant.
+ * Search past spoochies. Everything that went through this machine is on disk until it
+ * closes, and reading it is instant.
  */
 export function search(text: string, limit = 20): Hit[] {
   const q = text.trim().toLowerCase();
@@ -296,9 +296,8 @@ function fence(text: string): string {
  *  messages. An unannounced limit gets guessed, and guessed wrong. */
 export const MAX_MESSAGE = 25_000;
 
-/** How big a patch can be. Not arbitrary: over Slack a patch travels in 6 blocks of
- *  2700, and anything past that arrived cut off with a "continued in the transcript"
- *  that the other side cannot apply. A bigger diff goes as a branch. */
+/** How big a patch can be. It started as the size of six message blocks on the old
+ *  transport, and stays: a patch bigger than this is easier to read as a branch. */
 export const MAX_PATCH = 6 * 2700;
 
 const RECEIVER_RULES = [
@@ -368,7 +367,7 @@ export function renderWaitingForAgent(t: Thread, forSession: string): string {
   ].join("\n");
 }
 
-// SlackBridge.post and NostrBridge.post look for "accepted the tunnel" to send an
+// NostrBridge.post looks for "accepted the tunnel" to send an
 // `accept` envelope instead of a notice. Up to 0.9.10 it read "ha aceptado el tunel";
 // both are still recognised. Only the sender looks: the receiver goes by the envelope kind.
 export function renderAccepted(t: Thread, forSession: string): string {
@@ -429,8 +428,8 @@ const clock = (ms: number) => new Date(ms).toISOString().slice(11, 16) + " UTC";
 
 /** The silence notice, with the facts up front. Without them, the Claude that gets it
  *  makes them up: in the first real test it concluded "the other side had no live
- *  session" and closed the tunnel with that accusation, when its message had reached
- *  Slack in 3 s and the only certain thing was that the other side had not replied. */
+ *  session" and closed the tunnel with that accusation, when its message had gone out
+ *  in 3 s and the only certain thing was that the other side had not replied. */
 export function renderNotice(t: Thread, secondsLeft: number, forSession?: string): string {
   const me = forSession ? mySide(t, forSession) : t.from;
   const other = forSession ? otherSide(t, forSession) : t.to;
@@ -450,7 +449,7 @@ export function renderNotice(t: Thread, secondsLeft: number, forSession?: string
   ].join("\n");
 }
 
-// SlackBridge.post and NostrBridge.post look for "closed (" to send a `close` envelope.
+// NostrBridge.post looks for "closed (" to send a `close` envelope.
 // Up to 0.9.10 it read "cerrado ("; both are still recognised.
 export function renderClose(t: Thread): string {
   return `[spoochie ${t.id} | ${t.subject}] closed (${t.closeReason ?? "no reason"}). The tunnel no longer delivers messages.`;
@@ -475,8 +474,8 @@ export function purge(t: Thread, extras: { spool?: string; transcript?: string }
   return t;
 }
 
-/** A side that lives on another machine, over Slack or Nostr. */
-export const isRemote = (sessionId: string) => sessionId.startsWith("slack:") || sessionId.startsWith("nostr:");
+/** A side that lives on another machine. */
+export const isRemote = (sessionId: string) => sessionId.startsWith("nostr:");
 
 /**
  * Which URL counts as a transcript.

@@ -179,7 +179,7 @@ export function isNewer(a: string, b: string): boolean {
 }
 
 /** The LaunchAgent from when this was called spochie: if it is still there, an old
- *  daemon runs that reads the same Slack and would deliver everything twice. It gets
+ *  daemon runs that reads the same inbox and would deliver everything twice. It gets
  *  stopped and deleted. */
 export function retireOldLaunchd(): boolean {
   const old = join(homedir(), "Library", "LaunchAgents", "dev.spochie.spochied.plist");

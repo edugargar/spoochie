@@ -14,7 +14,7 @@ import { myKeys, NostrBridge, filePool } from "../src/nostr.ts";
  * Three real daemons on a shared directory for relays. Edu makes a group and invites
  * Kim and Bea, who never met. Each says hello with Edu's group invite; Edu's daemon puts
  * them in the roster and sends it round. At the end Kim opens a spoochie with @bea and
- * it reaches her, with a line in her own Slack.
+ * it reaches her.
  */
 const BASE = mkdtempSync(join(tmpdir(), "sp-3m-"));
 const HOME = { edu: join(BASE, "edu"), kim: join(BASE, "kim"), bea: join(BASE, "bea") };
@@ -49,10 +49,8 @@ const person = (name: string) => { const n = myKeys({} as any), k = newKeys(); r
 const EDU = person("Edu"), KIM = person("Kim"), BEA = person("Bea");
 
 const inbox = { kim: fakeInbox("3ma"), bea: fakeInbox("3mb") };
-const slackPosts: string[] = [];
-const fakeSlack = Bun.serve({ port: 0, async fetch(req) { slackPosts.push((await req.json() as { text: string }).text); return new Response("ok"); } });
 const daemons: ChildProcess[] = [];
-afterAll(() => { for (const d of daemons) d.kill(); inbox.kim.server.close(); inbox.bea.server.close(); fakeSlack.stop(true); });
+afterAll(() => { for (const d of daemons) d.kill(); inbox.kim.server.close(); inbox.bea.server.close(); });
 
 function write(home: string, c: object, session?: { id: string; sock: string }) {
   mkdirSync(join(home, "sessions"), { recursive: true, mode: 0o700 });
@@ -78,7 +76,6 @@ test("three machines: a group invite makes two strangers contacts, and one opens
       ...base(p),
       contacts: { edu: { id: `nostr:${EDU.np}`, name: "Edu", pk: EDU.pk, npub: EDU.np, relays: RELAYS, direct: true } },
       pendingGroups: { [gid]: { name: "team", admin: EDU.np, at: Date.now() } },
-      ...(p === BEA ? { notices: { slackWebhook: `http://127.0.0.1:${fakeSlack.port}/hook` } } : {}),
     }, { id: p.name.toLowerCase(), sock: sess.sock });
   }
   for (const home of Object.values(HOME)) {
@@ -95,7 +92,7 @@ test("three machines: a group invite makes two strangers contacts, and one opens
   const EVE = person("Eve");
   const wrong = kKim.code === "000000" ? "000001" : "000000";
   const eve = new NostrBridge(EVE.sk, EVE.np, RELAYS, { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, filePool(NOSTR));
-  expect(await eve.hello(EDU.np, RELAYS, "Kim", undefined, kKim.k, EVE.pk, wrong)).toBe(true);
+  expect(await eve.hello(EDU.np, RELAYS, "Kim", kKim.k, EVE.pk, wrong)).toBe(true);
   eve.close();
   expect(await until(() => config(HOME.edu).invites?.[kKim.k]?.tries === 1, 15_000)).toBe(true);
   expect(contactOf(HOME.edu, EVE.np)).toBeUndefined();
@@ -104,7 +101,7 @@ test("three machines: a group invite makes two strangers contacts, and one opens
   // Both hellos at once, as `join` sends them: name, relays, the nonce, the signing key and the code.
   for (const [p, k] of [[KIM, kKim], [BEA, kBea]] as const) {
     const b = new NostrBridge(p.sk, p.np, RELAYS, { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: () => {} }, filePool(NOSTR));
-    expect(await b.hello(EDU.np, RELAYS, p.name, undefined, k.k, p.pk, k.code)).toBe(true);
+    expect(await b.hello(EDU.np, RELAYS, p.name, k.k, p.pk, k.code)).toBe(true);
     b.close();
   }
 
@@ -122,12 +119,10 @@ test("three machines: a group invite makes two strangers contacts, and one opens
   expect(contactOf(HOME.kim, BEA.np)).toMatchObject({ id: `nostr:${BEA.np}`, name: "Bea", groups: [gid] });
   expect(contactOf(HOME.kim, BEA.np).direct).toBeUndefined();
 
-  // Kim opens a spoochie with @bea. It reaches Bea's session, and her own Slack.
+  // Kim opens a spoochie with @bea. It reaches Bea's session.
   const open = await rpc(HOME.kim, { op: "open", sessionId: "kim", to: "@bea", subject: "the deploy", body: "is staging yours today?" });
   expect(open.ok).toBe(true);
   expect(await until(() => inbox.bea.got.some(x => x.includes(`spoochie accept ${open.id}`) && x.includes("is staging yours today?")))).toBe(true);
-  expect(await until(() => slackPosts.length > 0)).toBe(true);
-  expect(slackPosts).toEqual([`Kim opened a spoochie with you: "the deploy". It is waiting in your Claude Code session.`]);
 
   // Bea accepts and Kim finds out: the tunnel works both ways.
   expect((await rpc(HOME.bea, { op: "accept", sessionId: "bea", id: open.id, by: "Bea", here: true })).ok).toBe(true);
@@ -139,6 +134,4 @@ test("three machines: a group invite makes two strangers contacts, and one opens
   // Nor does any verification code, right or guessed.
   // As a word: six digits can turn up inside a hex key or an epoch by chance.
   for (const h of Object.values(HOME)) for (const code of [kKim.code, kBea.code, wrong]) expect(readFileSync(join(h, "daemon.log"), "utf8")).not.toMatch(new RegExp(`(?<![0-9A-Za-z])${code}(?![0-9A-Za-z])`));
-  // The webhook URL never reaches a log.
-  for (const h of Object.values(HOME)) expect(readFileSync(join(h, "daemon.log"), "utf8")).not.toContain(`127.0.0.1:${fakeSlack.port}`);
 }, deadline(60_000));

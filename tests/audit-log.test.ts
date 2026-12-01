@@ -6,7 +6,7 @@ test("each line of the log is when, what, which, who and a short detail", () => 
   const raw = [
     "2026-09-10T10:00:00.000Z\tabierto\tk7f\tEdu\t-> Sam · the modal",
     "2026-09-10T10:01:00.000Z\tretenido\tk7f\tSam\tasks to run a script",
-    "2026-09-10T10:02:00.000Z\tsoltado\tk7f\tEdu\t1 message(s) · from Slack",
+    "2026-09-10T10:02:00.000Z\tsoltado\tk7f\tEdu\t1 message(s) · from the CLI",
   ].join("\n") + "\n";
   const l = read(50, raw);
   expect(l).toHaveLength(3);

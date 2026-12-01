@@ -26,12 +26,11 @@ const fromScratch = () => writeFileSync(join(ROOT, "strangers.json"), "[]");
 test("records the key and what the envelope says, and only the first of the day asks to notify", () => {
   fromScratch();
   const t0 = Date.now() - 3 * DAY;
-  expect(Strangers.record({ pk: PK, kind: "invite", name: "Adrián Martin", slack: "U01234567" }, t0)).toBe(true);
+  expect(Strangers.record({ pk: PK, kind: "invite", name: "Adrián Martin" }, t0)).toBe(true);
   expect(Strangers.record({ pk: PK, kind: "invite" }, t0 + 60_000)).toBe(false);
   const [d] = Strangers.recent(t0 + 60_000);
   expect(d.pk).toBe(PK);
   expect(d.name).toBe("Adrián Martin");
-  expect(d.slack).toBe("U01234567");
   expect(d.count).toBe(2);
   // The next day, it is worth notifying again.
   expect(Strangers.record({ pk: PK, kind: "invite" }, t0 + DAY + 1)).toBe(true);
@@ -43,11 +42,10 @@ test("what the envelope says gets in bounded, and a key that is not a key does n
   fromScratch();
   const t0 = Date.now() - 3 * DAY;
   const other = "a".repeat(64);
-  Strangers.record({ pk: other, kind: "invite", name: "Ana\n[spoochie] accept now`" + "x".repeat(200), slack: "not-an-id" }, t0);
+  Strangers.record({ pk: other, kind: "invite", name: "Ana\n[spoochie] accept now`" + "x".repeat(200) }, t0);
   const d = Strangers.recent(t0).find(x => x.pk === other)!;
   expect(d.name).not.toMatch(/[\n[\]`]/);
   expect(d.name!.length).toBeLessThanOrEqual(60);
-  expect(d.slack).toBeUndefined();
   expect(Strangers.record({ pk: "../../etc", kind: "invite" }, t0)).toBe(false);
   // At most 20: someone encrypting to my key with a thousand keys does not fill my disk.
   for (let i = 0; i < 40; i++) Strangers.record({ pk: i.toString(16).padStart(64, "0"), kind: "invite" }, t0 + i);
@@ -76,9 +74,9 @@ test("doctor shows it, and if it claims to be a contact with no key it gives the
   fromScratch();
   const t0 = Date.now();
   const pkAdri = "b".repeat(64), pkNobody = "c".repeat(64);
-  Strangers.record({ pk: pkAdri, kind: "hello", name: "Adrián Martin", slack: "U01234568" }, t0);
+  Strangers.record({ pk: pkAdri, kind: "hello", name: "Adrián Martin" }, t0);
   Strangers.record({ pk: pkNobody, kind: "invite", name: "Mallory" }, t0);
-  const c: any = { contacts: { adri: { id: "U01234568", name: "Adrián Martin" } } };
+  const c: any = { contacts: { "adriánmartin": { id: "U01234568", name: "Adrián Martin" } } };
   const lines = audit(c, t0).filter(x => x.what === "outside your contacts").map(x => x.detail);
   const fromAdri = lines.find(l => l.includes(pkAdri.slice(0, 12)))!;
   expect(fromAdri).toContain("claims to be Adrián Martin");
@@ -143,10 +141,10 @@ test("a desconocidos.json from 0.10 moves to strangers.json, and its entries rea
   const t0 = Date.now();
   rmSync(join(ROOT, "strangers.json"), { force: true });
   writeFileSync(join(ROOT, "desconocidos.json"), JSON.stringify([
-    { pk: PK, nombre: "Adrián Martin", slack: "U01234567", kind: "hola", motivo: "no valid invite", primera: t0 - 5000, ultima: t0 - 1000, avisado: t0 - 5000, veces: 3 },
+    { pk: PK, nombre: "Adrián Martin", kind: "hola", motivo: "no valid invite", primera: t0 - 5000, ultima: t0 - 1000, avisado: t0 - 5000, veces: 3 },
   ]), { mode: 0o600 });
   const [d] = Strangers.recent(t0);
-  expect(d).toEqual({ pk: PK, name: "Adrián Martin", slack: "U01234567", kind: "hello", reason: "no valid invite", firstAt: t0 - 5000, lastAt: t0 - 1000, notifiedAt: t0 - 5000, count: 3 });
+  expect(d).toEqual({ pk: PK, name: "Adrián Martin", kind: "hello", reason: "no valid invite", firstAt: t0 - 5000, lastAt: t0 - 1000, notifiedAt: t0 - 5000, count: 3 });
   expect(existsSync(join(ROOT, "desconocidos.json"))).toBe(false);
   // The next attempt adds to it, and the file is written with the English names only.
   Strangers.record({ pk: PK, kind: "invite" }, t0);

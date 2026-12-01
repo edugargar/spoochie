@@ -5,10 +5,10 @@ import { deadline } from "./wait.ts";
 
 const thread = (extra: any = {}): any => ({
   id: "v1", subject: "saving blows up",
-  from: { sessionId: "slack:U1", name: "ana", human: "Ana", cwd: "/x" },
+  from: { sessionId: "nostr:316ca0efda6296d8f2c11d1e20890d220cec4266a0c16fbbef324c004688468a", name: "ana", human: "Ana", cwd: "/x" },
   to: { sessionId: "S", name: "repo", cwd: "/y" },
   context: { branch: "feat/x", files: ["a.ts", "b.ts"] },
-  messages: [{ at: 1, from: "slack:U1", author: "claude", kind: "text", text: "look at your Button" }],
+  messages: [{ at: 1, from: "nostr:316ca0efda6296d8f2c11d1e20890d220cec4266a0c16fbbef324c004688468a", author: "claude", kind: "text", text: "look at your Button" }],
   ...extra,
 });
 
@@ -60,15 +60,13 @@ test("another person's text travels as data, not as code", () => {
   expect(body).not.toContain("terminate");
 });
 
-test("the three buttons, with Return on the one that accepts", () => {
-  const d = data(windowScript(thread({ slack: { channel: "C1", ts: "1.2" } }), null));
-  expect(d.buttons.map((b: any) => b.title)).toEqual([BUTTONS.decline, BUTTONS.slack, BUTTONS.accept]);
-  // Over Nostr there is no Slack thread to open, so no button for it.
-  expect(data(windowScript(thread(), null)).buttons.map((b: any) => b.title)).toEqual([BUTTONS.decline, BUTTONS.accept]);
+test("the two buttons, with Return on the one that accepts", () => {
+  const d = data(windowScript(thread(), null));
+  expect(d.buttons.map((b: any) => b.title)).toEqual([BUTTONS.decline, BUTTONS.accept]);
   expect(d.buttons.find((b: any) => b.title === BUTTONS.accept).key).toBe("\r");
   expect(d.width).toBe(WIDTH);
   // The tags are what the script returns on stdout, and they have to be distinct.
-  expect(new Set(d.buttons.map((b: any) => b.tag)).size).toBe(3);
+  expect(new Set(d.buttons.map((b: any) => b.tag)).size).toBe(2);
 });
 
 test("the position is only accepted if it is two numbers", () => {
@@ -142,12 +140,12 @@ async function runAndWatchFocus(script: string) {
   return { output, code: await done, front };
 }
 
-for (const [title, tag, expected] of [[BUTTONS.accept, 3, "accept"], [BUTTONS.decline, 1, "decline"], [BUTTONS.slack, 2, "slack"]] as const) {
+for (const [title, tag, expected] of [[BUTTONS.accept, 3, "accept"], [BUTTONS.decline, 1, "decline"]] as const) {
   test.if(withScreen)(`pressing "${title}" in the real window reaches the daemon as ${expected}, every time and without taking focus`, async () => {
     const { interpret } = await import("../src/dialog.ts");
     process.env.SPOOCHIE_WINDOW_CLICK = String(tag);
     let script: string;
-    try { script = windowScript(thread({ id: `click${tag}`, slack: { channel: "C1", ts: "1.2" } }), null); } finally { delete process.env.SPOOCHIE_WINDOW_CLICK; }
+    try { script = windowScript(thread({ id: `click${tag}` }), null); } finally { delete process.env.SPOOCHIE_WINDOW_CLICK; }
     // Several laps: on 01-10 one click in six gave the wrong button.
     for (let i = 0; i < 6; i++) {
       const r = await runAndWatchFocus(script);

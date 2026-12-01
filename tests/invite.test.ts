@@ -8,9 +8,8 @@ import { newKeys } from "../src/signing.ts";
 import * as G from "../src/groups.ts";
 
 /**
- * Until 0.10 `invite --to` needed the Slack bot token, and only Edu held it, so only Edu
- * could bring anyone in. These check that an invite needs no Slack at all: printed, or
- * opened in the inviter's own mail client.
+ * Anyone can bring someone in: the invite is printed, or opened in the inviter's own
+ * mail client.
  */
 
 test("the mailto carries the subject and the whole text, encoded, with CRLF lines", () => {
@@ -45,15 +44,14 @@ function cli(h: string, args: string[]) {
 }
 const config = (h: string) => JSON.parse(readFileSync(join(h, "config.json"), "utf8"));
 
-test("with no Slack at all, invite prints the line and does not mention Slack", () => {
+test("invite prints the line, and the inviter is known by their Nostr key", () => {
   const h = home();
   const r = cli(h, ["invite", "--name", "Bea"]);
   expect(r.code).toBe(0);
   const inv = readInvite(cleanString(r.out)!);
   expect(inv?.n).toBe("Bea");
-  // Without Slack the inviter is known by their Nostr key, which is what Bea's contact gets.
+  // The inviter is known by their Nostr key, which is what Bea's contact gets.
   expect(inv?.i?.id).toBe(`nostr:${config(h).nostr.pk}`);
-  expect(r.out).not.toContain("Slack");
   expect(r.out).toContain("@bea");
 });
 
@@ -74,11 +72,10 @@ test("--mail opens the mail client with the invite, and --to with an address mea
   }
 });
 
-test("--to a Slack id without a bot of your own says what to do instead", () => {
+test("--to with something that is not a mail address says what to do instead", () => {
   const r = cli(home(), ["invite", "--to", "U01234567", "--name", "Bea"]);
-  expect(r.code).toBe(1);
-  expect(r.err).toContain("there is none set up here");
-  expect(r.err).toContain("--mail");
+  expect(r.code).toBe(2);
+  expect(r.err).toContain("--to takes a mail address");
 });
 
 /** A config where Ana is in a group `team`, as admin or not. */

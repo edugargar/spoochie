@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { until, deadline } from "./wait.ts";
 
 /**
- * Two real daemons, two states, zero Slack and zero relays: the "pool" is a shared
+ * Two real daemons, two states and zero relays: the "pool" is a shared
  * directory. Ana opens a spoochie with @bea, Bea's daemon receives it, Bea accepts,
  * answers, Ana closes, and on both sides only the envelope remains.
  */
@@ -59,7 +59,7 @@ test("two machines over Nostr: open, accept, answer, close, and only the envelop
   expect((await rpc(HOME_A, { op: "ping" })).nostr).toBe(true);
   expect((await rpc(HOME_B, { op: "ping" })).nostr).toBe(true);
 
-  // Ana opens with @bea. No Slack on either machine.
+  // Ana opens with @bea.
   const open = await rpc(HOME_A, { op: "open", sessionId: "U_A", to: "@bea", subject: "the button", body: "look at your Button" });
   expect(open.ok).toBe(true);
   expect(thread(HOME_A, open.id).transport).toBe("nostr");
