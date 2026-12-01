@@ -90,7 +90,9 @@ export async function sendTo(roster: G.Roster, to: { np: string; r?: string[] }[
     while (next < to.length) {
       const m = to[next++];
       const ok = await send(m.np, relaysFor(c, m.np, m.r), roster);
-      if (ok) { n++; markSent(roster.id, m.np, now); }
+      // A failed send forgets the last one that went: otherwise a member who got v2 and
+      // missed v3 waited a day for the resend (real test, 2026-12-01).
+      if (ok) { n++; markSent(roster.id, m.np, now); } else markSent(roster.id, m.np, 0);
       log("group", roster.name, `v${roster.v}`, "sent to", (Cfg.contactByNpub(c, m.np)?.name ?? m.np.slice(0, 12)), ok ? "ok" : "FAILED");
     }
   };
