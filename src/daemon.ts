@@ -102,6 +102,42 @@ async function takeMailbox(sessionId: string, ms: number): Promise<string[]> {
 }
 
 const isMcp = (s: SessionRecord | undefined) => s?.kind === "mcp";
+
+/**
+ * Claude Code sessions whose spoochie plugin module is listening (hooks/register.ts runs
+ * `spoochie listen`, which long-polls `listen`). Their turns go into the mailbox and the
+ * module submits each one with `$.prompt.submit`, so it reaches Claude under one line,
+ * "The spoochie plugin sent a message", and is never held.
+ *
+ * The inbox socket stays as the fallback: a Claude Code without plugin modules, an aside
+ * window (launched without the plugin) or a listener that died. Measured on 2.1.333:
+ * through the socket every turn came wrapped in Claude Code's paragraph about peer
+ * sessions, and a session in bypass mode held it for a click ("the sender did not attest
+ * its permission mode"). spoochie does not claim a permission mode it does not have.
+ */
+const listening = new Map<string, number>();
+const inListen = new Map<string, number>();
+/** A poll comes back at most every LISTEN_MS; past this with none, the listener is gone. */
+const LISTEN_MS = 25_000;
+const LISTEN_STALE_MS = 10_000;
+const isListening = (sessionId: string) =>
+  (inListen.get(sessionId) ?? 0) > 0 || Date.now() - (listening.get(sessionId) ?? 0) < LISTEN_STALE_MS;
+
+/** Turns left in a dead listener's mailbox go through the socket, so none is lost. */
+async function sweepListeners() {
+  for (const [sessionId] of listening) {
+    if (isListening(sessionId)) continue;
+    listening.delete(sessionId);
+    const turns = mailboxes.get(sessionId) ?? [];
+    mailboxes.delete(sessionId);
+    const rec = sessById(sessionId);
+    for (const t of turns) {
+      if (!rec) { log("listen", sessionId, "gone with", turns.length, "turn(s) undelivered"); break; }
+      try { await deliver(rec, t); } catch (e) { log("deliver-failed", sessionId, String(e)); }
+    }
+    if (turns.length) log("listen", sessionId, "listener stopped;", turns.length, "turn(s) went through the socket");
+  }
+}
 const MCP_CANNOT_TAKE = "an agent connected through MCP cannot take over a spoochie another session handles";
 
 async function send(sess: SessionRecord | undefined, text: string) {
@@ -114,6 +150,7 @@ async function send(sess: SessionRecord | undefined, text: string) {
     // The window hasn't registered yet: it's kept for it. Nothing lands in another session.
     if (!ap.ready) { ap.queue.push(text); return true; }
   }
+  if (isListening(sess.sessionId)) { toMailbox(sess.sessionId, text); return true; }
   try { await deliver(sess, text); return true; }
   catch (e) { log("deliver-failed", sess.sessionId, String(e)); return false; }
 }
@@ -270,6 +307,25 @@ async function handle(req: Req): Promise<any> {
       if (!isMcp(me)) return { ok: false, error: "only an MCP session waits for its turns; a Claude Code session gets them in its inbox" };
       const ms = Math.min(Math.max(Number(req.timeoutMs) || 0, 0), WAIT_MAX_MS);
       return { ok: true, turns: await takeMailbox(me!.sessionId, ms) };
+    }
+
+    /** The plugin module of a Claude Code session asks for its turns (hooks/register.ts).
+     *  It knows its Claude process by pid, not by session id: /clear gives the session a
+     *  new id and registers it again, and the module does not start over. */
+    case "listen": {
+      const pid = Number(req.pid);
+      const me = liveSessions().filter(s => s.pid === pid && !isMcp(s) && !s.aside).sort((a, b) => b.startedAt - a.startedAt)[0];
+      if (!me) return { ok: true, turns: [], registered: false };
+      const id = me.sessionId;
+      listening.set(id, Date.now());
+      inListen.set(id, (inListen.get(id) ?? 0) + 1);
+      try {
+        const ms = Math.min(Math.max(Number(req.timeoutMs) || 0, 0), LISTEN_MS);
+        return { ok: true, turns: await takeMailbox(id, ms), registered: true };
+      } finally {
+        inListen.set(id, (inListen.get(id) ?? 1) - 1);
+        listening.set(id, Date.now());
+      }
     }
 
     case "open": {
@@ -1167,6 +1223,7 @@ function main() {
   // The heartbeat is the only thing that tells a live daemon from a hung one.
   beat();
   setInterval(beat, HEARTBEAT_MS).unref();
+setInterval(() => { sweepListeners().catch(e => log("listen", "sweep failed:", String(e))); }, 5_000).unref();
   startNostr();
   try { const gone = dropRetired(); if (gone.length) log("keychain", "deleted retired accounts:", gone.join(", ")); } catch {}
   // What an earlier daemon left unsent, and the aside windows that are still alive.

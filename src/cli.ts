@@ -207,6 +207,27 @@ async function main() {
     return;
   }
 
+  // The plugin module (hooks/register.ts) runs this for the session's life: one JSON line
+  // per turn on stdout, which the module submits into its session. It names its Claude
+  // process by CLAUDE_PID, which the module passes from `$.process.hookEnv()`.
+  if (cmd === "listen") {
+    const pid = Number(process.env.CLAUDE_PID);
+    if (!pid) { console.error("spoochie listen: no CLAUDE_PID; run by the plugin module only"); process.exit(2); }
+    for (;;) {
+      let r: any;
+      try {
+        await ensureDaemon();
+        r = await rpc({ op: "listen", pid, timeoutMs: 25_000 }, 40_000);
+      } catch {
+        await Bun.sleep(2000);
+        continue;
+      }
+      for (const text of r.turns ?? []) process.stdout.write(JSON.stringify({ text }) + "\n");
+      // Before the SessionStart hook has registered the session there is nobody to listen for.
+      if (!r.registered) await Bun.sleep(1000);
+    }
+  }
+
   if (cmd === "unregister") {
     const raw = await new Response(Bun.stdin.stream()).text().catch(() => "{}");
     const ev = raw.trim() ? JSON.parse(raw) : {};
