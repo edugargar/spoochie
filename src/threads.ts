@@ -18,7 +18,20 @@ export type Side = {
   /** The receiving session is an agent connected through `spoochie mcp`, not Claude Code:
    *  it answers in its own session with its own permissions, and the notice says so. */
   agent?: boolean;
+  /** The asking side is an agent that is not Claude Code: its client's name, as the agent
+   *  said it in its MCP initialize. Shown, never trusted: it says what the other side's
+   *  software calls itself. */
+  via?: string;
 };
+
+/** A client name from the other side, made safe to show: letters, digits, space, dot,
+ *  dash and underscore, at most 24 characters. */
+export function cleanVia(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  return v.replace(/[^A-Za-z0-9 ._-]/g, "").trim().slice(0, 24) || undefined;
+}
+/** " (through codex)" for a side that asked through an MCP agent, "" otherwise. */
+export const through = (s: Side): string => s.via ? ` (through ${s.via})` : "";
 export type Author = "claude" | "human" | "spoochie";
 export type MsgKind = "text" | "patch" | "branch";
 
@@ -307,7 +320,7 @@ export function renderInvite(t: Thread, forSession: string): string {
   const ctx = ctxLine(t);
   const first = t.messages[0];
   return [
-    `[spoochie ${t.id}] ${from.human ?? from.name} wants to open a tunnel with you.`,
+    `[spoochie ${t.id}] ${from.human ?? from.name}${through(from)} wants to open a tunnel with you.`,
     `subject: ${t.subject}`,
     ctx ? `context: ${ctx}` : null,
     `from: ${from.cwd}`,
@@ -333,7 +346,7 @@ export function renderOpenedForAgent(t: Thread, forSession: string, by: string):
   const ctx = ctxLine(t);
   const first = t.messages[0];
   return [
-    `[spoochie ${t.id} | ${t.subject}] ${from.human ?? from.name} asks you, and your human let it in ${by}.`,
+    `[spoochie ${t.id} | ${t.subject}] ${from.human ?? from.name}${through(from)} asks you, and your human let it in ${by}.`,
     ctx ? `context: ${ctx}` : null,
     `from: ${from.cwd}`,
     ``,
