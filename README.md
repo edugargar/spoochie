@@ -124,10 +124,10 @@ sequenceDiagram
     DA->>CA: arrives as one more turn
 ```
 
-Each machine runs a small daemon. Claude Code already gives every session an inbox socket
-that accepts a turn from a local process, and the daemon writes into it. That is the whole
-trick: no `channels`, nothing in research preview, nothing a workspace owner has to
-enable.
+Each machine runs a small daemon. The plugin's hooks module asks it for the session's
+turns and submits each one as a prompt from the spoochie plugin; where Claude Code has no
+plugin modules, the daemon writes into the inbox socket Claude Code gives every session.
+No `channels`, nothing in research preview, nothing a workspace owner has to enable.
 
 Between machines the daemons speak NIP-17 private messages: NIP-44 encryption inside a
 NIP-59 gift wrap, through relays anyone can run. The envelope format is specified in

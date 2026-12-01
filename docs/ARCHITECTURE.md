@@ -47,6 +47,18 @@ Code binary itself, which prints it as a supported recipe for hooks and scripts.
 does not use `channels`, so it depends on nothing in research preview and on no workspace
 Owner enabling anything.
 
+Since 0.12 the socket is the fallback. Claude Code wraps every turn that comes through it
+in a paragraph about peer sessions, and a session in bypass mode holds each one for a click,
+because spoochie does not claim a permission mode it does not have. So the plugin also
+ships a hooks module, `hooks/register.ts`. At session start it runs `spoochie listen`,
+which long-polls the daemon (`listen`, by the Claude process's pid) and prints one JSON
+line per turn; the module submits each with `$.prompt.submit`. Claude reads it under one
+line, "The spoochie plugin sent a message", and nothing holds it. While a listener polls,
+the daemon puts that session's turns in its mailbox; when no poll has come for 10 s it
+goes back to the socket and hands over what was left waiting. A Claude Code without
+plugin modules never polls, so it gets the socket as before. Aside windows are launched
+without the plugin and also get the socket.
+
 ```mermaid
 flowchart LR
     subgraph M1[Alice's machine]
