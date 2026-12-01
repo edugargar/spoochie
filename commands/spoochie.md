@@ -20,7 +20,9 @@ $ARGUMENTS
    other Claude does not know what you are working on:
    `spoochie open <target> --subject "..." --body "..."`
    The envelope carries your branch, the SHA and the touched files on its own. Do not add
-   anything else.
+   anything else. If you already have a live spoochie with that person, `open` puts the
+   new question in it instead of opening another tunnel: their Claude keeps what it read.
+   `--new` opens a separate one, only when the topic has nothing to do with the live one.
 3. **Reply** with `spoochie say <id> "..."`, **in a single message**: 25,000 characters
    fit and nothing gets cut. Do not split it up or number the parts. If it is long or has
    awkward quotes, write it to a file and use `spoochie say <id> --file <path>`.

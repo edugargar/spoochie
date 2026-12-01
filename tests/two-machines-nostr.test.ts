@@ -78,6 +78,24 @@ test("two machines over Nostr: open, accept, answer, close, and only the envelop
   expect(["published", "queued", true]).toContain(say.delivered);
   expect(await until(() => A.got.some(x => x.includes("container's min-width")))).toBe(true);
 
+  // A second question to Bea while the tunnel is live goes into it: no second invite,
+  // no second dialog on Bea's side. On 2026-12-01 three opens in nine minutes made three.
+  const again = await rpc(HOME_A, { op: "open", sessionId: "U_A", to: "@bea", subject: "the modal", body: "and the modal's z-index?" });
+  expect(again.ok).toBe(true);
+  expect(again.reused).toBe(true);
+  expect(again.id).toBe(open.id);
+  expect(await until(() => B.got.some(x => x.includes("modal's z-index") && x.includes("Another question, in this same tunnel: the modal")))).toBe(true);
+  expect(B.got.filter(x => x.includes("spoochie accept")).length).toBe(1);
+  // --new still opens a separate tunnel, and it waits for its own accept.
+  const fresh = await rpc(HOME_A, { op: "open", sessionId: "U_A", to: "@bea", subject: "another", body: "separate", fresh: true });
+  expect(fresh.ok).toBe(true);
+  expect(fresh.id).not.toBe(open.id);
+  // With that one pending too, a plain open still goes to the tunnel that is open.
+  const third = await rpc(HOME_A, { op: "open", sessionId: "U_A", to: "@bea", subject: "x", body: "y" });
+  expect(third.ok).toBe(true);
+  expect(third.id).toBe(open.id);
+  await rpc(HOME_A, { op: "close", sessionId: "U_A", id: fresh.id, reason: "test" });
+
   // Bea attaches a 45 KB screenshot: it goes in three envelopes and Ana has it in her spool, byte for byte.
   const screenshot = join(HOME_B, "capturefile.png");
   const bytes = Buffer.alloc(45 * 1024);

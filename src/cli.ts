@@ -79,6 +79,8 @@ const USAGE = `spoochie - a tunnel between Claude Code sessions of different peo
   spoochie sessions                          live sessions on this machine
   spoochie open <target[,target2,...]> --subject "..." --body "..." [--files a,b] [--follow <id>]
       several targets: N 1:1 tunnels sharing a group id, not a many-person channel
+      A second open to someone you already have a live spoochie with goes into that one;
+      --new     opens a separate tunnel anyway.
       --follow  continues an earlier spoochie: inherits the subject and says which one it follows.
                 What was said there was erased on close and does not come back.
       target: a local session name, or @person from your contacts for another machine
@@ -881,8 +883,13 @@ async function main() {
         console.log(`Answers reach you tagged with the group. To close them all:  spoochie close --group ${group}`);
         break;
       }
-      const r = await rpc({ op: "open", sessionId: me.sessionId, to, subject, body, files: fileList(rest), context: autoContext(me.cwd), follow: flag(rest, "follow", "seguir") });
+      const r = await rpc({ op: "open", sessionId: me.sessionId, to, subject, body, files: fileList(rest), context: autoContext(me.cwd), follow: flag(rest, "follow", "seguir"), fresh: has(rest, "new") });
       out(r);
+      if (r?.reused) {
+        console.log(`\nYou already had spoochie ${r.id} open with ${r.to}: the question went there, with no new tunnel on their side.`);
+        console.log(HOW_TO_WAIT);
+        break;
+      }
       // The daemon builds the HTML but cannot publish it: Artifact is a tool of the
       // Claude session, not of a standalone process. So it is asked for here, because
       // otherwise the transcript stays on disk and nobody sees the link.
