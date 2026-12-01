@@ -16,7 +16,7 @@ repository's GitHub releases, checked against `SHA256SUMS`. Slack is optional.
 4. Once their key reaches you, the signed member list goes to everyone, and everyone in the
    group is everyone's contact. Every spoochie still needs the receiver's yes.
 
-Relays: six public ones by default, from six operators. A relay only stores encrypted
+Relays: seven public ones by default, from seven operators. A relay only stores encrypted
 events and sees who receives them and when. To keep even that inside your network, run
 your own and install an organization policy on every machine (by MDM or your install
 script), so nobody has to type anything:

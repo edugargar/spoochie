@@ -6,7 +6,7 @@ This guide is for whoever rolls spoochie out to a team: IT, platform, or the eng
 
 - **Claude Code, logged in.** The daemon runs `claude -p` for the topic watcher and for the read-only Claude that answers. If the login expires, incoming messages wait (the watcher fails closed) and `spoochie doctor` says why.
 - **macOS or Linux.** On macOS the daemon is a LaunchAgent. On Linux it is a systemd user service. Without a systemd user session (a container, WSL without systemd) the daemon still runs, but it is started by the first Claude Code session and stops with the machine.
-- **Outbound WebSocket (wss, port 443) to the relays.** Either the six public defaults, or your own.
+- **Outbound WebSocket (wss, port 443) to the relays.** Either the seven public defaults, or your own.
 - **Nothing else.** Bun is optional. Without it, the first session downloads a self-contained binary from this repository's releases and checks its SHA-256.
 
 No server of ours is involved, and there are no accounts. Each person's identity is a key pair created on their machine.

@@ -414,7 +414,7 @@ test("and that close reaches whoever opened: their spoochie closes with the reas
   A.close(); B.close();
 });
 
-test("the default relays keep the three a 0.10 install listens on, and add three from other operators", async () => {
+test("the default relays keep the three a 0.10 install listens on, and add four from other operators", async () => {
   const { DEFAULT_RELAYS } = await import("../src/nostr.ts");
   // A 0.10 install only listens on these. Every publish goes to the other side's relays
   // plus mine, so as long as these stay in the list, an old and a new install still meet.
@@ -423,7 +423,9 @@ test("the default relays keep the three a 0.10 install listens on, and add three
   // One more operator up is enough for a spoochie to go through.
   const hosts = DEFAULT_RELAYS.map(u => new URL(u).host);
   expect(new Set(hosts).size).toBe(DEFAULT_RELAYS.length);
-  expect(hosts.length).toBeGreaterThanOrEqual(6);
+  expect(hosts.length).toBeGreaterThanOrEqual(7);
+  // The one that took a 130 KB gift wrap from an unknown key on 2026-12-01.
+  expect(DEFAULT_RELAYS).toContain("wss://relay.nos.social");
   // A roster holds each member's relays and a hello carries at most 8 (rosters.ts).
   expect(hosts.length).toBeLessThanOrEqual(8);
 });
