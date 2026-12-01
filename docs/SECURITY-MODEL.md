@@ -129,8 +129,11 @@ What you should know:
 - **The side Claude is read-only in practice, not by proof.** Its allowlist is Read,
   Grep, Glob, read-only git and the spoochie subcommands; Edit, Write and the git
   commands that change history are denied. `allowedTools` cannot filter arguments, so
-  a `PreToolUse` hook (the gatekeeper, `src/gatekeeper.ts`) reads every Bash line before it runs and denies
-  shell metacharacters outside quotes, unknown programs, and the git flags that write
+  a `PreToolUse` hook (the gatekeeper, `src/gatekeeper.ts`) reads every Bash line before it runs. It
+  cuts the line at `|`, `&&`, `||` and `;` outside quotes and judges each command on its own: after a
+  pipe only `head`, `tail`, `grep`, `wc`, `sort`, `uniq` and `cut` pass, without a file name or a flag
+  that writes or waits. It denies a background `&`, `<`, any `>` other than `2>/dev/null`, `>/dev/null`
+  and `2>&1`, substitutions, unknown programs, and the git flags that write
   (`--output`, `-o`), read outside the repo (`--no-index`, `-C`, `--git-dir`) or run
   another program (`-c`, `--ext-diff`). In `auto` mode a Bash command
   outside the allowlist is decided by Claude Code's classifier, not by a person.
