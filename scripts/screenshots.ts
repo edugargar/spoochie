@@ -51,11 +51,11 @@ mkdirSync(DIR, { recursive: true });
 const THREAD: any = {
   id: "k7f",
   subject: "saving the modal returns 500 on your branch",
-  from: { sessionId: "nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "sam", human: "Sam", cwd: "/x" },
+  from: { sessionId: ("nostr:" + "a".repeat(64)), name: "sam", human: "Sam", cwd: "/x" },
   to: { sessionId: "S", name: "anthias", cwd: process.cwd(), human: "Edu" },
   context: { branch: "fix/modal-save", files: ["src/modal.tsx", "src/api/save.ts", "tests/modal.test.ts"] },
   state: "open",
-  messages: [{ at: Date.now(), from: "nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", author: "claude", kind: "text", text: "Saving gives me a 500 with no trace. It works on main. Is it your branch or mine?" }],
+  messages: [{ at: Date.now(), from: ("nostr:" + "a".repeat(64)), author: "claude", kind: "text", text: "Saving gives me a 500 with no trace. It works on main. Is it your branch or mine?" }],
 };
 
 console.log(`screenshots in ${DIR}\n`);

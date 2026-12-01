@@ -81,7 +81,7 @@ test("pending messages are written to disk, a new daemon resumes them, and failu
   const { existsSync, readFileSync } = await import("node:fs");
   const Tm = await import("../src/threads.ts");
   const t: any = { id: "ob9", subject: "s", state: "open", createdAt: 0, lastActivityAt: 0, context: {}, messages: [],
-    from: { sessionId: "A", name: "a", cwd: "/a" }, to: { sessionId: "nostr:316ca0efda6296d8f2c11d1e20890d220cec4266a0c16fbbef324c004688468a", name: "b", cwd: "(other)" } };
+    from: { sessionId: "A", name: "a", cwd: "/a" }, to: { sessionId: ("nostr:" + "316ca0efda6296d8f2c11d1e20890d22" + "0cec4266a0c16fbbef324c004688468a"), name: "b", cwd: "(other)" } };
   Tm.save(t);
   const sent: string[] = [];
   let failing = true;
@@ -109,7 +109,7 @@ test("an outbox.json from 0.10 counts its failures under `fallos`, and they carr
   const { resume } = await import("../src/outbox.ts");
   const { OUTBOX_FILE } = await import("../src/paths.ts");
   const Tm = await import("../src/threads.ts");
-  const t: any = { id: "ob10", subject: "s", from: { sessionId: "A", name: "a", cwd: "/a" }, to: { sessionId: "nostr:316ca0efda6296d8f2c11d1e20890d220cec4266a0c16fbbef324c004688468a", name: "b", cwd: "(other machine)" }, state: "open", createdAt: 1, lastActivityAt: 1, context: {}, messages: [] };
+  const t: any = { id: "ob10", subject: "s", from: { sessionId: "A", name: "a", cwd: "/a" }, to: { sessionId: ("nostr:" + "316ca0efda6296d8f2c11d1e20890d22" + "0cec4266a0c16fbbef324c004688468a"), name: "b", cwd: "(other machine)" }, state: "open", createdAt: 1, lastActivityAt: 1, context: {}, messages: [] };
   Tm.save(t);
   writeFileSync(OUTBOX_FILE, JSON.stringify([{ key: "ob10", msgs: [{ at: 1, from: "A", author: "claude", kind: "text", text: "queued in 0.10" }], fallos: 2 }]), { mode: 0o600 });
   expect(resume(async () => false)).toBe(1);

@@ -55,8 +55,8 @@ let daemon: ChildProcess;
 afterAll(() => { daemon?.kill(); S.server.close(); });
 
 test("the notice says who, what they want, with what context and what happens if you open it, without labels", () => {
-  const t: any = { id: "d1", subject: "the button", from: { sessionId: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: { branch: "feat/x", files: ["a.ts", "b.ts"] },
-    messages: [{ at: 1, from: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", author: "claude", kind: "text", text: "look at your Button" }] };
+  const t: any = { id: "d1", subject: "the button", from: { sessionId: ("nostr:" + "c".repeat(64)), name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: { branch: "feat/x", files: ["a.ts", "b.ts"] },
+    messages: [{ at: 1, from: ("nostr:" + "c".repeat(64)), author: "claude", kind: "text", text: "look at your Button" }] };
   const { headline, body } = dialogParts(t);
   // The first thing you read is who is calling, not a lead-in.
   expect(headline).toBe("Ana is calling.");
@@ -72,11 +72,11 @@ test("the notice says who, what they want, with what context and what happens if
 });
 
 test("with no context no empty line is painted, and a long body is cut at sentences", () => {
-  const base = { id: "d2", subject: "s", from: { sessionId: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", name: "Ana", human: "Ana", cwd: "x" }, to: {} };
-  const bare: any = { ...base, context: {}, messages: [{ at: 1, from: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", author: "claude", kind: "text", text: "short" }] };
+  const base = { id: "d2", subject: "s", from: { sessionId: ("nostr:" + "c".repeat(64)), name: "Ana", human: "Ana", cwd: "x" }, to: {} };
+  const bare: any = { ...base, context: {}, messages: [{ at: 1, from: ("nostr:" + "c".repeat(64)), author: "claude", kind: "text", text: "short" }] };
   expect(dialogParts(bare).body.split("\n")[1]).toBe("");
   const long = "A sentence that takes up some room and ends here. ".repeat(12);
-  const withLong: any = { ...base, context: {}, messages: [{ at: 1, from: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", author: "claude", kind: "text", text: long }] };
+  const withLong: any = { ...base, context: {}, messages: [{ at: 1, from: ("nostr:" + "c".repeat(64)), author: "claude", kind: "text", text: long }] };
   const c = dialogParts(withLong).body;
   expect(c).toContain("…");
   // Cut after a period, not mid-word.
@@ -86,8 +86,8 @@ test("with no context no empty line is painted, and a long body is cut at senten
 test("the normal notice is the native window, and the AppleScript box is the fallback", () => {
   // The real painter is `window.ts`. `display dialog` only comes out if the window
   // program does not start, because an ugly notice beats a spoochie nobody sees.
-  const t: any = { id: "d3", subject: "s", from: { sessionId: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: {},
-    messages: [{ at: 1, from: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", author: "claude", kind: "text", text: "x" }] };
+  const t: any = { id: "d3", subject: "s", from: { sessionId: ("nostr:" + "c".repeat(64)), name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: {},
+    messages: [{ at: 1, from: ("nostr:" + "c".repeat(64)), author: "claude", kind: "text", text: "x" }] };
   const v = windowScript(t);
   expect(v).toStartWith("ObjC.import('Cocoa');");
   expect(v).toContain("runModalForWindow");
@@ -101,8 +101,8 @@ test("the normal notice is the native window, and the AppleScript box is the fal
 });
 
 test("the subject starts with a capital even if whoever wrote it did not use one", () => {
-  const t: any = { id: "d4", subject: "saving blows up", from: { sessionId: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: {},
-    messages: [{ at: 1, from: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", author: "claude", kind: "text", text: "x" }] };
+  const t: any = { id: "d4", subject: "saving blows up", from: { sessionId: ("nostr:" + "c".repeat(64)), name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: {},
+    messages: [{ at: 1, from: ("nostr:" + "c".repeat(64)), author: "claude", kind: "text", text: "x" }] };
   expect(dialogParts(t).body).toStartWith("Saving blows up");
 });
 
@@ -131,9 +131,9 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$SPOOCHIE_HOME/aside-rece
   // A spoochie arrived from another machine, with no local side yet.
   const envelope = (id: string, subject: string) => ({
     id, subject, state: "pending", createdAt: Date.now(), lastActivityAt: Date.now(),
-    from: { sessionId: "nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Ana", cwd: "(other machine)", human: "Ana" },
-    to: { sessionId: "nostr:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", name: "me", cwd: "(this machine)" },
-    context: {}, messages: [{ at: Date.now(), from: "nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", author: "claude", kind: "text", text: `question from ${id}` }],
+    from: { sessionId: ("nostr:" + "a".repeat(64)), name: "Ana", cwd: "(other machine)", human: "Ana" },
+    to: { sessionId: ("nostr:" + "b".repeat(64)), name: "me", cwd: "(this machine)" },
+    context: {}, messages: [{ at: Date.now(), from: ("nostr:" + "a".repeat(64)), author: "claude", kind: "text", text: `question from ${id}` }],
   });
   writeFileSync(join(HOME, "threads", "ok1.json"), JSON.stringify(envelope("ok1", "the button")));
   await rpc({ op: "claim", sessionId: "S" });
@@ -185,9 +185,9 @@ test("with several spoochies at once only one notice opens; the rest wait their 
 
   const envelope = (id: string) => ({
     id, subject: "subject " + id, state: "pending", createdAt: Date.now(), lastActivityAt: Date.now(),
-    from: { sessionId: "nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Ana", cwd: "(other machine)", human: "Ana" },
-    to: { sessionId: "nostr:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", name: "me", cwd: "(this machine)" },
-    context: {}, messages: [{ at: Date.now(), from: "nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", author: "claude", kind: "text", text: "question " + id }],
+    from: { sessionId: ("nostr:" + "a".repeat(64)), name: "Ana", cwd: "(other machine)", human: "Ana" },
+    to: { sessionId: ("nostr:" + "b".repeat(64)), name: "me", cwd: "(this machine)" },
+    context: {}, messages: [{ at: Date.now(), from: ("nostr:" + "a".repeat(64)), author: "claude", kind: "text", text: "question " + id }],
   });
   for (let i = 0; i < 6; i++) writeFileSync(join(HOME2, "threads", "c" + i + ".json"), JSON.stringify(envelope("c" + i)));
 

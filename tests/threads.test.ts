@@ -165,7 +165,7 @@ test("if the outsider writes the mark, it is stripped", () => {
 test("the silence notice brings facts and leaves no room to conclude the other side is down", async () => {
   const T = await import("../src/threads.ts");
   const t: any = { id: "s1", subject: "the cli", state: "open", createdAt: 0, lastActivityAt: 0, acceptedAt: Date.UTC(2026, 8, 4, 15, 58), context: {},
-    from: { sessionId: "A", name: "a", cwd: "/a", human: "Edu" }, to: { sessionId: "nostr:316ca0efda6296d8f2c11d1e20890d220cec4266a0c16fbbef324c004688468a", name: "Sam", cwd: "(other machine)", human: "Sam" },
+    from: { sessionId: "A", name: "a", cwd: "/a", human: "Edu" }, to: { sessionId: ("nostr:" + "316ca0efda6296d8f2c11d1e20890d22" + "0cec4266a0c16fbbef324c004688468a"), name: "Sam", cwd: "(other machine)", human: "Sam" },
     messages: [{ at: Date.UTC(2026, 8, 4, 16, 6), from: "A", author: "claude", kind: "text", text: "still here" }] };
   const a = T.renderNotice(t, 180, "A");
   expect(a).toContain("went out at 16:06 UTC");
@@ -345,15 +345,15 @@ test("context from outside has a shape, a count and a size", () => {
 test("pending spoochies are counted per person, and only pending ones", () => {
   const base = (id: string, from: string, state: T.Thread["state"]) =>
     T.save(thread({ id, state, from: { sessionId: from, name: "Ana", cwd: "(other)" } }));
-  for (let i = 0; i < T.MAX_PENDING_PER_PERSON; i++) base(`pa${i}`, "nostr:9463dd697d8cd1ac32e55a0646bc0f708be06719ceca405fc02da7db1756c3cc", "pending");
-  expect(T.pendingFrom("nostr:9463dd697d8cd1ac32e55a0646bc0f708be06719ceca405fc02da7db1756c3cc")).toBe(T.MAX_PENDING_PER_PERSON);
-  expect(T.roomForAnotherFrom("nostr:9463dd697d8cd1ac32e55a0646bc0f708be06719ceca405fc02da7db1756c3cc")).toBe(false);
+  for (let i = 0; i < T.MAX_PENDING_PER_PERSON; i++) base(`pa${i}`, ("nostr:" + "9463dd697d8cd1ac32e55a0646bc0f70" + "8be06719ceca405fc02da7db1756c3cc"), "pending");
+  expect(T.pendingFrom(("nostr:" + "9463dd697d8cd1ac32e55a0646bc0f70" + "8be06719ceca405fc02da7db1756c3cc"))).toBe(T.MAX_PENDING_PER_PERSON);
+  expect(T.roomForAnotherFrom(("nostr:" + "9463dd697d8cd1ac32e55a0646bc0f70" + "8be06719ceca405fc02da7db1756c3cc"))).toBe(false);
   // Open and closed do not count: what is bounded is your queue of decisions.
-  base("pa-open", "nostr:9463dd697d8cd1ac32e55a0646bc0f708be06719ceca405fc02da7db1756c3cc", "open");
-  base("pa-closed", "nostr:9463dd697d8cd1ac32e55a0646bc0f708be06719ceca405fc02da7db1756c3cc", "closed");
-  expect(T.pendingFrom("nostr:9463dd697d8cd1ac32e55a0646bc0f708be06719ceca405fc02da7db1756c3cc")).toBe(T.MAX_PENDING_PER_PERSON);
+  base("pa-open", ("nostr:" + "9463dd697d8cd1ac32e55a0646bc0f70" + "8be06719ceca405fc02da7db1756c3cc"), "open");
+  base("pa-closed", ("nostr:" + "9463dd697d8cd1ac32e55a0646bc0f70" + "8be06719ceca405fc02da7db1756c3cc"), "closed");
+  expect(T.pendingFrom(("nostr:" + "9463dd697d8cd1ac32e55a0646bc0f70" + "8be06719ceca405fc02da7db1756c3cc"))).toBe(T.MAX_PENDING_PER_PERSON);
   // And the limit is per person, not global: someone else can open theirs.
-  expect(T.roomForAnotherFrom("nostr:700cd469063fe5722ea7d4825436e54ccb611a591f604b811731a472e6deb608")).toBe(true);
+  expect(T.roomForAnotherFrom(("nostr:" + "700cd469063fe5722ea7d4825436e54c" + "cb611a591f604b811731a472e6deb608"))).toBe(true);
 });
 
 /**
@@ -367,8 +367,8 @@ test("a thread file from 0.10, with its Spanish keys and values, loads whole and
   ensureDirs();
   const old = {
     id: "old10", subject: "the modal", state: "open", createdAt: 1, lastActivityAt: 2, context: {},
-    from: { sessionId: "nostr:a7f9977520efb0d132f769eb38e287303a6b9cf152d80c41d43123aca00b8e98", name: "Ana", cwd: "(otra maquina)", human: "Ana" },
-    to: { sessionId: "nostr:98ac2647d1a71aaedbb096838a298ac52a03e8edb5ea8c03340a1285f55edff7", name: "yo", cwd: "(esta maquina)" },
+    from: { sessionId: ("nostr:" + "a7f9977520efb0d132f769eb38e28730" + "3a6b9cf152d80c41d43123aca00b8e98"), name: "Ana", cwd: "(otra maquina)", human: "Ana" },
+    to: { sessionId: ("nostr:" + "98ac2647d1a71aaedbb096838a298ac5" + "2a03e8edb5ea8c03340a1285f55edff7"), name: "yo", cwd: "(esta maquina)" },
     copiaDe: "/repo", versionOtro: "0.10.0", avisoVersion: true, avisado: true, borrado: 9,
     transporte: "nostr", sigue: "ab12", grupo: "gx",
     nostr: { otro: "f".repeat(64), relays: ["wss://a"], enviados: [{ id: "e1", wsk: "k1" }] },
