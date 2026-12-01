@@ -333,7 +333,7 @@ async function handle(req: Req): Promise<any> {
         subject: req.subject ?? (follows ? follows.subject : undefined),
         follows: follows?.id,
         group: req.group,
-        from: { sessionId: me.sessionId, name: me.name, cwd: me.cwd, human: cfg.human, slackUser: cfg.slack?.userId },
+        from: { sessionId: me.sessionId, name: me.name, cwd: me.cwd, human: cfg.human, slackUser: cfg.slack?.userId, ...(isMcp(me) ? { via: me.client ?? "an MCP agent" } : {}) },
         to,
         state: "pending",
         createdAt: now,

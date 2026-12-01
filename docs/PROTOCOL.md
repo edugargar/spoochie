@@ -37,6 +37,7 @@ sees it delivered.
   "app": "0.9.9",               // sender's spoochie version
   "subject": "the modal breaks",
   "fromName": "Edu",
+  "via": "codex-mcp-client",   // since 0.11, invite only: the asker's agent, when it is not Claude Code
   "kindOfMsg": "text",          // text | patch | branch
   "context": { "branch": "fix/modal", "sha": "…", "files": ["src/modal.tsx"] },
   "thread": { "channel": "C0…", "ts": "1789012345.000100" },
@@ -132,6 +133,9 @@ Claude, so the receiver does not take them at face value:
 - **The context.** Branch on one line of 80, `sha` only when it really is hex, and twelve
   file names of 120 characters with no line breaks. The file names are printed into the
   side Claude's first turn, so an unbounded one writes whatever it likes there.
+- **The agent.** `via` is whatever the asker's MCP client called itself. The receiver
+  keeps letters, digits, space, dot, dash and underscore, 24 characters, and shows it as
+  "Ana is calling, through codex-mcp-client". It says which software asks, never who.
 
 The same goes for a close reason coming from the other machine: one line, 120
 characters, no brackets, because it is said inside the receiving session and a close is a

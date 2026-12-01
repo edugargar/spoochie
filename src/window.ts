@@ -63,7 +63,7 @@ export function clip(text: string): string {
 export function parts(t: T.Thread): Parts {
   const subject = t.subject.trim();
   return {
-    who: `${t.from.human ?? t.from.name} is calling.`,
+    who: `${t.from.human ?? t.from.name} is calling${t.from.via ? `, through ${t.from.via}` : ""}.`,
     subject: subject.charAt(0).toUpperCase() + subject.slice(1),
     // Only what really exists: an empty label ("Branch: -") is worse than none.
     context: [

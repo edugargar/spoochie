@@ -20,6 +20,9 @@ export type SessionRecord = {
    *  connected through `spoochie mcp`. It has no inbox socket: the daemon keeps its turns
    *  until it asks for them. It can open spoochies and talk in them, never receive one. */
   kind?: "mcp";
+  /** For an MCP session: the client's own name from its initialize (Codex, Cursor...), so
+   *  the other person can see which agent asks. */
+  client?: string;
 };
 
 /** The id ends up as a file name. When the hook brings no session_id the socket path

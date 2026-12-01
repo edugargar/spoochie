@@ -21,7 +21,7 @@ import { register, unregister } from "./registry.ts";
 import { rpc, ensureDaemon } from "./rpc.ts";
 import { autoContext } from "./context.ts";
 import * as Cfg from "./config.ts";
-import { MAX_MESSAGE } from "./threads.ts";
+import { MAX_MESSAGE, cleanVia } from "./threads.ts";
 import { VERSION } from "./version.ts";
 
 /** Newest first. The client's version is echoed back when it is one of these. */
@@ -208,6 +208,7 @@ export async function serve() {
     // What the other person sees: the repo and which agent is asking.
     name: `${basename(cwd)}-${(client || "agent").replace(/[^A-Za-z0-9]/g, "").slice(0, 16) || "agent"}`,
     cwd, socket: "", token: "", pid: process.pid, startedAt: Date.now(), kind: "mcp",
+    ...(cleanVia(client) ? { client: cleanVia(client) } : {}),
   });
   record("");
   // stdout is the protocol: anything else goes to stderr.

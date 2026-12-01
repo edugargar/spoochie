@@ -64,7 +64,7 @@ test("an MCP agent opens, gets the accept and the answer through wait, and close
     }), { mode: 0o600 });
   }
   // Ana: only an MCP agent, no socket. Bea: a Claude Code session.
-  writeFileSync(join(HOME_A, "sessions", "M_A.json"), JSON.stringify({ sessionId: "M_A", name: "repo-ana-codex", cwd: HOME_A, socket: "", token: "", pid: process.pid, startedAt: Date.now(), kind: "mcp" }), { mode: 0o600 });
+  writeFileSync(join(HOME_A, "sessions", "M_A.json"), JSON.stringify({ sessionId: "M_A", name: "repo-ana-codex", cwd: HOME_A, socket: "", token: "", pid: process.pid, startedAt: Date.now(), kind: "mcp", client: "codex-mcp-client" }), { mode: 0o600 });
   writeFileSync(join(HOME_B, "sessions", "M_B.json"), JSON.stringify({ sessionId: "M_B", name: "repo-bea-codex", cwd: HOME_B, socket: "", token: "", pid: process.pid, startedAt: Date.now() + 1000, kind: "mcp" }), { mode: 0o600 });
   writeFileSync(join(HOME_B, "sessions", "U_B.json"), JSON.stringify({ sessionId: "U_B", name: "repo-bea", cwd: HOME_B, socket: B.sock, token: "t", pid: process.pid, startedAt: Date.now() }), { mode: 0o600 });
   for (const home of [HOME_A, HOME_B]) {
@@ -84,6 +84,9 @@ test("an MCP agent opens, gets the accept and the answer through wait, and close
   // Bea has a Claude Code session and an agent: the Claude Code session gets it.
   expect(await until(() => B.got.some(x => x.includes(`spoochie accept ${open.id}`)))).toBe(true);
   expect(thread(HOME_B, open.id).to.sessionId).toBe("U_B");
+  // Bea's side sees which agent asks, in the thread and in what her Claude reads.
+  expect(thread(HOME_B, open.id).from.via).toBe("codex-mcp-client");
+  expect(B.got.find(x => x.includes(`spoochie accept ${open.id}`))).toContain("Ana (through codex-mcp-client) wants to open a tunnel");
   expect((await rpc(HOME_B, { op: "wait", sessionId: "M_B", timeoutMs: 0 })).turns).toEqual([]);
   expect((await rpc(HOME_B, { op: "accept", sessionId: "U_B", id: open.id, by: "Bea", here: true })).ok).toBe(true);
 

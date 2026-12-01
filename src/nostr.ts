@@ -93,6 +93,9 @@ export type Envelope = {
   app?: string;
   subject?: string;
   fromName?: string;
+  /** Since 0.11: the asker's agent when it is not Claude Code (threads.ts `via`). An older
+   *  receiver ignores it. */
+  via?: string;
   context?: unknown;
   kindOfMsg?: T.MsgKind;
   /** In the join hello: my name, my Slack id if there is one, and my relays. */
@@ -434,7 +437,7 @@ export class NostrBridge {
       id: a.envelope.id,
       subject: T.outsideSubject(a.envelope.subject ?? a.subject),
       // The name comes from the contacts, not from the envelope: see `displayName`.
-      from: { sessionId: `nostr:${a.from}`, name, cwd: "(other machine)", human: name, slackUser: contact.id.startsWith("nostr:") ? undefined : contact.id },
+      from: { sessionId: `nostr:${a.from}`, name, cwd: "(other machine)", human: name, slackUser: contact.id.startsWith("nostr:") ? undefined : contact.id, ...(T.cleanVia(a.envelope.via) ? { via: T.cleanVia(a.envelope.via) } : {}) },
       to: { sessionId: `nostr:${this.pk}`, name: "me", cwd: "(this machine)", slackUser: Cfg.load().slack?.userId },
       state: "pending", createdAt: now, lastActivityAt: now,
       context: T.outsideContext(a.envelope.context),
@@ -531,7 +534,7 @@ export class NostrBridge {
   async openThread(t: T.Thread, otherPk: string, relays: string[]): Promise<boolean> {
     t.transport = "nostr";
     t.nostr = { peer: otherPk, relays: relays.length ? relays : fallbackRelays(), sent: [] };
-    const ok = await this.send(t, { v: PROTOCOL, id: t.id, kind: "invite", subject: t.subject, fromName: t.from.human ?? t.from.name, context: t.context, relays: this.relays }, t.messages[0]?.text ?? "");
+    const ok = await this.send(t, { v: PROTOCOL, id: t.id, kind: "invite", subject: t.subject, fromName: t.from.human ?? t.from.name, ...(t.from.via ? { via: t.from.via } : {}), context: t.context, relays: this.relays }, t.messages[0]?.text ?? "");
     if (ok) await this.sendFiles(T.load(t.id) ?? t, t.messages[0]?.files);
     return ok;
   }
