@@ -11,6 +11,8 @@
 - New: on Linux, `spoochie keychain on` moves the secrets into the Secret Service (GNOME Keyring, KWallet) through `secret-tool`.
 - New: release binaries carry signed build provenance; `gh attestation verify` checks one (SECURITY.md).
 - Fixed: without Slack, `doctor` said "spoochie only works on this machine". It works over Nostr, and now says so. The delete on close line no longer mentions Slack when there is none.
+- Fixed: on 2026-12-01 a group of three stopped reaching its members. Two of the six default relays, offchain.pub and nostr.bitcoiner.social, now refuse any event over about 4.4 KB from a key outside their web of trust, and a three-member roster is over that; nos.lol, relay.snort.social and relay.primal.net did not answer; relay.damus.io said "ok" and kept nothing. `wss://relay.nos.social` joins the defaults: it took 130 KB from an unknown key. The daemon log now says what each relay answered to each publish.
+- Fixed: a roster that failed to reach a member was resent only a day after the previous one had gone. It now goes again on the next 10-minute check.
 - Nothing on the wire changes: a 0.10 peer talks to a 0.11 one as before.
 - Docs: docs/OTHER-AGENTS.md for agents that are not Claude Code; docs/CONFIGURATION.md lists every setting and variable; docs/DEPLOYING.md covers rolling out, updating and uninstalling for a team. Issue forms, a code of conduct, and a new logo.
 - Internal: strict TypeScript and Biome run in CI; two missing types, a stale signature test and 17 unused imports and variables were found and fixed. nostr-tools 2.26.1.
