@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.11.0 (2026-12-01)
+
+- New: Codex, Cursor, Gemini CLI or any other agent that speaks MCP can use spoochie, through `spoochie mcp`, an MCP server on stdio that needs only the binary, no Claude Code or Bun. Its tools are `contacts`, `open`, `wait`, `say`, `list` and `close`. The agent collects what arrives with `wait`, which blocks up to 50 s. Setup in docs/OTHER-AGENTS.md.
+- New: an MCP agent also answers. When a spoochie arrives and the machine has no Claude Code session, it goes to the agent. Before the person's yes the agent sees only that something waits, never the question, and it has no tool to accept. The notice says "Your agent <name> answers, in its own session, with the permissions you gave it": unlike the read-only Claude, spoochie does not narrow what that agent can do. With a Claude Code session open, that session still answers.
+- New: `spoochie accept <id>` and `spoochie release <id>` work from a plain terminal. Both ask the person in a system window whose default button is the safe one ("Not now", "Keep it held"), or by typing the id again without a desktop.
+- New: `guardianCommand`, in config.json (`spoochie config --guardian-command '["/path/to/codex","exec","-"]'`) or in the organization policy, runs your own program as the watcher instead of `claude -p`. It reads the prompt on stdin and prints a JSON verdict. No usable answer holds the message, as before.
+- New: an organization policy file. An administrator installs `/Library/Application Support/spoochie/policy.json` (macOS) or `/etc/spoochie/policy.json` (Linux) with any of `relays`, `guardian`, `guardianCommand`, `aside` and `transcript`, and it wins over each person's settings without being written into their config. A typo makes the file invalid and `doctor` reports it. A running daemon follows a changed file without a restart. See docs/CONFIGURATION.md.
+- New: on Linux the daemon is a systemd user service, so it survives reboots like the LaunchAgent on macOS. Without a systemd user session it still starts from the first Claude Code session.
+- New: on Linux, `spoochie keychain on` moves the secrets into the Secret Service (GNOME Keyring, KWallet) through `secret-tool`.
+- New: release binaries carry signed build provenance; `gh attestation verify` checks one (SECURITY.md).
+- Fixed: without Slack, `doctor` said "spoochie only works on this machine". It works over Nostr, and now says so. The delete on close line no longer mentions Slack when there is none.
+- Nothing on the wire changes: a 0.10 peer talks to a 0.11 one as before.
+- Docs: docs/OTHER-AGENTS.md for agents that are not Claude Code; docs/CONFIGURATION.md lists every setting and variable; docs/DEPLOYING.md covers rolling out, updating and uninstalling for a team. Issue forms, a code of conduct, and a new logo.
+- Internal: strict TypeScript and Biome run in CI; two missing types, a stale signature test and 17 unused imports and variables were found and fixed. nostr-tools 2.26.1.
+
 ## 0.10.1 (2026-11-29)
 
 - The names spoochie writes to disk are English: config.json keys (`aside`, `invites`, `groups`, `pendingGroups`, `transport`, `notices`, `slack.threads`, a contact's `level`, `lastSeen`, `direct`, `groups`), thread and session fields, and the files `strangers.json`, `hellos.json`, `seen.json`, `nostr-seen.json`, `audit.log`, `heartbeat`, `startup.txt`, plus the `aside/` working directory. Whatever 0.10 wrote is read on load and moved to the new name, and the next save writes only the new one: nothing to do after updating. Going back to 0.10 afterwards is not supported, since 0.10 does not know the new names.

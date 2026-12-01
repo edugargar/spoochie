@@ -1,6 +1,6 @@
 {
   "name": "spoochie",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "description": "Your Claude Code asks a teammate's Claude Code, end-to-end encrypted over Nostr. No server, no account; Slack optional.",
   "author": {
     "name": "Eduardo Garcia"

@@ -9,7 +9,7 @@
       "name": "spoochie",
       "source": "./",
       "description": "Your Claude Code asks a teammate's Claude Code, end-to-end encrypted over Nostr. No server, no account; Slack optional.",
-      "version": "0.10.1",
+      "version": "0.11.0",
       "keywords": [
         "nostr",
         "end-to-end-encryption",
