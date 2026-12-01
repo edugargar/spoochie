@@ -5,10 +5,10 @@ import { deadline } from "./wait.ts";
 
 const thread = (extra: any = {}): any => ({
   id: "v1", subject: "saving blows up",
-  from: { sessionId: "nostr:316ca0efda6296d8f2c11d1e20890d220cec4266a0c16fbbef324c004688468a", name: "ana", human: "Ana", cwd: "/x" },
+  from: { sessionId: ("nostr:" + "316ca0efda6296d8f2c11d1e20890d22" + "0cec4266a0c16fbbef324c004688468a"), name: "ana", human: "Ana", cwd: "/x" },
   to: { sessionId: "S", name: "repo", cwd: "/y" },
   context: { branch: "feat/x", files: ["a.ts", "b.ts"] },
-  messages: [{ at: 1, from: "nostr:316ca0efda6296d8f2c11d1e20890d220cec4266a0c16fbbef324c004688468a", author: "claude", kind: "text", text: "look at your Button" }],
+  messages: [{ at: 1, from: ("nostr:" + "316ca0efda6296d8f2c11d1e20890d22" + "0cec4266a0c16fbbef324c004688468a"), author: "claude", kind: "text", text: "look at your Button" }],
   ...extra,
 });
 

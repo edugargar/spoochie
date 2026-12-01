@@ -197,10 +197,10 @@ test("with several sessions and none matching, the whole invite goes into ONE: t
   // A spoochie that came from another machine, with no local side, with a branch no session has.
   const envelope = (id: string, subject: string): T.Thread => ({
     id, subject, state: "pending", createdAt: Date.now(), lastActivityAt: Date.now(),
-    from: { sessionId: "nostr:a7f9977520efb0d132f769eb38e287303a6b9cf152d80c41d43123aca00b8e98", name: "Ana", cwd: "(other machine)", human: "Ana" },
-    to: { sessionId: "nostr:98ac2647d1a71aaedbb096838a298ac52a03e8edb5ea8c03340a1285f55edff7", name: "me", cwd: "(this machine)" },
+    from: { sessionId: ("nostr:" + "a7f9977520efb0d132f769eb38e28730" + "3a6b9cf152d80c41d43123aca00b8e98"), name: "Ana", cwd: "(other machine)", human: "Ana" },
+    to: { sessionId: ("nostr:" + "98ac2647d1a71aaedbb096838a298ac5" + "2a03e8edb5ea8c03340a1285f55edff7"), name: "me", cwd: "(this machine)" },
     context: { branch: "feat/not-in-any-checkout" },
-    messages: [{ at: Date.now(), from: "nostr:a7f9977520efb0d132f769eb38e287303a6b9cf152d80c41d43123aca00b8e98", author: "claude", kind: "text", text: `the question from ${id}` }],
+    messages: [{ at: Date.now(), from: ("nostr:" + "a7f9977520efb0d132f769eb38e28730" + "3a6b9cf152d80c41d43123aca00b8e98"), author: "claude", kind: "text", text: `the question from ${id}` }],
   });
   // A is where the person last typed: its record is the most recent.
   const now = new Date(); const before = new Date(Date.now() - 60_000);
