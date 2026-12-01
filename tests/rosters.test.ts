@@ -204,3 +204,32 @@ test("rpc group-send sends the stored roster to each one asked, including someon
   }
   expect(readFileSync(join(home, "daemon.log"), "utf8")).toContain("team v2 sent to Kim ok");
 }, deadline(20_000));
+
+test("a member whose new roster failed to go out is due on the next check, not a day after the last one that went", async () => {
+  const edu = person("Edu"), kim = person("Kim");
+  const c = cfgOf(edu);
+  const made = G.create(c, "retry", edu);
+  if (!made.ok) throw new Error(made.error);
+  const gid = made.roster.id;
+  const v2 = G.change(c, gid, edu, G.addMember({ np: kim.np, pk: kim.pk, name: "Kim" }));
+  if (!v2.ok) throw new Error(v2.error);
+  Cfg.save(c);
+  const t0 = 1_900_000_000_000;
+  let fail = false;
+  const sent: { to: string; v: number }[] = [];
+  const send: R.Send = async (to, _relays, r) => { if (fail) return false; sent.push({ to, v: r.v }); return true; };
+
+  // v2 reaches Kim. Then a change to v3 fails to go out to her.
+  expect(await R.sendTo(v2.roster, [{ np: kim.np }], send, log, t0)).toBe(1);
+  const bea = person("Bea");
+  const v3 = G.change(c, gid, edu, G.addMember({ np: bea.np, pk: bea.pk, name: "Bea" }));
+  if (!v3.ok) throw new Error(v3.error);
+  Cfg.save(c);
+  fail = true;
+  expect(await R.sendTo(v3.roster, [{ np: kim.np }], send, log, t0 + 60_000)).toBe(0);
+  fail = false;
+  // Ten minutes later the daemon's check sends v3 to Kim again.
+  sent.length = 0;
+  await R.resendDue(send, log, t0 + 11 * 60_000);
+  expect(sent).toContainEqual({ to: kim.np, v: v3.roster.v });
+});
