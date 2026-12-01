@@ -324,6 +324,27 @@ async function handle(req: Req): Promise<any> {
         follows = { id: old.id, subject: old.subject, closedAt: old.closedAt, closeReason: old.closeReason };
       }
 
+      // A second question to someone this session already has a live tunnel with goes
+      // into that tunnel. On 2026-12-01 three questions to the same person in nine minutes
+      // opened three tunnels, three dialogs and three aside Claudes on their side, each
+      // starting from nothing. `--new` (req.fresh) still opens a separate one.
+      if (!req.follow && !req.group && !req.fresh) {
+        // An open tunnel wins over a pending one: it already has someone answering.
+        const live = T.all()
+          .filter(x => x.state !== "closed" && x.from.sessionId === me.sessionId && x.to.sessionId === to.sessionId)
+          .sort((a, b) => Number(b.state === "open") - Number(a.state === "open") || b.lastActivityAt - a.lastActivityAt)[0];
+        if (live?.state === "open") {
+          const text = req.subject ? `Another question, in this same tunnel: ${req.subject}\n\n${req.body}` : req.body;
+          const r = await handle({ op: "say", id: live.id, sessionId: me.sessionId, text, author: req.author, kind: req.kind, files: req.files });
+          if (!r?.ok) return r;
+          log("open", live.id, me.name, "->", to.name, "went into the live spoochie");
+          return { ...r, to: to.name, reused: true };
+        }
+        if (live?.state === "pending") {
+          return { ok: false, error: `spoochie ${live.id} ("${live.subject}") to ${to.name} is still waiting for them to accept. Wait for it and ask there, close it, or add --new to open another tunnel anyway.` };
+        }
+      }
+
       const body = follows
         ? `${req.body}\n\n[Continues spoochie ${follows.id}, "${follows.subject}", which closed${follows.closedAt ? ` on ${new Date(follows.closedAt).toISOString().slice(0, 16).replace("T", " ")}` : ""}${follows.closeReason ? ` because: ${follows.closeReason}` : ""}. What was said there was deleted on close; only the thread it came from carries over.]`
         : req.body;
