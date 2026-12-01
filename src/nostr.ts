@@ -607,7 +607,16 @@ export class NostrBridge {
     const targets = [...new Set([...theirs, ...this.relays])];
     const counts = new Set(theirs.length ? theirs : targets);
     let delivered = false;
-    const all = this.pool.publish(targets, wrap).map((p, i) => p.then(() => { if (counts.has(targets[i])) delivered = true; }, () => {}));
+    // What each relay said, in one log line once all have answered. "ok" from a relay is
+    // all a sender can know: on 2026-12-01 offchain.pub and nostr.bitcoiner.social refused
+    // any event over about 4.4 KB from a key outside their web of trust, so a three-member
+    // roster stopped reaching anyone, and the log said "sent ok" because damus took it.
+    const said: string[] = [];
+    const all = this.pool.publish(targets, wrap).map((p, i) => p.then(
+      () => { if (counts.has(targets[i])) delivered = true; },
+      e => { said.push(`${new URL(targets[i]).host}: ${String(e instanceof Error ? e.message : e).slice(0, 80)}`); },
+    ));
+    Promise.all(all).then(() => { if (said.length) this.cb.log("nostr", "publish", wrap.id.slice(0, 12), `${targets.length - said.length}/${targets.length} relays took it;`, said.join(" | ")); });
     const timeout = new Promise(r => setTimeout(r, this.publishWaitMs).unref?.());
     if (waitAll) { await Promise.race([Promise.all(all), timeout]); return delivered; }
     const firstOfTheirs = Promise.any(all.map(p => p.then(() => { if (!delivered) throw new Error("not theirs"); })));
