@@ -3,19 +3,15 @@ import { groupKey } from "./groups.ts";
 import * as Cfg from "./config.ts";
 import { normalCode } from "./keys.ts";
 
-/** What travels in the invite. `u` is who it is for (so the join does not have to look
- *  itself up in Slack, which needs a scope the app may not have) and `i` is the inviter,
- *  so "@edu" resolves locally without calling Slack. */
+/** What travels in the invite. `n` is the name of who it is for, and `i` is the inviter,
+ *  so "@edu" resolves locally. Fields an older inviter added (`t`, `u`, `b`) are ignored
+ *  on read. */
 export type Invite = {
-  t?: string; u?: string; n?: string;
-  /** Only when reading: the string carried a bot token (an invite from 0.9.7 or earlier
-   *  made with --con-slack). Not stored; it is reported, because whoever sent it should
-   *  know they handed out a team credential in a DM. */
-  carriedToken?: boolean;
+  n?: string;
   /** Single-use nonce: the joiner's hello sends it back, and without it no key gets into
    *  the inviter's contacts (keys.ts). */
   k?: string;
-  /** The inviter: Slack id (or "nostr:<pk>"), name, ed25519 key, Nostr key and relays. */
+  /** The inviter: id ("nostr:<pk>", or an older id), name, ed25519 key, Nostr key and relays. */
   i?: { id: string; name: string; pk?: string; np?: string; r?: string[] };
   /** The group the newcomer is invited into (groups.ts). Only a name and an id: the list
    *  of members comes later, signed by the admin, and the joiner believes nothing until then. */
@@ -26,22 +22,6 @@ export type Invite = {
   c?: 1;
 };
 
-/**
- * What goes inside an invite. Never a secret.
- *
- * The string is base64 JSON: anyone can open it with a decoder, and a teammate did on day
- * one and saw the app token. 0.9.7 took it out of the normal path and left `--con-slack`
- * to put it back in; a flag that hands out a whole-team credential in a DM is the same
- * leak, just on request. A newcomer does not need the token: their daemon talks
- * encrypted over the relays, and the DM notices come from the bot of whoever writes to
- * them.
- *
- * What is lost: someone joining today cannot talk to someone still on the Slack
- * transport from before 0.9. That person updates; the token does not travel.
- */
-export function inviteData(x: { team?: string; to: { id: string; name: string }; me: Invite["i"]; k?: string }): Invite {
-  return { t: x.team, u: x.to.id, n: x.to.name, i: x.me, k: x.k };
-}
 
 export function createInvite(inv: Invite): string {
   return Buffer.from(JSON.stringify(inv)).toString("base64url");
@@ -49,7 +29,7 @@ export function createInvite(inv: Invite): string {
 
 /** What gets pasted is never the clean string. It can be the whole command
  *  ("spoochie join eyJ... --email x"), the plugin slash command ("/spoochie:join eyJ..."),
- *  Slack backticks, or the bare chunk. Look for the one token that can be a long
+ *  a chat app's backticks, or the bare chunk. Look for the one token that can be a long
  *  base64url and ignore the rest. */
 export function cleanString(input: string): string | null {
   const chunks = (input ?? "").replace(/[`'"]/g, " ").split(/\s+/).filter(Boolean);
@@ -61,18 +41,14 @@ export function cleanString(input: string): string | null {
 }
 
 /** An invite is base64url JSON with the inviter's public keys. If it does not decode or
- *  carries no Nostr key, it is not an invite: say so, do not guess. A `b` from an old
- *  version is dropped here and reported: accepting a token that arrives in a pasted
- *  string is exactly what we stopped doing. */
+ *  carries no Nostr key, it is not an invite: say so, do not guess. Anything else an old
+ *  version put in is not copied. */
 export function readInvite(blob: string): Invite | null {
   try {
     const j = JSON.parse(Buffer.from(blob, "base64url").toString("utf8"));
     const hasNostr = typeof j?.i?.np === "string" && /^[0-9a-f]{64}$/.test(j.i.np);
     if (!hasNostr) return null;
     const inv: Invite = {};
-    if (typeof j?.b === "string" && j.b) inv.carriedToken = true;
-    if (typeof j.t === "string") inv.t = j.t;
-    if (typeof j.u === "string" && /^[UW][A-Z0-9]{6,}$/.test(j.u)) inv.u = j.u;
     // The joiner's name, so they do not sign with their Mac username.
     if (typeof j.n === "string" && j.n.trim()) inv.n = j.n.trim().slice(0, 60);
     // The nonce. It was left out: `readInvite` did not copy it, so `join` sent the hello
@@ -85,7 +61,7 @@ export function readInvite(blob: string): Invite | null {
     if (j.i && typeof j.i.id === "string" && typeof j.i.name === "string") {
       // The name ends up in the contacts, in the notices and in the notice headline.
       // Without a limit, the inviter chooses how much of the accepter's screen it takes.
-      // 70, not 64: an inviter without Slack is `nostr:` plus 64 hex characters, and at 64
+      // 70, not 64: an inviter's id is `nostr:` plus 64 hex characters, and at 64
       // the joiner stored them under an id with the last 6 cut off, which is nobody's id.
       inv.i = { id: j.i.id.slice(0, 70), name: j.i.name.trim().slice(0, 60) };
       // The ed25519 key is the base64 of an SPKI: 44 characters. Any string used to get
@@ -176,11 +152,7 @@ export function inviteMailto(to: string, who: string, text: string): string | nu
  * - An invite into a group leaves `pendingGroups`: the first list for that group is only
  *   believed from the admin the invite named, signed with the key pinned just now.
  */
-export function applyInvite(c: Cfg.Config, inv: Invite, o: { user?: string; name?: string; username: string; now?: number }): { userId?: string } {
-  // A Slack id is optional: without it there are no Slack DMs from other people's bots,
-  // and that is all. Your own notices go through your own webhook (`spoochie slack webhook`).
-  const userId = o.user ?? inv.u;
-  if (userId && !c.slack?.botToken) c.slack = { ...c.slack, userId } as Cfg.Config["slack"];
+export function applyInvite(c: Cfg.Config, inv: Invite, o: { name?: string; username: string; now?: number }): void {
   // The name: the one from --name, the one the inviter put in, and failing that the
   // system user (which in the first real test showed up as the machine's user all over the thread).
   if (!c.human || c.human === o.username) c.human = o.name ?? inv.n ?? c.human ?? o.username;
@@ -192,5 +164,4 @@ export function applyInvite(c: Cfg.Config, inv: Invite, o: { user?: string; name
   if (inv.g && inv.i?.np) {
     c.pendingGroups = { ...(c.pendingGroups ?? {}), [inv.g.id]: { name: inv.g.name, admin: inv.i.np, at: o.now ?? Date.now() } };
   }
-  return { userId };
 }

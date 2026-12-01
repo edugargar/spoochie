@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import * as Cfg from "../src/config.ts";
-import { newInvite, newCode, redeemInvite, bindKey, helloByNostr, helloBySlack, INVITE_EXPIRES_MS, GROUP_INVITE_EXPIRES_MS } from "../src/keys.ts";
+import { newInvite, newCode, redeemInvite, bindKey, helloByNostr, INVITE_EXPIRES_MS, GROUP_INVITE_EXPIRES_MS } from "../src/keys.ts";
 
 const cfg = (): Cfg.Config => ({ guardian: false, transcript: false } as any);
 const K_SAM = "a".repeat(64), K_X = "f".repeat(64), K_BEA = "b".repeat(64);
@@ -30,7 +30,7 @@ test("a key already in the contacts is not replaced, and one key does not hang o
 test("a hello over Nostr only gets in with my invite's nonce, and is bound to what I wrote down", () => {
   const c = cfg();
   Cfg.addContact(c, { id: "U_SAM", name: "Sam" });
-  // The 07-09 attack: a stranger claims to be Sam's Slack. No nonce, out.
+  // The 07-09 attack: a stranger claims to be Sam. No nonce, out.
   expect(helloByNostr(c, { from: K_X, name: "Sam" })).toMatchObject({ ok: false });
   expect((Cfg.contactById(c, "U_SAM") as any).npub).toBeUndefined();
   // I invite Sam; their hello carries the nonce: it is bound to the id I wrote down, even if the hello says another name.
@@ -46,29 +46,9 @@ test("a hello over Nostr only gets in with my invite's nonce, and is bound to wh
   const { k: k2, code: c2 } = newInvite(c, { id: "U_SAM", name: "Sam" });
   expect(helloByNostr(c, { from: K_X, name: "Sam", k: k2, code: c2 })).toMatchObject({ ok: false });
   expect((Cfg.contactById(c, "U_SAM") as any).npub).toBe(K_SAM);
-  // A printed invite (no id) binds to the key, never to a Slack id the hello claims.
+  // A printed invite (no id) binds to the key, never to an id the hello claims.
   const { k: k3, code: c3 } = newInvite(c, { name: "Sam" });
   expect(helloByNostr(c, { from: K_BEA, name: "Sam", k: k3, code: c3 })).toMatchObject({ ok: true, id: `nostr:${K_BEA}`, name: "Sam" });
-});
-
-test("a hello over Slack only gets in signed with the already pinned key, or from an id already in the contacts", () => {
-  const c = cfg();
-  Cfg.addContact(c, { id: "U_BEA", name: "Bea", pk: "PK_BEA" });
-  Cfg.addContact(c, { id: "U_SAM", name: "Sam" });
-  // Unsigned or with a forged signature: no, even if the id is known. That is how it was before 07-09.
-  expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_X, verdict: "unsigned" })).toMatchObject({ ok: false });
-  expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_X, verdict: "bad" })).toMatchObject({ ok: false });
-  expect((Cfg.contactById(c, "U_BEA") as any).npub).toBeUndefined();
-  // An id not in the contacts does not get added just for signing correctly the first time.
-  expect(helloBySlack(c, { from: "U_NOBODY", name: "Nobody", np: K_X, verdict: "new" })).toMatchObject({ ok: false });
-  expect(Cfg.contactById(c, "U_NOBODY")).toBeNull();
-  // Signed with Bea's pinned key: gets in.
-  expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_BEA, verdict: "ok" })).toMatchObject({ ok: true, binding: "new" });
-  // Sam is in the contacts with no pinned key: their first signature counts (as with their envelopes).
-  expect(helloBySlack(c, { from: "U_SAM", name: "Sam", np: K_SAM, verdict: "new" })).toMatchObject({ ok: true });
-  // And once there is a key, nobody changes it over Slack even with a good signature.
-  expect(helloBySlack(c, { from: "U_BEA", name: "Bea", np: K_X, verdict: "ok" })).toMatchObject({ ok: false });
-  expect((Cfg.contactById(c, "U_BEA") as any).npub).toBe(K_BEA);
 });
 
 test("an invite for a group hands the group to whoever redeems it, and marks the contact as met directly", () => {

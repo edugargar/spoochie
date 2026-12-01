@@ -141,8 +141,8 @@ test("several messages in a row from the same side go out as one", async () => {
   const open = await rpc({ op: "open", sessionId: "A", to: "repo-b", subject: "merge", body: "hello" });
   await rpc({ op: "accept", sessionId: "B", id: open.id });
   const before = B.got.length;
-  // Between local sessions there's no merging: the socket doesn't have Slack's wall
-  // of chunks problem. What's checked here is that none gets lost.
+  // Between local sessions there's no merging: the socket has no wall-of-chunks
+  // problem. What's checked here is that none gets lost.
   await rpc({ op: "say", sessionId: "A", id: open.id, text: "[1] first part" });
   await rpc({ op: "say", sessionId: "A", id: open.id, text: "[2] second part" });
   expect(await arrives(B, x => x.includes("[2] second part"))).toBe(true);
@@ -194,13 +194,13 @@ test("an empty message doesn't go out", async () => {
 test("with several sessions and none matching, the whole invite goes into ONE: the most active", async () => {
   const { utimesSync } = await import("node:fs");
   const { SESSIONS_DIR } = await import("../src/paths.ts");
-  // A spoochie that came over Slack, with no local side, with a branch no session has.
+  // A spoochie that came from another machine, with no local side, with a branch no session has.
   const envelope = (id: string, subject: string): T.Thread => ({
     id, subject, state: "pending", createdAt: Date.now(), lastActivityAt: Date.now(),
-    from: { sessionId: "slack:U_ANA", name: "Ana", cwd: "(other machine)", human: "Ana", slackUser: "U_ANA" },
-    to: { sessionId: "slack:U_ME", name: "me", cwd: "(this machine)", slackUser: "U_ME" },
+    from: { sessionId: "nostr:a7f9977520efb0d132f769eb38e287303a6b9cf152d80c41d43123aca00b8e98", name: "Ana", cwd: "(other machine)", human: "Ana" },
+    to: { sessionId: "nostr:98ac2647d1a71aaedbb096838a298ac52a03e8edb5ea8c03340a1285f55edff7", name: "me", cwd: "(this machine)" },
     context: { branch: "feat/not-in-any-checkout" },
-    messages: [{ at: Date.now(), from: "slack:U_ANA", author: "claude", kind: "text", text: `the question from ${id}` }],
+    messages: [{ at: Date.now(), from: "nostr:a7f9977520efb0d132f769eb38e287303a6b9cf152d80c41d43123aca00b8e98", author: "claude", kind: "text", text: `the question from ${id}` }],
   });
   // A is where the person last typed: its record is the most recent.
   const now = new Date(); const before = new Date(Date.now() - 60_000);

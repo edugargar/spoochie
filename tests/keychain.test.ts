@@ -9,7 +9,6 @@ test("masking asks the keychain instead of remembering a state", () => {
   const f = source.slice(source.indexOf("export function mask"), source.indexOf("export function touchContact"));
   expect(f).toContain("L.read(L.ACCOUNTS.signing)");
   expect(f).toContain("L.read(L.ACCOUNTS.nostr)");
-  expect(f).toContain("L.read(L.ACCOUNTS.bot)");
   // And `save` always goes through it, not only when someone remembers.
   expect(source).toContain("JSON.stringify(mask(c), null, 2)");
 });
@@ -24,26 +23,18 @@ test("if the keychain does not answer the marker stays, and nothing gets signed 
   expect(f).not.toContain("?? L.MARKER");
 });
 
-test("the three secrets that get moved are the three there are", () => {
+test("the two secrets that get moved are the two there are", () => {
   const { ACCOUNTS } = require("../src/keychain.ts");
-  expect(Object.keys(ACCOUNTS).sort()).toEqual(["bot", "nostr", "signing", "webhook"]);
+  expect(Object.keys(ACCOUNTS).sort()).toEqual(["nostr", "signing"]);
   const cfg = readFileSync(new URL("../src/config.ts", import.meta.url), "utf8");
-  // The ed25519 private key, the Nostr secret and the bot token. If a fourth secret shows
-  // up in the config, this test does not know it: that is why they are named here.
+  // The ed25519 private key and the Nostr secret. If a third secret shows up in the
+  // config, this test does not know it: that is why they are named here.
   expect(cfg).toContain("keys?: { pub: string; priv: string }");
   expect(cfg).toContain("nostr?: { sk?: string");
-  expect(cfg).toContain("botToken?: string");
-  expect(cfg).toContain("notices?: { slackWebhook?: string }");
 });
 
-test("the webhook URL goes through the same four places as the other secrets", () => {
-  // Whoever has the URL posts in your Slack as your notices: it is a credential, and it
-  // was the one secret left in plain text in 0.10's first cut.
-  const cfg = readFileSync(new URL("../src/config.ts", import.meta.url), "utf8");
-  for (const [from, to] of [["export function fillFromKeychain", "export function toKeychain"], ["export function toKeychain", "export function fromKeychain"],
-    ["export function fromKeychain", "export function slackToken"], ["export function mask", "export function touchContact"]]) {
-    const f = cfg.slice(cfg.indexOf(from), cfg.indexOf(to));
-    expect(f).toContain("slackWebhook");
-  }
-  expect(cfg.slice(cfg.indexOf("export function mask"), cfg.indexOf("export function touchContact"))).toContain("L.read(L.ACCOUNTS.webhook)");
+test("the accounts 0.11 kept for the removed transport are deleted, and nothing else is", () => {
+  const { RETIRED_ACCOUNTS, ACCOUNTS } = require("../src/keychain.ts");
+  expect([...RETIRED_ACCOUNTS].sort()).toEqual(["token-de-bot", "webhook-slack"]);
+  for (const a of Object.values(ACCOUNTS)) expect(RETIRED_ACCOUNTS).not.toContain(a);
 });

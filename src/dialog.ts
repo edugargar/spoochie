@@ -4,9 +4,9 @@
  * The invitation used to land in the Claude session where the person was working, and
  * that dirtied exactly the terminal nobody should touch: their Claude started talking
  * about the spoochie in the middle of something else. Now, on macOS, the notice is a
- * system window: who opens it, the subject, what they said, and three buttons. Accept
- * opens the aside Claude's window; Decline closes the tunnel; Open in Slack opens the
- * thread, where you can also accept by typing. No interactive session finds out.
+ * system window: who opens it, the subject, what they said, and two buttons. Accept
+ * opens the aside Claude's window; Decline closes the tunnel. No interactive session
+ * finds out.
  *
  * How that window gets painted lives in `window.ts`. This file holds the outside part:
  * picking the painter, reading the button, and the fallback.
@@ -27,7 +27,7 @@ import poochie from "../docs/spoochie.png" with { type: "file" };
 import { envVar, ROOT } from "./paths.ts";
 
 // The daemon writes the answer to its log and scripts/real-test.ts reads it back from there.
-export type Answer = "accept" | "decline" | "slack" | null;
+export type Answer = "accept" | "decline" | null;
 export type Mode = "dialog" | "terminal";
 
 export function noticeMode(): Mode {
@@ -66,13 +66,11 @@ export const BUTTONS = V.BUTTONS;
 /** What a custom notice program may print on a line of its own. The Spanish words are
  *  the labels up to 0.9.10, still read so an older program keeps working. */
 const ACCEPT_WORDS = /^\s*(Let it in|Accept|Aceptar|Que pase)\s*$/m;
-const SLACK_WORDS = /^\s*(Open in Slack|Ver en Slack)\s*$/m;
 const DECLINE_WORDS = /^\s*(Not now|Decline|Rechazar|Ahora no)\s*$/m;
 
 export function interpret(output: string, code: number | null): Answer {
   if (/gave up:true/.test(output)) return null;
   if (output.includes(`button returned:${BUTTONS.accept}`) || ACCEPT_WORDS.test(output)) return "accept";
-  if (output.includes(`button returned:${BUTTONS.slack}`) || SLACK_WORDS.test(output)) return "slack";
   if (output.includes(`button returned:${BUTTONS.decline}`) || DECLINE_WORDS.test(output)) return "decline";
   // The cancel button makes osascript exit with the error "User canceled".
   if (code !== 0 && /canceled|cancelled|-128/i.test(output)) return "decline";
@@ -127,7 +125,7 @@ export function osascriptScript(t: T.Thread, waitSec = 3600): string {
   const path = iconPath();
   const icon = path ? ` with icon POSIX file "${esc(path)}"` : "";
   return `display dialog "${esc(dialogText(t))}" with title "spoochie"${icon}`
-    + ` buttons {"${BUTTONS.decline}", ${t.slack ? `"${BUTTONS.slack}", ` : ""}"${BUTTONS.accept}"}`
+    + ` buttons {"${BUTTONS.decline}", "${BUTTONS.accept}"}`
     + ` default button "${BUTTONS.accept}" cancel button "${BUTTONS.decline}" giving up after ${waitSec}`;
 }
 
@@ -208,15 +206,6 @@ export function notify(title: string, text: string): boolean {
   return true;
 }
 
-/** Opens the spoochie's thread in the Slack app. */
-export function openInSlack(teamId: string | null, channel: string, ts: string) {
-  const url = teamId
-    ? `slack://channel?team=${teamId}&id=${channel}&message=${ts.replace(".", "")}`
-    : `https://slack.com/app_redirect?channel=${channel}`;
-  const p = spawn("open", [url], { detached: true, stdio: "ignore" });
-  p.on("error", () => {});
-  p.unref();
-}
 
 export const RELEASE_BUTTONS = { keep: "Keep it held", release: "Release" };
 

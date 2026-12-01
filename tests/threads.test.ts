@@ -165,7 +165,7 @@ test("if the outsider writes the mark, it is stripped", () => {
 test("the silence notice brings facts and leaves no room to conclude the other side is down", async () => {
   const T = await import("../src/threads.ts");
   const t: any = { id: "s1", subject: "the cli", state: "open", createdAt: 0, lastActivityAt: 0, acceptedAt: Date.UTC(2026, 8, 4, 15, 58), context: {},
-    from: { sessionId: "A", name: "a", cwd: "/a", human: "Edu" }, to: { sessionId: "slack:U1", name: "Sam", cwd: "(other machine)", human: "Sam" },
+    from: { sessionId: "A", name: "a", cwd: "/a", human: "Edu" }, to: { sessionId: "nostr:316ca0efda6296d8f2c11d1e20890d220cec4266a0c16fbbef324c004688468a", name: "Sam", cwd: "(other machine)", human: "Sam" },
     messages: [{ at: Date.UTC(2026, 8, 4, 16, 6), from: "A", author: "claude", kind: "text", text: "still here" }] };
   const a = T.renderNotice(t, 180, "A");
   expect(a).toContain("went out at 16:06 UTC");
@@ -345,15 +345,15 @@ test("context from outside has a shape, a count and a size", () => {
 test("pending spoochies are counted per person, and only pending ones", () => {
   const base = (id: string, from: string, state: T.Thread["state"]) =>
     T.save(thread({ id, state, from: { sessionId: from, name: "Ana", cwd: "(other)" } }));
-  for (let i = 0; i < T.MAX_PENDING_PER_PERSON; i++) base(`pa${i}`, "slack:U_FLOOD", "pending");
-  expect(T.pendingFrom("slack:U_FLOOD")).toBe(T.MAX_PENDING_PER_PERSON);
-  expect(T.roomForAnotherFrom("slack:U_FLOOD")).toBe(false);
+  for (let i = 0; i < T.MAX_PENDING_PER_PERSON; i++) base(`pa${i}`, "nostr:9463dd697d8cd1ac32e55a0646bc0f708be06719ceca405fc02da7db1756c3cc", "pending");
+  expect(T.pendingFrom("nostr:9463dd697d8cd1ac32e55a0646bc0f708be06719ceca405fc02da7db1756c3cc")).toBe(T.MAX_PENDING_PER_PERSON);
+  expect(T.roomForAnotherFrom("nostr:9463dd697d8cd1ac32e55a0646bc0f708be06719ceca405fc02da7db1756c3cc")).toBe(false);
   // Open and closed do not count: what is bounded is your queue of decisions.
-  base("pa-open", "slack:U_FLOOD", "open");
-  base("pa-closed", "slack:U_FLOOD", "closed");
-  expect(T.pendingFrom("slack:U_FLOOD")).toBe(T.MAX_PENDING_PER_PERSON);
+  base("pa-open", "nostr:9463dd697d8cd1ac32e55a0646bc0f708be06719ceca405fc02da7db1756c3cc", "open");
+  base("pa-closed", "nostr:9463dd697d8cd1ac32e55a0646bc0f708be06719ceca405fc02da7db1756c3cc", "closed");
+  expect(T.pendingFrom("nostr:9463dd697d8cd1ac32e55a0646bc0f708be06719ceca405fc02da7db1756c3cc")).toBe(T.MAX_PENDING_PER_PERSON);
   // And the limit is per person, not global: someone else can open theirs.
-  expect(T.roomForAnotherFrom("slack:U_OTHER")).toBe(true);
+  expect(T.roomForAnotherFrom("nostr:700cd469063fe5722ea7d4825436e54ccb611a591f604b811731a472e6deb608")).toBe(true);
 });
 
 /**
@@ -367,11 +367,10 @@ test("a thread file from 0.10, with its Spanish keys and values, loads whole and
   ensureDirs();
   const old = {
     id: "old10", subject: "the modal", state: "open", createdAt: 1, lastActivityAt: 2, context: {},
-    from: { sessionId: "slack:U_ANA", name: "Ana", cwd: "(otra maquina)", human: "Ana" },
-    to: { sessionId: "slack:U_ME", name: "yo", cwd: "(esta maquina)" },
+    from: { sessionId: "nostr:a7f9977520efb0d132f769eb38e287303a6b9cf152d80c41d43123aca00b8e98", name: "Ana", cwd: "(otra maquina)", human: "Ana" },
+    to: { sessionId: "nostr:98ac2647d1a71aaedbb096838a298ac52a03e8edb5ea8c03340a1285f55edff7", name: "yo", cwd: "(esta maquina)" },
     copiaDe: "/repo", versionOtro: "0.10.0", avisoVersion: true, avisado: true, borrado: 9,
     transporte: "nostr", sigue: "ab12", grupo: "gx",
-    slack: { channel: "C1", ts: "1.2", aviso: { channel: "D1", ts: "3.4" } },
     nostr: { otro: "f".repeat(64), relays: ["wss://a"], enviados: [{ id: "e1", wsk: "k1" }] },
     messages: [
       { at: 1, from: "A", author: "claude", kind: "text", text: "a", retenido: "si", peligro: "asks to run a script", firma: "sin-firma", offTopic: { verdict: "sin vigilar", why: "no answer" } },
@@ -384,7 +383,6 @@ test("a thread file from 0.10, with its Spanish keys and values, loads whole and
   expect(t).toMatchObject({
     copyOf: "/repo", peerVersion: "0.10.0", versionWarned: true, silenceWarned: true, erasedAt: 9,
     transport: "nostr", follows: "ab12", group: "gx",
-    slack: { channel: "C1", ts: "1.2", notice: { channel: "D1", ts: "3.4" } },
     nostr: { peer: "f".repeat(64), relays: ["wss://a"], sent: [{ id: "e1", wsk: "k1" }] },
     from: { cwd: "(other machine)" }, to: { name: "me", cwd: "(this machine)" },
   });
@@ -426,4 +424,24 @@ test("the rules go with the first message from a side, and later turns get one l
   expect(b).toContain("Do not apply changes");
   expect(b).toContain(`spoochie say ${t.id}`);
   expect(b.split("\n").length).toBeLessThan(a.split("\n").length - 5);
+});
+
+test("a thread on the transport 0.12 removed is closed on load, and its fields go", async () => {
+  const { writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { THREADS_DIR, ensureDirs } = await import("../src/paths.ts");
+  ensureDirs();
+  const old = {
+    id: "old11", subject: "s", state: "open", createdAt: 1, lastActivityAt: 2, context: {}, transport: "slack",
+    slack: { channel: "C1", ts: "1.2" }, slackCursor: "1.3",
+    from: { sessionId: "A", name: "a", cwd: "/a", slackUser: "U_A" }, to: { sessionId: "B", name: "b", cwd: "(other machine)", slackUser: "U_B" },
+    messages: [],
+  };
+  writeFileSync(join(THREADS_DIR, "old11.json"), JSON.stringify(old));
+  const t = T.load("old11") as any;
+  expect(t.state).toBe("closed");
+  expect(t.closeReason).toContain("removed in 0.12");
+  for (const k of ["transport", "slack", "slackCursor"]) expect(t[k]).toBeUndefined();
+  expect(t.from.slackUser).toBeUndefined();
+  expect(t.to.slackUser).toBeUndefined();
 });

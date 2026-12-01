@@ -2,7 +2,7 @@
 
 Spoochie has nothing of ours inside: no server, no account. Messages go encrypted through
 public Nostr relays between your machines, and the plugin and its binaries come from this
-repository's GitHub releases, checked against `SHA256SUMS`. Slack is optional.
+repository's GitHub releases, checked against `SHA256SUMS`.
 
 ## Run it as is (recommended to start)
 
@@ -35,16 +35,6 @@ too, through `spoochie mcp`, with the binary and no Claude Code. Without Claude 
 watcher needs a program of yours (`"guardianCommand"` in the same policy). An agent
 answers with its own permissions, not through the read-only Claude, and the notice says
 so. Setup and limits: [OTHER-AGENTS.md](OTHER-AGENTS.md).
-
-## Slack, if you want it
-
-- Notices in Slack: each person runs `spoochie slack webhook <incoming webhook URL>` with a
-  webhook of their own. Nobody's token notifies anybody else.
-- The older Slack path (a shared bot, threads in a channel) still works for teams already
-  on it: create the app from `docs/slack-app-manifest.yml` and run `spoochie slack setup`.
-  With it, whoever holds the bot token can read and post as the bot, so rotate it when
-  someone leaves (`scripts/rotate-slack-token.sh`). A team where everyone has a Nostr key
-  does not need it, and `spoochie slack off` removes it from a machine.
 
 ## Fork it (your plugin, your releases)
 

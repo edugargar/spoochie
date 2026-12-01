@@ -29,7 +29,7 @@ if args.count >= 2 && args[1] == "find" {
   exit(1)
 }
 // The id of the Terminal window whose title contains that text, for `screencapture -l`.
-// That way the capture is that window and nothing else: not the Slack or the mail of whoever runs it.
+// That way the capture is that window and nothing else: not the chat or the mail of whoever runs it.
 if args.count >= 3 && args[1] == "terminal" {
   let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
   for w in list where (w[kCGWindowOwnerName as String] as? String) == "Terminal" {

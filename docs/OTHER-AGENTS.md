@@ -152,9 +152,9 @@ typed prompt, so on a machine without a desktop the second check is weaker. See
 
 - An agent that answers is not sandboxed by spoochie. If you want that, use Claude Code
   on the answering side.
-- Over Nostr, the other person sees which agent asks ("Ana is calling, through
-  codex-mcp-client"), from the name the agent gives itself. Over Slack, and for the side
-  that answers, they see only your name.
+- The other person sees which agent asks ("Ana is calling, through
+  codex-mcp-client"), from the name the agent gives itself. For the side that answers,
+  they see only your name.
 - No files or patches from the agent yet: text only.
 - The daemon does not survive a reboot unless Claude Code installed the service once.
   The next `spoochie mcp` starts it again.

@@ -51,7 +51,7 @@ macOS, the previous release against this code, leak check) are green. That appli
 - A test for every behaviour that a person could notice. A red test is a question, not
   a verdict: read the assertion and say which of the two is wrong before touching it.
 - Nothing that identifies a person or a company that is not this project: no teammate
-  names, no employer, no Slack ids, no internal app names. The leak check enforces the
+  names, no employer, no user ids, no internal app names. The leak check enforces the
   generic part; the private word list enforces the rest.
 - Write in the same register as the code around you. Comments explain why, not what.
 - Everything is in English: names, comments, messages, docs, commits.
@@ -63,17 +63,13 @@ through 0.10. They are English now. What is still Spanish is either on the wire,
 0.9.x or 0.10 peer has to keep understanding a new install, or somewhere renaming it would
 mean moving someone's secrets.
 
-- On the wire, until protocol v2: the envelope kinds `hola`, `rota` and `grupo`, the Slack
-  notice id `aviso`, the rotation field `pkNueva`, and the Nostr deletion text
-  `spoochie cerrado`. They are named by constant (`HELLO_KIND`, `GROUP_KIND`,
-  `ROTATE_KIND`, `NOTICE_ID`), and receivers also take `hello`, `group`, `rotate` and
-  `newPk`. The accept and close notices from 0.9.10 (`ha aceptado el tunel`,
+- On the wire, until protocol v2: the envelope kinds `hola` and `grupo`, and the Nostr
+  deletion text `spoochie cerrado`. The kinds are named by constant (`HELLO_KIND`,
+  `GROUP_KIND`), and receivers also take `hello` and `group`. The accept and close notices from 0.9.10 (`ha aceptado el tunel`,
   `cerrado (`) are still recognised.
-- The macOS keychain accounts `clave-de-firma`, `clave-nostr`, `token-de-bot` and
-  `webhook-slack`: renaming one means moving a secret through `security`.
+- The macOS keychain accounts `clave-de-firma` and `clave-nostr`: renaming one means moving a secret through `security`.
 - Aliases, kept on purpose: the old subcommands and flags (`confiar`, `--vincular`,
-  `portero`, ...), the old environment variables (`SPOOCHIE_VENTANA`, ...), and the
-  Spanish words a person can type in a Slack thread to accept, release or drop.
+  `portero`, ...) and the old environment variables (`SPOOCHIE_VENTANA`, ...).
 
 Everything a 0.10 install left on disk is still read. config.json, threads/*.json,
 sessions/*.json, strangers.json and outbox.json move their old keys and values to the

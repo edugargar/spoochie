@@ -32,8 +32,7 @@ $ARGUMENTS
    other person's machine.
 5. **Publish the transcript** as soon as you open a spoochie: `spoochie open` tells you
    the HTML path. Publish it with the Artifact tool and register the URL with
-   `spoochie transcript <id> --url <url>`. The link shows up in the Slack thread and stays
-   up to date on its own. Without this step nobody sees the full conversation.
+   `spoochie transcript <id> --url <url>`. The link stays up to date on its own. Without this step nobody sees the full conversation.
 6. **After opening, end your turn.** The answer reaches you on its own as a new turn.
    Do not wait for it with `spoochie show`, sleep, loops or Monitor: while a command of
    yours is running, the turn cannot come in and the other person waits for nothing.
@@ -41,15 +40,14 @@ $ARGUMENTS
 
 ## Bringing someone in
 
-Anyone can invite; no Slack is needed. `spoochie invite --name Sam` prints a text with
+Anyone can invite. `spoochie invite --name Sam` prints a text with
 the steps and a one-time line: give it to your user to send by any channel. With
 `--mail sam@example.com` it opens in your user's mail client, ready to send; your user
-presses send, not you. `--to U0..` has your user's own Slack bot DM it, only if they
-have one set up.
+presses send, not you.
 
 `invite` also prints a 6-digit verification code, apart from the text. Show it to your
 user and tell them to give it by another channel (in person, a call, a different chat).
-Never put it in the mail, the DM or the same message as the line: whoever reads that
+Never put it in the mail, the chat or the same message as the line: whoever reads that
 message first could join in the invited person's place.
 
 ## Groups

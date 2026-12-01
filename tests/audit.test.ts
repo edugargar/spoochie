@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { audit, noSlack, eraseSetting } from "../src/doctor.ts";
+import { audit, eraseSetting } from "../src/doctor.ts";
 import type * as Cfg from "../src/config.ts";
 
 const line = (out: ReturnType<typeof audit>, what: string) => out.find(x => x.what === what);
@@ -30,13 +30,6 @@ test("a contact with no pinned key is reported: their first signature is the one
   expect(l?.detail).not.toContain("Ana");
 });
 
-test("the bot token at rest is named for what it is: the real edge", () => {
-  const out = audit({ ...base, slack: { userId: "U0", botToken: "xoxb-x", pollMs: 20_000 } });
-  const l = line(out, "bot token at rest");
-  expect(l?.ok).toBe("warn");
-  expect(l?.detail).toContain("Rotate it when someone leaves");
-});
-
 import { lastStart } from "../src/doctor.ts";
 
 test("the hook's last start is read from disk, including when it failed", () => {
@@ -56,12 +49,12 @@ test("the hook's last start is read from disk, including when it failed", () => 
   expect(lastStart("2026-09-10T12:00:00Z\tfallo\tthe binary does not match the SHA256SUMS")?.ok).toBe(false);
 });
 
-test("doctor says which of the three secrets are still in the clear in the file", () => {
-  const inClear = audit({ ...base, keys: { pub: "P", priv: "SECRETA" }, nostr: { sk: "aaa", pk: "bbb" }, slack: { userId: "U0", botToken: "xoxb-x", pollMs: 20_000 } });
+test("doctor says which of the two secrets are still in the clear in the file", () => {
+  const inClear = audit({ ...base, keys: { pub: "P", priv: "SECRETA" }, nostr: { sk: "aaa", pk: "bbb" } });
   const l = line(inClear, "secrets in config.json");
   expect(l?.detail).toContain("signing key");
   expect(l?.detail).toContain("Nostr key");
-  expect(l?.detail).toContain("bot token");
+  expect(l?.detail).not.toContain("bot token");
   expect(l?.detail).toContain("spoochie keychain on");
   // The ones already in the keychain are not counted.
   const inKeychain = audit({ ...base, keys: { pub: "P", priv: "@keychain" }, nostr: { sk: "@keychain", pk: "bbb" } });
@@ -71,29 +64,8 @@ test("doctor says which of the three secrets are still in the clear in the file"
   expect(line(inKeychain10, "secrets in config.json")).toBeUndefined();
 });
 
-test("if all your contacts have a Nostr key, doctor says you no longer need the token", () => {
-  const all = audit({ ...base,
-    contacts: { sam: { id: "U_S", name: "Sam", npub: "a".repeat(64) }, ana: { id: "U_A", name: "Ana", npub: "b".repeat(64) } },
-    slack: { userId: "U0", botToken: "xoxb-x", pollMs: 20_000 } });
-  const l = line(all, "you no longer need the bot token");
-  expect(l?.detail).toContain("2 contact(s)");
-  expect(l?.detail).toContain("spoochie slack off");
-  // With a single one lacking a key, no: that one would still need Slack.
-  const mixed = audit({ ...base,
-    contacts: { sam: { id: "U_S", name: "Sam", npub: "a".repeat(64) }, ana: { id: "U_A", name: "Ana" } },
-    slack: { userId: "U0", botToken: "xoxb-x", pollMs: 20_000 } });
-  expect(line(mixed, "you no longer need the bot token")).toBeUndefined();
-});
 
-test("without Slack doctor says spoochie works over Nostr, not that it is stuck on this machine", () => {
-  const l = noSlack();
-  expect(l.ok).toBe(true);
-  expect(l.detail).toContain("Nostr");
-  expect(l.detail).not.toContain("only works on this machine");
-});
-
-test("the delete on close line names Slack only when there is a Slack", () => {
-  expect(eraseSetting(base).detail).toBe("on: closing deletes it on this machine");
-  expect(eraseSetting({ ...base, eraseOnClose: false }).detail).toBe("off: conversations stay on disk");
-  expect(eraseSetting({ ...base, slack: { botToken: "x" } } as Cfg.Config).detail).toContain("Slack");
+test("the delete on close line says what closing deletes, here and on the relays", () => {
+  expect(eraseSetting({ guardian: true, transcript: false }).detail).toBe("on: closing deletes it on this machine and asks the relays to drop what was sent");
+  expect(eraseSetting({ guardian: true, transcript: false, eraseOnClose: false }).detail).toBe("off: conversations stay on disk");
 });

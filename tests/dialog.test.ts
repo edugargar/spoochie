@@ -55,8 +55,8 @@ let daemon: ChildProcess;
 afterAll(() => { daemon?.kill(); S.server.close(); });
 
 test("the notice says who, what they want, with what context and what happens if you open it, without labels", () => {
-  const t: any = { id: "d1", subject: "the button", from: { sessionId: "slack:U1", name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: { branch: "feat/x", files: ["a.ts", "b.ts"] },
-    messages: [{ at: 1, from: "slack:U1", author: "claude", kind: "text", text: "look at your Button" }] };
+  const t: any = { id: "d1", subject: "the button", from: { sessionId: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: { branch: "feat/x", files: ["a.ts", "b.ts"] },
+    messages: [{ at: 1, from: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", author: "claude", kind: "text", text: "look at your Button" }] };
   const { headline, body } = dialogParts(t);
   // The first thing you read is who is calling, not a lead-in.
   expect(headline).toBe("Ana is calling.");
@@ -72,11 +72,11 @@ test("the notice says who, what they want, with what context and what happens if
 });
 
 test("with no context no empty line is painted, and a long body is cut at sentences", () => {
-  const base = { id: "d2", subject: "s", from: { sessionId: "slack:U1", name: "Ana", human: "Ana", cwd: "x" }, to: {} };
-  const bare: any = { ...base, context: {}, messages: [{ at: 1, from: "slack:U1", author: "claude", kind: "text", text: "short" }] };
+  const base = { id: "d2", subject: "s", from: { sessionId: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", name: "Ana", human: "Ana", cwd: "x" }, to: {} };
+  const bare: any = { ...base, context: {}, messages: [{ at: 1, from: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", author: "claude", kind: "text", text: "short" }] };
   expect(dialogParts(bare).body.split("\n")[1]).toBe("");
   const long = "A sentence that takes up some room and ends here. ".repeat(12);
-  const withLong: any = { ...base, context: {}, messages: [{ at: 1, from: "slack:U1", author: "claude", kind: "text", text: long }] };
+  const withLong: any = { ...base, context: {}, messages: [{ at: 1, from: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", author: "claude", kind: "text", text: long }] };
   const c = dialogParts(withLong).body;
   expect(c).toContain("…");
   // Cut after a period, not mid-word.
@@ -86,8 +86,8 @@ test("with no context no empty line is painted, and a long body is cut at senten
 test("the normal notice is the native window, and the AppleScript box is the fallback", () => {
   // The real painter is `window.ts`. `display dialog` only comes out if the window
   // program does not start, because an ugly notice beats a spoochie nobody sees.
-  const t: any = { id: "d3", subject: "s", from: { sessionId: "slack:U1", name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: {},
-    messages: [{ at: 1, from: "slack:U1", author: "claude", kind: "text", text: "x" }] };
+  const t: any = { id: "d3", subject: "s", from: { sessionId: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: {},
+    messages: [{ at: 1, from: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", author: "claude", kind: "text", text: "x" }] };
   const v = windowScript(t);
   expect(v).toStartWith("ObjC.import('Cocoa');");
   expect(v).toContain("runModalForWindow");
@@ -100,21 +100,9 @@ test("the normal notice is the native window, and the AppleScript box is the fal
   expect(g).toContain("giving up after 10");
 });
 
-test("the Slack button is there only when the thread lives in Slack", () => {
-  // Real test 2026-10-10: a spoochie over Nostr between people with no Slack showed
-  // "Open in Slack", which opened an empty redirect.
-  const base: any = { id: "d5", subject: "s", from: { sessionId: "nostr:aa", name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: {},
-    messages: [{ at: 1, from: "nostr:aa", author: "claude", kind: "text", text: "x" }] };
-  expect(osascriptScript(base, 10)).not.toContain("Open in Slack");
-  expect(windowScript(base)).not.toContain("Open in Slack");
-  const inSlack = { ...base, slack: { channel: "C1", ts: "1.2" } };
-  expect(osascriptScript(inSlack, 10)).toContain(`"Not now", "Open in Slack", "Let it in"`);
-  expect(windowScript(inSlack)).toContain("Open in Slack");
-});
-
 test("the subject starts with a capital even if whoever wrote it did not use one", () => {
-  const t: any = { id: "d4", subject: "saving blows up", from: { sessionId: "slack:U1", name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: {},
-    messages: [{ at: 1, from: "slack:U1", author: "claude", kind: "text", text: "x" }] };
+  const t: any = { id: "d4", subject: "saving blows up", from: { sessionId: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", name: "Ana", human: "Ana", cwd: "x" }, to: {}, context: {},
+    messages: [{ at: 1, from: "nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", author: "claude", kind: "text", text: "x" }] };
   expect(dialogParts(t).body).toStartWith("Saving blows up");
 });
 
@@ -131,7 +119,7 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$SPOOCHIE_HOME/aside-rece
   chmodSync(join(bin, "dialog"), 0o755); chmodSync(join(bin, "claude"), 0o755);
   mkdirSync(join(HOME, "sessions"), { recursive: true, mode: 0o700 });
   mkdirSync(join(HOME, "threads"), { recursive: true, mode: 0o700 });
-  writeFileSync(join(HOME, "config.json"), JSON.stringify({ guardian: false, transcript: false, aside: true, human: "Edu", slack: { userId: "U_ME" } }), { mode: 0o600 });
+  writeFileSync(join(HOME, "config.json"), JSON.stringify({ guardian: false, transcript: false, aside: true, human: "Edu" }), { mode: 0o600 });
   writeFileSync(join(HOME, "sessions", "S.json"),
     JSON.stringify({ sessionId: "S", name: "work", cwd: REPO, socket: S.sock, token: "t", pid: process.pid, startedAt: Date.now() }), { mode: 0o600 });
   daemon = spawn("bun", ["run", join(import.meta.dir, "..", "src", "daemon.ts")], {
@@ -143,9 +131,9 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$SPOOCHIE_HOME/aside-rece
   // A spoochie arrived from another machine, with no local side yet.
   const envelope = (id: string, subject: string) => ({
     id, subject, state: "pending", createdAt: Date.now(), lastActivityAt: Date.now(),
-    from: { sessionId: "slack:U_ANA", name: "Ana", cwd: "(other machine)", human: "Ana", slackUser: "U_ANA" },
-    to: { sessionId: "slack:U_ME", name: "me", cwd: "(this machine)", slackUser: "U_ME" },
-    context: {}, messages: [{ at: Date.now(), from: "slack:U_ANA", author: "claude", kind: "text", text: `question from ${id}` }],
+    from: { sessionId: "nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Ana", cwd: "(other machine)", human: "Ana" },
+    to: { sessionId: "nostr:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", name: "me", cwd: "(this machine)" },
+    context: {}, messages: [{ at: Date.now(), from: "nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", author: "claude", kind: "text", text: `question from ${id}` }],
   });
   writeFileSync(join(HOME, "threads", "ok1.json"), JSON.stringify(envelope("ok1", "the button")));
   await rpc({ op: "claim", sessionId: "S" });
@@ -190,16 +178,16 @@ test("with several spoochies at once only one notice opens; the rest wait their 
   chmodSync(join(bin2, "dialog"), 0o755);
   mkdirSync(join(HOME2, "sessions"), { recursive: true, mode: 0o700 });
   mkdirSync(join(HOME2, "threads"), { recursive: true, mode: 0o700 });
-  writeFileSync(join(HOME2, "config.json"), JSON.stringify({ guardian: false, transcript: false, aside: false, human: "Edu", slack: { userId: "U_ME" } }), { mode: 0o600 });
+  writeFileSync(join(HOME2, "config.json"), JSON.stringify({ guardian: false, transcript: false, aside: false, human: "Edu" }), { mode: 0o600 });
   const box = fakeInbox("queue");
   writeFileSync(join(HOME2, "sessions", "S.json"),
     JSON.stringify({ sessionId: "S", name: "work", cwd: REPO2, socket: box.sock, token: "t", pid: process.pid, startedAt: Date.now() }), { mode: 0o600 });
 
   const envelope = (id: string) => ({
     id, subject: "subject " + id, state: "pending", createdAt: Date.now(), lastActivityAt: Date.now(),
-    from: { sessionId: "slack:U_ANA", name: "Ana", cwd: "(other machine)", human: "Ana", slackUser: "U_ANA" },
-    to: { sessionId: "slack:U_ME", name: "me", cwd: "(this machine)", slackUser: "U_ME" },
-    context: {}, messages: [{ at: Date.now(), from: "slack:U_ANA", author: "claude", kind: "text", text: "question " + id }],
+    from: { sessionId: "nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Ana", cwd: "(other machine)", human: "Ana" },
+    to: { sessionId: "nostr:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", name: "me", cwd: "(this machine)" },
+    context: {}, messages: [{ at: Date.now(), from: "nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", author: "claude", kind: "text", text: "question " + id }],
   });
   for (let i = 0; i < 6; i++) writeFileSync(join(HOME2, "threads", "c" + i + ".json"), JSON.stringify(envelope("c" + i)));
 

@@ -1,4 +1,4 @@
-# Groups, and invites that do not need Slack
+# Groups, and invites anyone can send
 
 Date: 2026-10-10. Target version: 0.10.0.
 
@@ -6,15 +6,12 @@ Date: 2026-10-10. Target version: 0.10.0.
 
 Two things put Edu at the centre of every spoochie network today.
 
-1. `spoochie invite --to` needs the Slack bot token to DM the newcomer, and only Edu holds it.
+1. `spoochie invite --to` needs a bot token to DM the newcomer, and only Edu holds it.
 2. Contacts are pairwise. A newcomer knows only the person who invited them. Since everyone
    was invited by Edu, Kim cannot open a spoochie with Bea.
 
 Messages themselves already travel peer to peer over Nostr relays; they never pass through
 Edu. What has to change is how people get in and how they come to know each other.
-
-A third, smaller one: the Slack notice for a spoochie over Nostr is sent by the *opener's*
-bot (`daemon.ts`, `noticeDm`). Someone without a bot notifies nobody on Slack.
 
 ## Decisions taken with Edu
 
@@ -28,8 +25,6 @@ bot (`daemon.ts`, `noticeDm`). Someone without a bot notifies nobody on Slack.
   owner can hand the group to another admin, and is then an admin like the rest.
 - Invites are a **one-time line** sent by any channel; `--mail` opens the mail client
   prefilled. No mail service, no credential.
-- Slack becomes an **optional notifier per person**: your own daemon tells your own Slack
-  through your own incoming webhook. Nobody uses anyone else's token.
 - Spoochies stay **one to one**. Asking a whole group is a separate spec.
 
 ## Not changing
@@ -41,7 +36,6 @@ bot (`daemon.ts`, `noticeDm`). Someone without a bot notifies nobody on Slack.
   a Nostr-only invite already produces. Group members are matched by Nostr key first.
 - Direct one-to-one invites (`spoochie invite` without `--group`) work as today, for
   anyone.
-- The legacy Slack transport (pre-0.9 peers) is untouched.
 
 ## The group
 
@@ -136,8 +130,7 @@ If I am not in the new roster, I was removed: the group is deleted and the same 
   newcomer's name) plus `g: { id, name }`. Still no secret.
 - `--mail` runs `open mailto:` with a subject and a body holding the install steps and
   the join line. Without it, the text is printed to send by any channel.
-- `--to U…` (Slack DM through your own bot) stays for whoever has one configured.
-  `--to <email>` now means `--mail`.
+- `--to <email>` now means `--mail`.
 
 `spoochie join <line>`: as today, plus `grupoPendiente = { id, name, admin: <np> }` when
 the line carries `g`. The hello gains `spk`, the joiner's ed25519 public key: without it the admin has no signing key to list. A joiner older than 0.10 sends none and stays a direct contact, outside the group.
@@ -169,16 +162,6 @@ spoochie group leave <name>                 # local: deletes the group and sweep
 ```
 
 `spoochie contacts` shows each contact's groups.
-
-## Slack as a per-person notifier
-
-`config.avisos.slackWebhook`: an incoming webhook URL of your own. Set with
-`spoochie slack webhook <url>`. When an incoming spoochie reaches the notice step
-(the same point that raises the macOS notice), the daemon also posts one line there:
-who, subject, and "answer in the notice on your Mac". No subject when the guardian held it.
-
-The opener no longer sends `noticeDm` to a recipient over Nostr. Whoever wants Slack
-notices sets their own webhook.
 
 ## Testing
 

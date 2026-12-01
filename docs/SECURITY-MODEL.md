@@ -20,24 +20,21 @@ Not in a policy document: built, each with its test.
   instructions.
 - **Two clocks**: pending acceptance survives 4 h; live and silent dies at 10 min, with a
   warning at 7. An unread message and an unanswered call are not the same thing.
-- **A patch that doesn't fit is refused when sent.** Over Slack a diff travels in 16,200
+- **A patch that doesn't fit is refused when sent.** A diff travels in at most 16,200
   characters; anything beyond is not truncated from the end, it is rejected and a branch
   is suggested.
 - **The guardian judges on arrival, not on departure.** The sender need not be
   trusted. Off-topic only gets a label and a note in the thread. A message that asks
   the receiving Claude to run, modify, install, open, send files or secrets, or that
   poses as system rules, never enters the session: it waits until the receiving human
-  runs `spoochie release <id>` or `spoochie discard <id>` (on the Slack path, writing
-  `release` or `discard` in the thread does the same).
+  runs `spoochie release <id>` or `spoochie discard <id>`.
 - **The sender is proven.** Over Nostr every envelope is sealed (NIP-59) with the sender's
   key, and only keys in your contacts get through. Each person also has an ed25519 key,
-  which signs group member lists and every envelope on the Slack path; there the first key
-  seen for a Slack id is pinned, like SSH, and a later envelope from that id with another
-  key is discarded and the thread is told.
+  which signs group member lists; an admin's key is pinned the first time it is seen,
+  like SSH.
 - **"delivered" doesn't lie.** Over Nostr a message counts as sent only once one of the
   other side's relays takes it, not any relay; otherwise the sending session is told it
-  did not go out. Over Slack `say` waits up to 8 s for the message to actually leave and
-  says it was posted, or that it is queued, or that it failed. The silence warning lists facts (when your last message left, when the other
+  did not go out. The silence warning lists facts (when your last message left, when the other
   side accepted, when their last message arrived) so the Claude reading it doesn't guess.
 
 ## Agents that are not Claude Code
@@ -82,12 +79,11 @@ With an MCP agent, whether it asks or answers, three more things are different:
 
 Honest version. The real boundary is your contact list: a Nostr key gets in only through
 an invitation you made (with its 6-digit code) or a member list signed by the admin of a
-group you joined, and even then every spoochie waits for your yes. If your team also uses
-the older Slack path, add a second boundary: whoever holds the bot token is on the team.
+group you joined, and even then every spoochie waits for your yes.
 
 What's in place: text-only across machines (patch or branch name, never writes); the
-human gate through Claude Code's permission dialog; signed envelopes with keys pinned on
-first sight; the receiving-side guardian that holds anything asking the Claude to act;
+human gate through Claude Code's permission dialog; sealed envelopes accepted only from
+keys in your contacts; signed group member lists; the receiving-side guardian that holds anything asking the Claude to act;
 per-message random fencing of remote text; downloaded files can't escape the spool
 (`../` in name or id, tested) and neither can a thread id from an envelope (validated
 on receipt and sanitised again on write); a sender's display name can never take over
@@ -98,26 +94,11 @@ otherwise; both timeouts; no secrets in this repo.
 
 What you should know:
 
-- **One bot token for the whole team.** Whoever holds it can read the bot's DM with
-  anyone and post as the bot. It is not in invitations and no flag puts it there: a
-  newcomer talks over Nostr and never holds it. Everyone who joined
-  before 0.9.7 has it in their config; rotate it when someone leaves. Per-person OAuth
-  (`xoxp`) is still supported via `spoochie slack setup` for teams that want it.
-  **A team where everyone has a Nostr key does not need the token at all**: spoochies go
-  encrypted through relays, and the notification is the local system dialog, not a DM.
-  `doctor` says so when it applies, and `spoochie slack off` removes it from a machine.
-  That is the only way out of "whoever holds the token is on the team", and it is
-  available today, not a plan.
 - **A Nostr key enters your contact list only through your own invitation.** The
   invitation carries a one-time nonce; the newcomer's hello (a `hola` envelope) returns it
   and the key is bound to the id and name you wrote down when inviting, not to what the
-  hello says. A hello over Slack must be signed with the ed25519 key pinned for that Slack
-  id. A contact that has a key never gets it replaced by a hello; the attempt is logged.
+  hello says. A contact that has a key never gets it replaced by a hello; the attempt is logged.
   `spoochie contacts` shows every key; `--forget-key` drops one so you can re-invite.
-- **Slack envelopes are pinned on first sight.** Whoever holds the bot token can still
-  post the *first* envelope for a Slack id nobody has heard from, with a key of their
-  own. After that, that id is theirs. Invitations carry the inviter's key, so the
-  person who invited you is pinned before anything arrives.
 - **Remote text enters your session as a turn.** The fence stops it from posing as a
   header or as spoochie's rules, and the guardian holds what asks you to act, but a
   persuasive message is still a persuasive message. Run Claude Code with normal
@@ -146,8 +127,7 @@ What you should know:
   line, the newer daemon says so once in the thread, with the update command. Both
   machines on the same minor version are guaranteed to understand each other; across
   minors, the newer side keeps reading the older format.
-- **On the Slack path, Slack sees everything**: patches and screenshots travel in the clear
-  through Slack. Over Nostr they travel encrypted; a relay sees the recipient's key, the
+- **Relays see metadata, not content.** Patches and screenshots travel encrypted over Nostr; a relay sees the recipient's key, the
   time and the size. Closing asks the relays to delete what was sent, and a relay may not
   honour it. The guardian sends each incoming message to Haiku.
 - **The daemon's local socket has no auth.** Any process running as your user can ask it

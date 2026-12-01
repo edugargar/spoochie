@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * What `spoochie say` tells the Claude that sent the message. Over Nostr there is no Slack
- * thread, and the aside of a Nostr spoochie read "goes out to Slack" (real test, 0.9.10),
- * which is a place its message never goes.
+ * What `spoochie say` tells the Claude that sent the message. The aside of a spoochie
+ * once read that its message went somewhere it never goes (real test, 0.9.10): it
+ * has to name where the message really goes.
  */
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
@@ -31,21 +31,13 @@ async function say(transport: string, delivered: string, old = false) {
   } finally { server.close(); }
 }
 
-test("over Nostr, say never mentions Slack", async () => {
-  const sent = await say("nostr", "published");
-  expect(sent).toContain("over Nostr");
-  expect(sent).not.toContain("Slack");
-  const queued = await say("nostr", "queued");
-  expect(queued).toContain("goes out over Nostr");
-  expect(queued).not.toContain("Slack");
-});
-
-test("over Slack, say still names the Slack thread", async () => {
-  expect(await say("slack", "published")).toContain("in the Slack thread");
+test("say names Nostr, where the message goes", async () => {
+  expect(await say("nostr", "published")).toContain("Sent over Nostr, encrypted");
+  expect(await say("nostr", "queued")).toContain("goes out over Nostr");
 });
 
 test("a daemon one version older answers in Spanish, and say reads it the same", async () => {
   expect(await say("nostr", "publicado", true)).toContain("over Nostr, encrypted");
   expect(await say("nostr", "encolado", true)).toContain("goes out over Nostr");
-  expect(await say("slack", "retenido", true)).toContain("Held by the other side");
+  expect(await say("nostr", "retenido", true)).toContain("Held by the other side");
 });

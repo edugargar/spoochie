@@ -1,8 +1,8 @@
 /**
  * A pass over everything that has to be right for a spoochie to arrive.
  *
- * It exists because this tool's failures are silent by nature: an expired
- * token, a file with loose permissions or a dead daemon don't raise an error, they just
+ * It exists because this tool's failures are silent by nature: a relay that drops
+ * events, a file with loose permissions or a dead daemon don't raise an error, they just
  * make the message not arrive and nobody notice.
  */
 import { existsSync, readdirSync, statSync, readFileSync } from "node:fs";
@@ -10,12 +10,10 @@ import { join } from "node:path";
 import { ROOT, SESSIONS_DIR, THREADS_DIR, DAEMON_SOCK, DAEMON_LOCK, OUTBOX_FILE } from "./paths.ts";
 import { liveSessions, loosePermissions } from "./registry.ts";
 import * as Cfg from "./config.ts";
-import type { SlackReply } from "./slack.ts";
 import { readPolicy, type PolicyState } from "./policy.ts";
 import { isMarker } from "./keychain.ts";
 import * as T from "./threads.ts";
 import * as Des from "./strangers.ts";
-import { whoIs } from "./slack.ts";
 
 export type Check = { ok: boolean | "warn"; what: string; detail: string };
 
@@ -64,36 +62,6 @@ export async function check(): Promise<Check[]> {
   const brokenSockets = live.filter(s => !existsSync(s.socket));
   if (brokenSockets.length) out.push({ ok: false, what: "inboxes", detail: `${brokenSockets.length} sessions without a socket` });
 
-  if (!c.slack) {
-    out.push(noSlack());
-  } else {
-    const user = Cfg.slackToken(c), bot = Cfg.slackBotToken(c);
-    const me = user ? await whoIs(user) : null;
-    const theBot = bot ? await whoIs(bot) : null;
-    // The user token is optional since the bot can look people up: it only
-    // complains if it's set and doesn't work, not if it's missing.
-    if (user) out.push({ ok: Boolean(me), what: "user token", detail: me ? `${me.user} in ${me.team}` : "is set and doesn't work" });
-    out.push({ ok: Boolean(theBot), what: "bot token", detail: theBot ? `${theBot.user}` : "doesn't work or is missing" });
-    if (theBot && !user) {
-      // Without a user token, looking people up depends on the app having bot
-      // users:read. If it doesn't, opening a spoochie by name or email fails in the only
-      // place where it hurts: when writing to someone for the first time.
-      const r = await fetch("https://slack.com/api/users.list?limit=1", { headers: { authorization: `Bearer ${bot}` } }).then(x => x.json() as Promise<SlackReply>).catch((): SlackReply => ({ ok: false }));
-      out.push({
-        ok: r.ok === true, what: "people lookup",
-        detail: r.ok ? "the bot can, no user token needed"
-                      : "the app needs users:read and users:read.email as BOT scopes",
-      });
-    }
-    if (c.slack.tokenFile) {
-      out.push({
-        ok: !loosePermissions(c.slack.tokenFile),
-        what: "token file",
-        detail: `${c.slack.tokenFile} is ${mode(c.slack.tokenFile)}`,
-      });
-    }
-  }
-
   const open = T.all().filter(t => t.state !== "closed");
   out.push({
     ok: true,
@@ -124,10 +92,10 @@ export async function check(): Promise<Check[]> {
     out.push({
       ok: c.nostr?.pk ? true : "warn",
       what: "Nostr",
-      detail: c.nostr?.pk ? `${N.npub(c.nostr.pk).slice(0, 16)}..., relays: ${N.myRelays(c).join(", ")}${c.transport === "slack" ? " (threads go over Slack)" : ""}` : "no key yet: it's created by `spoochie nostr`, `invite` or `join`",
+      detail: c.nostr?.pk ? `${N.npub(c.nostr.pk).slice(0, 16)}..., relays: ${N.myRelays(c).join(", ")}` : "no key yet: it's created by `spoochie nostr`, `invite` or `join`",
     });
     const noKey = Object.values(c.contacts ?? {}).filter(k => !k.npub).map(k => k.name);
-    if (noKey.length) out.push({ ok: "warn", what: "contacts without a Nostr key", detail: `${noKey.join(", ")}: with them it goes over Slack until their spoochie (>= 0.9) sends its key` });
+    if (noKey.length) out.push({ ok: "warn", what: "contacts without a Nostr key", detail: `${noKey.join(", ")}: no spoochie reaches them. Invite each one again: spoochie invite --name "<name>"` });
   }
 
   out.push(eraseSetting(c));
@@ -189,20 +157,13 @@ export async function check(): Promise<Check[]> {
  * and `doctor` said everything was fine, because it checked that the daemon was alive and not
  * that it could do the one thing it lives for.
  */
-/** Without Slack spoochie is complete: threads, invites and groups go over Nostr. Until
- *  0.10.1 this line said "spoochie only works on this machine", which stopped being true
- *  in 0.9 and told an organization without Slack that the tool was not for them. */
-export function noSlack(): Check {
-  return { ok: true, what: "Slack", detail: "not used: spoochies go over Nostr. `spoochie slack webhook <url>` adds a notice line if you want one" };
-}
-
-/** What closing deletes. Slack is named only when there is a Slack to delete from. */
+/** What closing deletes: the conversation on this machine, and a deletion request for
+ *  what went to the relays. */
 export function eraseSetting(c: Cfg.Config): Check {
-  const where = c.slack ? "locally and what the bot posted in Slack" : "on this machine";
   return {
     ok: true,
     what: "delete on close",
-    detail: c.eraseOnClose === false ? `off: conversations stay ${c.slack ? "on disk and in Slack" : "on disk"}` : `on: closing deletes it ${where}`,
+    detail: c.eraseOnClose === false ? "off: conversations stay on disk" : "on: closing deletes it on this machine and asks the relays to drop what was sent",
   };
 }
 
@@ -256,21 +217,21 @@ export function audit(c: Cfg.Config, now = Date.now(), threads: T.Thread[] = T.a
   // is what the envelope says, and it's shown that way. If it claims to be a contact that doesn't have a Nostr
   // key yet, it's almost certainly a join that didn't arrive, and the way out is to link it by hand.
   for (const d of Des.recent(now)) {
-    const theirs = d.slack ? Cfg.contactById(c, d.slack) as { id: string; name: string; npub?: string } | null : null;
+    const theirs = d.name ? Cfg.contact(c, d.name) as { id: string; name: string; npub?: string } | null : null;
     const when = new Date(d.lastAt).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
     const what = d.kind === "hello" ? "joined and their key didn't get in" : d.kind === "invite" ? "tried to open a spoochie with you" : `sent you an envelope (${d.kind})`;
     const fix = theirs && !theirs.npub
       ? `if it's ${theirs.name}: spoochie contacts --bind ${theirs.id} --npub ${d.pk}`
-      : "if you know them, invite them: spoochie invite --to <their id>";
+      : "if you know them, invite them: spoochie invite --name <their name>";
     out.push({
       ok: "warn",
       what: "outside your contacts",
-      detail: `${d.name ? `claims to be ${d.name}` : "no name"}${d.slack ? ` (${d.slack})` : ""}, key ${d.pk.slice(0, 12)}...: ${what}, ${d.count} time(s), last on ${when}. ${fix}`,
+      detail: `${d.name ? `claims to be ${d.name}` : "no name"}, key ${d.pk.slice(0, 12)}...: ${what}, ${d.count} time(s), last on ${when}. ${fix}`,
     });
   }
 
-  // Contacts without an ed25519 key: their envelopes can't be checked, so they come in
-  // flagged and anyone with the bot token could be the first to sign for them.
+  // Contacts without an ed25519 key: the group rosters they sign can't be checked, so
+  // their first signature is the one that gets pinned.
   const noKey = Object.values(c.contacts ?? {}).filter(x => !x.pk);
   if (noKey.length) {
     out.push({
@@ -296,36 +257,11 @@ export function audit(c: Cfg.Config, now = Date.now(), threads: T.Thread[] = T.a
     const inFile = [
       c.keys?.priv && !isMarker(c.keys.priv) ? "signing key" : null,
       c.nostr?.sk && !isMarker(c.nostr.sk) ? "Nostr key" : null,
-      c.slack?.botToken && !isMarker(c.slack.botToken) ? "bot token" : null,
     ].filter(Boolean);
     if (inFile.length) out.push({
       ok: "warn",
       what: "secrets in config.json",
       detail: `${inFile.join(", ")} in plain text at 0600. \`spoochie keychain on\` moves them to the system keychain (macOS, or the Secret Service on Linux): it goes from "read a file" to "ask the system for permission"`,
-    });
-  }
-
-  // A whole team on Nostr doesn't need the shared token for anything: not to
-  // open, not to notify (the notice is the local dialog), not for the thread. It's worth
-  // saying, because it's the only way out of "whoever has the token is in".
-  {
-    const withKey = Object.values(c.contacts ?? {}).filter(x => x.npub).length;
-    const total = Object.values(c.contacts ?? {}).length;
-    if (total && withKey === total && c.slack?.botToken) out.push({
-      ok: "warn",
-      what: "you no longer need the bot token",
-      detail: `your ${total} contact(s) have a Nostr key: spoochies go encrypted without passing through Slack and the notice is the system dialog. \`spoochie slack off\` removes the token from this machine; you'd only lose the DM notifications`,
-    });
-  }
-
-  // The bot token in the config is the real edge of the security model. It isn't a
-  // failure, but whoever has it has the bot's DM with the whole team, and it has to
-  // be rotated when someone leaves.
-  if (c.slack?.botToken) {
-    out.push({
-      ok: "warn",
-      what: "bot token at rest",
-      detail: `this machine keeps the team's bot token in config.json: whoever reads it can read the bot's DM with anyone and post as the bot. Rotate it when someone leaves`,
     });
   }
 

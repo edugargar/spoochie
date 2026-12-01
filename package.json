@@ -3,7 +3,7 @@
   "version": "0.11.0",
   "private": true,
   "license": "MIT",
-  "description": "Your Claude Code asks a teammate's Claude Code, end-to-end encrypted over Nostr. No server, no account; Slack optional",
+  "description": "Your Claude Code asks a teammate's Claude Code, end-to-end encrypted over Nostr. No server, no account",
   "type": "module",
   "bin": {
     "spoochie": "./src/cli.ts"

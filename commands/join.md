@@ -27,9 +27,7 @@ $ARGUMENTS
 3. `spoochie join <what they pasted, whole, as is> --code <the 6 digits>`, or without
    `--code` if they gave none. The command cleans up whatever is extra on its own (the
    leading "spoochie join", mail or chat quotes, the plugin slash, the sentence with the
-   code). The invite may have come by mail, chat or anything else; none of it needs
-   Slack. Do not ask for a Slack id: `--user <U0..>` is optional and only adds Slack DMs
-   from other people's bots.
+   code). The invite may have come by mail, chat or anything else.
    If `join` stops with "This invite needs its verification code", it has done nothing
    yet: ask them "What is the 6-digit code <inviter> told you? It is not in the invite on
    purpose." and run the same command again with `--code`. An invite from before 0.10
@@ -39,8 +37,7 @@ $ARGUMENTS
    (`spoochie group list` shows it once it is there). Nothing to do meanwhile.
 5. `join` already runs the selftest at the end. If everything comes out `ok`, tell them
    they are in and that the first time someone opens a spoochie to them a notice shows
-   on their Mac; accepting there opens it. If they want the notice in Slack too, they can
-   run `spoochie slack webhook <their own incoming webhook URL>`, no token needed. If
+   on their Mac; accepting there opens it. If
    anything comes out `FAIL`, show them that line as is. If later the inviter says their
    key never arrived, the code was probably wrong: check it with the inviter and run the
    join again with the right one. Three wrong codes delete the invite, and then the

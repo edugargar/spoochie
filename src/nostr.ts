@@ -98,8 +98,6 @@ export type Envelope = {
   via?: string;
   context?: unknown;
   kindOfMsg?: T.MsgKind;
-  /** In the join hello: my name, my Slack id if there is one, and my relays. */
-  slack?: string;
   relays?: string[];
   /** In the join hello: the nonce of the invite being redeemed (keys.ts). */
   k?: string;
@@ -168,8 +166,7 @@ export function open(wrap: Event, sk: string): Opened | null {
     // `receive`, which can say so in the thread. This used to check `envelope.v !== 1`,
     // so a protocol 2 envelope (and one with no `v`, from before the field existed)
     // vanished without a trace while the other side saw it delivered. The rule written in
-    // protocol.ts and published in docs/PROTOCOL.md says exactly the opposite, and over
-    // Slack it did hold: the two paths did different things.
+    // protocol.ts and published in docs/PROTOCOL.md says exactly the opposite.
     if (envelope.v !== undefined && typeof envelope.v !== "number") return null;
     if (typeof envelope.id !== "string" || !/^[A-Za-z0-9_-]{1,32}$/.test(envelope.id)) return null;
     return { from: seal.pubkey, envelope: envelope, text: String(rumor.content ?? ""), subject: rumor.tags.find((t: string[]) => t[0] === "subject")?.[1] };
@@ -441,8 +438,8 @@ export class NostrBridge {
       id: a.envelope.id,
       subject: T.outsideSubject(a.envelope.subject ?? a.subject),
       // The name comes from the contacts, not from the envelope: see `displayName`.
-      from: { sessionId: `nostr:${a.from}`, name, cwd: "(other machine)", human: name, slackUser: contact.id.startsWith("nostr:") ? undefined : contact.id, ...(T.cleanVia(a.envelope.via) ? { via: T.cleanVia(a.envelope.via) } : {}) },
-      to: { sessionId: `nostr:${this.pk}`, name: "me", cwd: "(this machine)", slackUser: Cfg.load().slack?.userId },
+      from: { sessionId: `nostr:${a.from}`, name, cwd: "(other machine)", human: name, ...(T.cleanVia(a.envelope.via) ? { via: T.cleanVia(a.envelope.via) } : {}) },
+      to: { sessionId: `nostr:${this.pk}`, name: "me", cwd: "(this machine)" },
       state: "pending", createdAt: now, lastActivityAt: now,
       context: T.outsideContext(a.envelope.context),
       transport: "nostr",
@@ -456,7 +453,7 @@ export class NostrBridge {
 
   /**
    * A file chunk. It is stored in the thread's spool; with the last one the file is put
-   * back together and announced with its local path, like the Slack bridge does. Relays
+   * back together and announced with its local path. Relays
    * do not guarantee order: chunks can arrive before the invite, and then the file waits
    * in the spool until the thread exists.
    */
@@ -548,7 +545,7 @@ export class NostrBridge {
 
   async post(t: T.Thread, notice: string, m?: T.Msg): Promise<boolean> {
     // The accept and close notices are recognised by their text, which threads.ts writes
-    // (renderAccepted, renderClose). The Spanish markers of 0.9.10 still count, as in slack.ts.
+    // (renderAccepted, renderClose). The Spanish markers of 0.9.10 still count.
     const accepted = notice.includes("ha aceptado el tunel") || notice.includes("accepted the tunnel");
     const closed = notice.includes("cerrado (") || notice.includes("closed (");
     const kind: Envelope["kind"] = m ? "msg" : accepted ? "accept" : closed ? "close" : "notice";
@@ -584,8 +581,8 @@ export class NostrBridge {
    * down and primal, which answered every probe, did not keep two real hellos out of
    * three. The join is the one moment the joiner is looking, so it insists there.
    */
-  async hello(toPk: string, relays: string[], name: string, slackId?: string, k?: string, spk?: string, code?: string): Promise<boolean> {
-    const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: HELLO_KIND, kind: HELLO_KIND, fromName: name, slack: slackId, relays: this.relays, k, ...(spk ? { spk } : {}), ...(code ? { code } : {}) }, `${name} is on spoochie now`);
+  async hello(toPk: string, relays: string[], name: string, k?: string, spk?: string, code?: string): Promise<boolean> {
+    const { wrap } = wrapEnvelope(this.sk, toPk, { v: PROTOCOL, id: HELLO_KIND, kind: HELLO_KIND, fromName: name, relays: this.relays, k, ...(spk ? { spk } : {}), ...(code ? { code } : {}) }, `${name} is on spoochie now`);
     for (let i = 1; ; i++) {
       if (await this.deliver(relays, wrap, true)) return true;
       if (i >= HELLO_TRIES) return false;
@@ -634,7 +631,7 @@ export class NostrBridge {
     Promise.all(all).then(() => { if (said.length) this.cb.log("nostr", "publish", wrap.id.slice(0, 12), `${targets.length - said.length}/${targets.length} relays took it;`, said.join(" | ")); });
     const timeout = new Promise(r => setTimeout(r, this.publishWaitMs).unref?.());
     const answered = new Set<number>();
-    all.forEach((p, i) => p.then(() => answered.add(i)));
+    all.forEach((p, i) => { p.then(() => { answered.add(i); }); });
     const snapshot = () => {
       report.push(...said, ...targets.filter((_, i) => !answered.has(i) && counts.has(targets[i])).map(u => `${new URL(u).host}: no answer in ${this.publishWaitMs / 1000} s`));
     };

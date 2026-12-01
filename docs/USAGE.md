@@ -5,7 +5,7 @@ Everything a person or their Claude runs. In practice you talk to your Claude in
 ## Joining a team
 
 One command on the inviter's side, and on the newcomer's side two commands in Claude
-Code, a restart, and one paste. No terminal, no Slack, no tokens to copy, nothing to
+Code, a restart, and one paste. No terminal, no tokens to copy, nothing to
 install first: if [Bun](https://bun.sh) isn't there, the first session start fetches a
 self-contained binary from this repo's releases. Anyone already in can invite.
 
@@ -17,8 +17,7 @@ spoochie invite --name Sam --mail sam@example.com
 
 Their own mail client opens with the invite ready: the two plugin commands, the
 restart, and the line to paste. They press send. Without `--mail`, `spoochie invite
---name Sam` prints the same text to send by chat, a note, anything. Whoever has a Slack
-bot of their own can still use `--to U01234567` to have it DM the newcomer.
+--name Sam` prints the same text to send by chat, a note, anything.
 
 `invite` also prints a 6-digit verification code, apart from the text and never inside
 it:
@@ -74,22 +73,11 @@ machine only takes a newer list from an admin it already knows. The creator is t
 first admin and can name others. Being in a group makes someone a contact and nothing
 more: each spoochie still needs the receiver's yes.
 
-### Slack notices, if you want them
-
-`spoochie slack webhook https://hooks.slack.com/services/...` with an incoming webhook
-of your own. When a spoochie reaches you, your daemon posts a line there as well as the
-macOS notice. No bot and no token: nobody uses anyone else's credential.
-
 What the invitation carries: the inviter's public keys and relays, a one-time nonce, the
 newcomer's name, and the group's id and name if there is one. Not the verification code,
 which goes by another channel. It is base64 JSON, not
 encrypted, and anyone can open it, so there is no secret inside, and there is no flag
-that puts one there. Until 0.9.8 `--con-slack` put the bot token in the string for a
-newcomer who had to reach contacts still on the Slack transport (pre-0.9); that flag is
-gone. Handing a team-wide credential to a newcomer so they can talk to someone who has
-not updated is the wrong trade: those contacts update instead. A pre-0.9.9 invitation
-that still carries a token is read, the token is dropped, and `join` tells the newcomer
-to have it rotated.
+that puts one there.
 
 ## Commands
 In practice there's nothing to learn: tell your Claude in plain words, "open a spoochie
@@ -111,19 +99,18 @@ spoochie invite [--name Sam] [--mail sam@example.com] [--group <name>]
 spoochie join <line> --code 482913    the code the inviter told you
 spoochie group create|list|remove|admin|leave ...
 spoochie contacts                     who you can reach, and through which group
-spoochie config --human "Alice" --guardian on|off --transcript on|off --threads group|channel|dm [--channel C0…]
+spoochie config --human "Alice" --guardian on|off --transcript on|off
 spoochie release <id> | discard <id>  what the watcher held: deliver it, or drop it
 spoochie mcp                          an MCP server for Codex, Cursor or another agent: docs/OTHER-AGENTS.md
 ```
 
-When someone opens one for you, a notice pops up on your Mac, and a line lands in your
-own Slack if you set a webhook (`spoochie slack webhook <url>`). Pressing "Let it in" is
+When someone opens one for you, a notice pops up on your Mac. Pressing "Let it in" is
 accepting. Until you accept, not a single answer leaves your side.
 
 ## Checking it works
 
 ```
-spoochie selftest     walks the whole loop here, needing nobody and never touching Slack
+spoochie selftest     walks the whole loop here, needing nobody
 spoochie doctor       reviews what has to be right in order to deliver
 ```
 

@@ -5,9 +5,9 @@
  * Off topic gets tagged and flagged in the thread; the message still goes in, because
  * the one who decides is the one with the context. Asking for action (running
  * something, touching files or permissions, sending secrets or files, opening links) is
- * HELD: it does not enter the session until the receiving human says "release" in the
- * thread or runs `spoochie release`. A Claude that gets a convincing order may follow
- * it; a human who sees it in Slack will not. It is judged on receipt and not on send,
+ * HELD: it does not enter the session until the receiving human runs
+ * `spoochie release`. A Claude that gets a convincing order may follow it; a human who
+ * reads it first will not. It is judged on receipt and not on send,
  * because the sender need not be trustworthy.
  *
  * It runs Haiku through `claude -p`, not through the API, so there is no key to manage.
@@ -35,8 +35,7 @@
  */
 import { execFile } from "node:child_process";
 
-// The values stay in Spanish: they are stored in thread files (offTopic.verdict) and
-// shown in the Slack thread.
+// Thread files from 0.10 store these values in Spanish; threads.ts translates them on load.
 export type Verdict = { verdict: "on" | "off" | "unsure" | "unchecked"; danger: boolean; why: string };
 
 const MODEL = "claude-haiku-4-5-20251001";

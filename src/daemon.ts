@@ -3,8 +3,7 @@
  * keeps the clocks: a Claude only exists while it thinks.
  *
  * It routes between local sessions through each one's inbound socket, and between
- * machines through Slack (src/slack.ts), where the thread is at once transport,
- * address and source of truth for the state.
+ * machines over Nostr (src/nostr.ts): end-to-end encrypted envelopes on public relays.
  */
 import net from "node:net";
 import { existsSync, unlinkSync, writeFileSync, readFileSync, appendFileSync } from "node:fs";
@@ -26,19 +25,17 @@ import { deliver } from "./inbox.ts";
 import { judge } from "./guardian.ts";
 import { publishTranscript, transcriptPath } from "./transcript.ts";
 import { SPOOL, sweepOrphans } from "./files.ts";
-import { helloDue } from "./hellos.ts";
-import { helloByNostr, helloBySlack } from "./keys.ts";
-import { SlackBridge } from "./slack.ts";
+import { helloByNostr } from "./keys.ts";
 import { NostrBridge, filePool, fallbackRelays } from "./nostr.ts";
 import { repoMatches } from "./match.ts";
 import * as Rosters from "./rosters.ts";
-import * as Webhook from "./webhook.ts";
 import { fromOlderCli, type Req } from "./requests.ts";
+import { dropRetired } from "./keychain.ts";
 
 /** With a fixed 20s tick, every hop through the tunnel ate up to 20s of waiting and a
  *  6-message conversation piled up two minutes of nothing. While a spoochie is open it
- *  checks every 4s; at rest, every 5s: the tick itself doesn't call Slack, it only
- *  decides whether it's time to discover, so it costs nothing. */
+ *  checks every 4s; at rest, every 5s. The tick calls nothing outside: it only looks
+ *  at clocks, so it costs nothing. */
 const TICK_IDLE_MS = 5_000;
 const TICK_LIVE_MS = 4_000;
 
@@ -55,11 +52,11 @@ function alreadyRunning(): boolean {
 }
 
 
-let slack: SlackBridge | null = null;
 let nostr: NostrBridge | null = null;
-/** The bridge a thread with another machine travels over. */
-const bridge = (t: T.Thread) => (t.transport === "nostr" ? nostr : slack) as (SlackBridge | NostrBridge | null);
-const hasThread = (t: T.Thread) => Boolean(t.transport === "nostr" ? t.nostr : t.slack);
+/** The bridge a thread with another machine travels over. A thread from an older
+ *  version on another transport has none any more. */
+const bridge = (t: T.Thread) => (t.transport === "nostr" ? nostr : null);
+const hasThread = (t: T.Thread) => Boolean(t.transport === "nostr" && t.nostr);
 
 /** Appends the request to republish the transcript to the turn already headed for that session. */
 function withTranscript(t: T.Thread, sessionId: string, text: string): string {
@@ -229,7 +226,7 @@ async function attendNow(t: T.Thread, cwd: string): Promise<SessionRecord | null
   return rec;
 }
 
-/** Where it's handled, said in the Slack thread, which is where both people see it.
+/** Where it's handled, told to the other side as a notice.
  *  The interactive sessions are told nothing more: that's what Edu asked for. */
 async function announceWhere(t: T.Thread, sess: SessionRecord | null, cwd: string) {
   const p = bridge(t);
@@ -242,7 +239,7 @@ async function announceWhere(t: T.Thread, sess: SessionRecord | null, cwd: strin
 
 const sessById = (id: string) => liveSessions().find(s => s.sessionId === id);
 
-/** Delivers to one side: by socket if it's on this machine, by Slack if not. */
+/** Delivers to one side: by socket if it's on this machine, over Nostr if not. */
 async function sendToSide(t: T.Thread, side: T.Side, text: string, m?: T.Msg): Promise<boolean> {
   const local = sessById(side.sessionId);
   if (local) return send(local, withTranscript(t, side.sessionId, text));
@@ -262,7 +259,7 @@ async function refreshTranscript(t: T.Thread) {
 async function handle(req: Req): Promise<any> {
   switch (req.op) {
     case "ping":
-      return { ok: true, pid: process.pid, slack: Boolean(slack), nostr: Boolean(nostr) };
+      return { ok: true, pid: process.pid, nostr: Boolean(nostr) };
 
     case "sessions":
       return { ok: true, sessions: liveSessions().map(s => ({ sessionId: s.sessionId, name: s.name, cwd: s.cwd, aside: s.aside, kind: s.kind })) };
@@ -281,26 +278,19 @@ async function handle(req: Req): Promise<any> {
       const cfg = Cfg.load();
       const now = Date.now();
 
-      // Remote target: "@sam" goes over Slack. Local target: by session name.
+      // Remote target: "@sam" goes over Nostr. Local target: by session name.
       const remote = typeof req.to === "string" && req.to.startsWith("@");
       let to: T.Side;
       let viaNostr: { pk: string; relays: string[] } | null = null;
       if (remote) {
-        if (!slack && !nostr) return { ok: false, error: "neither Slack nor Nostr is set up: run `spoochie join <invite>` or `spoochie slack setup`" };
-        // Local contacts first: whoever invited you or whoever you invited. Slack only
-        // if they're not there, because looking up by name there needs a scope that may be missing.
-        const u = Cfg.contact(cfg, req.to.slice(1)) ?? (slack ? await slack.lookupUser(req.to.slice(1)) : null);
-        if (!u) return { ok: false, error: `can't find ${req.to}: not in your spoochie contacts${slack ? " or in Slack" : ""}` };
-        // With a Nostr key on both sides, it goes over Nostr (encrypted, no server); Slack
-        // stays for notifications. With --transport slack, or without a key, it goes over Slack.
+        if (!nostr) return { ok: false, error: "Nostr is not set up on this machine: run `spoochie join <invite>`, or `spoochie invite` to create your key" };
+        // Your contacts: whoever invited you, whoever you invited, and your groups.
+        const u = Cfg.contact(cfg, req.to.slice(1));
+        if (!u) return { ok: false, error: `can't find ${req.to}: not in your spoochie contacts` };
         const otherNpub = (u as any).npub as string | undefined;
-        if (nostr && otherNpub && cfg.transport !== "slack") {
-          viaNostr = { pk: otherNpub, relays: (u as any).relays ?? fallbackRelays() };
-          to = { sessionId: `nostr:${otherNpub}`, name: u.name, cwd: "(other machine)", human: u.name, slackUser: u.id.startsWith("nostr:") ? undefined : u.id };
-        } else {
-          if (!slack) return { ok: false, error: `${req.to} has no Nostr key in your contacts and there's no Slack here: ask them to join with your invite` };
-          to = { sessionId: `slack:${u.id}`, name: u.name, cwd: "(other machine)", human: u.name, slackUser: u.id };
-        }
+        if (!otherNpub) return { ok: false, error: `${req.to} has no Nostr key in your contacts (they were added before spoochie went Nostr-only): invite them again with  spoochie invite --name "${u.name}"` };
+        viaNostr = { pk: otherNpub, relays: (u as any).relays ?? fallbackRelays() };
+        to = { sessionId: `nostr:${otherNpub}`, name: u.name, cwd: "(other machine)", human: u.name };
       } else {
         // An MCP agent is never on the receiving end: nothing would ask its person first.
         const matches = findSession(req.to).filter(s => s.sessionId !== req.sessionId && !isMcp(s));
@@ -354,7 +344,7 @@ async function handle(req: Req): Promise<any> {
         subject: req.subject ?? (follows ? follows.subject : undefined),
         follows: follows?.id,
         group: req.group,
-        from: { sessionId: me.sessionId, name: me.name, cwd: me.cwd, human: cfg.human, slackUser: cfg.slack?.userId, ...(isMcp(me) ? { via: me.client ?? "an MCP agent" } : {}) },
+        from: { sessionId: me.sessionId, name: me.name, cwd: me.cwd, human: cfg.human, ...(isMcp(me) ? { via: me.client ?? "an MCP agent" } : {}) },
         to,
         state: "pending",
         createdAt: now,
@@ -366,14 +356,6 @@ async function handle(req: Req): Promise<any> {
       if (remote && viaNostr && nostr) {
         const ok = await nostr.openThread(t, viaNostr.pk, viaNostr.relays);
         if (!ok) return { ok: false, error: "couldn't publish the invite on any Nostr relay" };
-        // No Slack DM to the recipient from here any more. It went through the opener's
-        // bot, so whoever had no bot notified nobody, and only one person had one. The
-        // recipient's own daemon posts to their own webhook now (webhook.ts).
-      } else if (remote && slack) {
-        const th = await slack.openThread(t);
-        if (!th) return { ok: false, error: "couldn't open the thread in Slack" };
-        t.slack = th;
-        t.transport = "slack";
       }
       T.save(t);
       await refreshTranscript(t);
@@ -453,7 +435,7 @@ async function handle(req: Req): Promise<any> {
 
       const other = T.otherSide(t, req.sessionId);
       // "delivered" has to be a checked fact, not the intention to send.
-      // When it goes out over Slack the send is delayed, so it says "queued":
+      // When it goes to another machine the send is delayed, so it can say "queued":
       // saying "delivered" before it goes out is exactly the lie that makes
       // nobody trust a channel.
       let delivered: boolean | "queued" | "published" | "held";
@@ -462,7 +444,7 @@ async function handle(req: Req): Promise<any> {
         // looks before it enters their session.
         delivered = await watch(t, m) ? await sendToSide(t, other, T.renderMessage(t, m, other.sessionId), m) : "held";
       } else {
-        // It goes out over Slack with a small delay (the queue merges messages in a row). We wait
+        // It goes out over Nostr with a small delay (the queue merges messages in a row). We wait
         // for it to actually go out, up to 8 s, so we can say "published" and not "queued":
         // in the first real test the sending Claude read "queued" as "stuck" and
         // closed the tunnel, giving up on messages that had gone out in 3 s.
@@ -471,7 +453,7 @@ async function handle(req: Req): Promise<any> {
         enqueue(t, m, async (tt, mm) => {
           const peer = T.otherSide(tt, req.sessionId);
           const ok = await sendToSide(tt, peer, T.renderMessage(tt, mm, peer.sessionId), mm);
-          log("out", tt.id, ok ? `posted ${via(tt)}` : "FAILED to post");
+          log("out", tt.id, ok ? "posted via Nostr" : "FAILED to post");
           signalSent(ok);
           if (ok) await bridge(tt)?.thinkingOn(tt, peer.human ?? peer.name);
           if (!ok) {
@@ -481,7 +463,7 @@ async function handle(req: Req): Promise<any> {
             // so the second failure was never seen.
             const why = tt.transport === "nostr" ? nostr?.whyNot(tt.id) : undefined;
             const what = `your message of ${new Date(mm.at).toISOString().slice(11, 19)} UTC ("${mm.text.slice(0, 60).replace(/\s+/g, " ")}${mm.text.length > 60 ? "..." : ""}")`;
-            if (me) await send(me, `[spoochie ${tt.id}] ${what} did NOT go out${tt.transport === "nostr" ? ": none of the relays ${peer.human ?? peer.name} reads took it" : " to Slack"}.${why ? ` The relays said: ${why}.` : ""} Don't assume they've read it. Try again in a minute with the same spoochie say, or tell your human.`);
+            if (me) await send(me, `[spoochie ${tt.id}] ${what} did NOT go out: none of the relays ${peer.human ?? peer.name} reads took it.${why ? ` The relays said: ${why}.` : ""} Don't assume they've read it. Try again in a minute with the same spoochie say, or tell your human.`);
           }
         });
         const result = await Promise.race([sent, new Promise<null>(r => setTimeout(() => r(null), 8_000))]);
@@ -489,7 +471,7 @@ async function handle(req: Req): Promise<any> {
       }
       await refreshTranscript(t);
       log("say", t.id, req.sessionId, m.kind, m.offTopic?.verdict ?? "-", delivered ? "delivered" : "FAILED");
-      return { ok: true, id: t.id, state: t.state, delivered, offTopic: m.offTopic, transcript: t.transcriptUrl, transport: t.transport === "nostr" ? "nostr" : "slack" };
+      return { ok: true, id: t.id, state: t.state, delivered, offTopic: m.offTopic, transcript: t.transcriptUrl, transport: "nostr" };
     }
 
     /**
@@ -507,7 +489,7 @@ async function handle(req: Req): Promise<any> {
       const key = Cfg.contactKey(who);
       const x = Cfg.own(c.contacts, key);
       if (!x) return { ok: false, error: `"${who}" isn't in your contacts` };
-      const theirs = T.all().filter(t => t.state !== "closed" && (t.from.slackUser === x.id || t.to.slackUser === x.id || t.nostr?.peer === x.npub));
+      const theirs = T.all().filter(t => t.state !== "closed" && x.npub && t.nostr?.peer === x.npub);
       for (const t of theirs) await closeThread(t, req.reason ?? `${x.name} removed from contacts`, req.sessionId);
       delete c.contacts![key];
       Cfg.save(c);
@@ -670,11 +652,9 @@ async function handle(req: Req): Promise<any> {
       return { ok: true, sent };
     }
 
-    case "slack-reload": {
-      slack = SlackBridge.fromConfig(onSlackMessage, onSlackAccept, onRemoteAccept, (t, o) => release(t, o, "from Slack").then(() => {}), onRemoteClose);
-      hookRotation();
+    case "reload": {
       startNostr();
-      return { ok: true, slack: Boolean(slack), nostr: Boolean(nostr) };
+      return { ok: true, nostr: Boolean(nostr) };
     }
 
     default:
@@ -710,12 +690,9 @@ function pickSession(t: T.Thread): { pick: SessionRecord | null; others: number 
   return { pick: live[0], others };
 }
 
-/** Which way an envelope went out, for the log. It said "posted in Slack" for Nostr too, and
- *  in the 01-10 real test that sent people looking for the answer in the wrong place. */
-const via = (t: T.Thread) => t.transport === "nostr" ? "via Nostr" : "in Slack";
 
 /** The open notice dialogs, by spoochie: one per spoochie, and they close on their own
- *  if the tunnel is accepted from Slack or gets closed. */
+ *  if the tunnel is accepted elsewhere or gets closed. */
 const dialogs = new Map<string, { close: () => void }>();
 
 /**
@@ -751,7 +728,7 @@ function nextNotice() {
   while (queue.length && dialogs.size === 0) {
     const x = queue.shift()!;
     const t = T.load(x.id);
-    // While it waited it may have been accepted in Slack, rejected or expired.
+    // While it waited it may have been accepted elsewhere, rejected or expired.
     if (!t || t.state !== "pending") continue;
     const s = sessById(x.sessionId) ?? sessById(t.to.sessionId);
     if (!s) continue;
@@ -766,27 +743,22 @@ function nextNotice() {
 async function assign(t: T.Thread): Promise<string | null> {
   if (t.state !== "pending" || !T.isRemote(t.to.sessionId)) return null;
   // Whoever opened the tunnel isn't the recipient: if it dealt it to itself, it would
-  // overwrite the other side's name and the transcript would say "Sam and Sam".
-  const me = Cfg.load().slack?.userId;
-  if (me && t.from.slackUser === me) return null;
+  // overwrite the other side's name and the transcript would say "Sam and Sam". A
+  // spoochie this machine opened has a local session as its sender.
+  if (!T.isRemote(t.from.sessionId)) return null;
   const { pick, others } = pickSession(t);
   if (!pick) return null;
   t.to = { ...t.to, sessionId: pick.sessionId, name: pick.name, cwd: pick.cwd, human: Cfg.load().human ?? t.to.human, agent: isMcp(pick) || undefined };
   T.save(t);
   // Permanent, scoped consent: this person, this repo. No dialog, but
   // not silent: it's said in the thread, which is where the person sees it later.
-  if (Conf.autoAccepts(Cfg.load(), { slackUser: t.from.slackUser, npub: t.nostr?.peer }, pick.cwd)) {
+  if (Conf.autoAccepts(Cfg.load(), { npub: t.nostr?.peer }, pick.cwd)) {
     log("assign", t.id, "-> accepted on its own (trust in", Conf.repoName(pick.cwd) + ")");
     if (bridge(t) && hasThread(t)) await bridge(t)!.notice(t, `:key: accepted without asking: you have set spoochies from ${t.from.human ?? t.from.name} about *${Conf.repoName(pick.cwd)}* to come in on their own. Undo it with \`spoochie trust ${t.from.human ?? t.from.name} --repo ${Conf.repoName(pick.cwd)} --remove\`.`);
     Aud.record("auto-accepted", t.id, Cfg.load().human ?? "this machine", `from ${t.from.human ?? t.from.name} · repo ${Conf.repoName(pick.cwd)}`);
-    await onSlackAccept(t, "by permanent consent");
+    await acceptHere(t, "by permanent consent");
     return pick.sessionId;
   }
-  // Your own Slack, if you set a webhook (webhook.ts). Only over Nostr: a spoochie on the
-  // legacy Slack transport already lives in a Slack thread that notifies you.
-  const hook = Cfg.load().notices?.slackWebhook;
-  // Only a real URL: with the keychain locked the config still says "@keychain".
-  if (hook && /^https?:\/\//.test(hook) && t.transport === "nostr") void Webhook.post(hook, Webhook.noticeText(t, Dlg.noticeMode()), log).then(ok => { if (ok) log("webhook", t.id, "notice posted to Slack"); });
   if (Dlg.noticeMode() === "dialog") {
     queueNotice(t, pick);
     log("assign", t.id, "-> dialog, repo of", pick.name);
@@ -829,11 +801,10 @@ function askWithDialog(t: T.Thread, pick: SessionRecord) {
     setTimeout(nextNotice, 0).unref?.();
     const fresh = T.load(t.id);
     log("notice", t.id, "dialog:", r ?? "no answer");
-    // While the dialog was open it may have been accepted in Slack or expired: the state rules.
+    // While the dialog was open it may have been accepted elsewhere or expired: the state rules.
     if (!fresh || fresh.state !== "pending") return;
-    if (r === "accept") { Aud.record("accepted", fresh.id, Cfg.load().human ?? "this machine", "in the dialog"); await onSlackAccept(fresh, "in the notice"); }
+    if (r === "accept") { Aud.record("accepted", fresh.id, Cfg.load().human ?? "this machine", "in the dialog"); await acceptHere(fresh, "in the notice"); }
     else if (r === "decline") { Aud.record("declined", fresh.id, Cfg.load().human ?? "this machine", "in the dialog"); await closeThread(fresh, `rejected by ${Cfg.load().human ?? "the person"}`, pick.sessionId); }
-    else if (r === "slack" && fresh.slack) Dlg.openInSlack(slack ? await slack.teamId() : null, fresh.slack.channel, fresh.slack.ts);
   });
 }
 
@@ -844,8 +815,8 @@ function closeDialog(id: string) {
   if (d) { dialogs.delete(id); try { d.close(); } catch {} setTimeout(nextNotice, 0).unref?.(); }
 }
 
-/** Accepting by writing in the Slack thread. Does the same as `spoochie accept`. */
-async function onSlackAccept(t: T.Thread, by: string) {
+/** Accepting from the notice or by permanent consent. Does the same as `spoochie accept`. */
+async function acceptHere(t: T.Thread, by: string) {
   // The bridge may bring a stale thread: "ok" and then "go on" in the same
   // tick posted "has accepted" twice. The fresh state is checked.
   if ((T.load(t.id) ?? t).state !== "pending") return;
@@ -896,25 +867,24 @@ async function onRemoteAccept(t: T.Thread, by: string) {
   log("remote-accept", fresh.id);
 }
 
-/** A turn arriving over Slack from another machine, or from a human writing in the thread. */
-async function onSlackMessage(t: T.Thread, m: T.Msg) {
-  // Closed is closed: whatever arrives late (a slow relay, someone writing in the
-  // already-closed Slack thread) doesn't refill a spoochie that was already purged.
+/** A turn arriving from another machine. */
+async function onRemoteMessage(t: T.Thread, m: T.Msg) {
+  // Closed is closed: whatever arrives late from a slow relay doesn't refill a
+  // spoochie that was already purged.
   if (t.state === "closed") { log("in", t.id, "message after close; dropped"); return; }
   t.messages.push(m);
   t.lastActivityAt = m.at;
-  if (t.state === "pending" && m.author === "human") { t.state = "open"; t.acceptedAt = m.at; t.acceptedBy = "human in Slack"; }
   T.save(t);
   // A freshly discovered spoochie has no local side yet: find it one.
   if (t.state === "pending" && T.isRemote(t.to.sessionId)) {
     const assigned = await assign(t);
-    log("slack-in", t.id, m.author, assigned ? "assigned" : "no session to assign to");
+    log("remote-in", t.id, m.author, assigned ? "assigned" : "no session to assign to");
     return;
   }
   const mine = sessById(t.to.sessionId) ? t.to.sessionId : t.from.sessionId;
   const local = sessById(mine);
   if (local && !(await watch(t, m))) {
-    log("slack-in", t.id, m.author, "HELD", m.danger);
+    log("remote-in", t.id, m.author, "HELD", m.danger);
     await refreshTranscript(t);
     return;
   }
@@ -927,12 +897,12 @@ async function onSlackMessage(t: T.Thread, m: T.Msg) {
     await bridge(t)?.thinkingOn(t, T.mySide(t, mine).human ?? T.mySide(t, mine).name);
   }
   await refreshTranscript(t);
-  log("slack-in", t.id, m.author, local ? "delivered" : "no local session");
+  log("remote-in", t.id, m.author, local ? "delivered" : "no local session");
 }
 
 /** The watcher, on the receiving side. Returns whether the message may enter.
  *  A message that asks for action stays in the thread, flagged, until the receiving
- *  human releases it; an off-topic one enters with its label and a notice in Slack. */
+ *  human releases it; an off-topic one enters with its label and a notice to the sender. */
 async function watch(t: T.Thread, m: T.Msg): Promise<boolean> {
   // The other person's turns are checked, whatever their kind. It used to say
   // `m.kind !== "text"`, so a patch or a branch skipped the watcher: whoever
@@ -953,10 +923,10 @@ async function watch(t: T.Thread, m: T.Msg): Promise<boolean> {
     m.danger = v.why;
     T.save(t);
     const receiver = T.mySide(t, sessById(t.to.sessionId) ? t.to.sessionId : t.from.sessionId);
-    if (bridge(t) && hasThread(t)) await bridge(t)!.notice(t, `:no_entry: *held by the watcher*: ${v.why}. <@${receiver.slackUser ?? ""}> type \`release\` in this thread to deliver it, or \`discard\`.`);
+    if (bridge(t) && hasThread(t)) await bridge(t)!.notice(t, `held by the watcher on ${receiver.human ?? receiver.name}'s side: ${v.why}. Their person decides whether it goes in.`);
     Aud.record("held", t.id, sender.human ?? sender.name, v.why);
     const local = sessById(receiver.sessionId);
-    if (local) await send(local, `[spoochie ${t.id} | ${t.subject}] a message from ${sender.human ?? sender.name} is HELD by the watcher: ${v.why}. You haven't received it. Your human decides: "release" or "discard" in the Slack thread, or  spoochie release ${t.id}  /  spoochie discard ${t.id}`);
+    if (local) await send(local, `[spoochie ${t.id} | ${t.subject}] a message from ${sender.human ?? sender.name} is HELD by the watcher: ${v.why}. You haven't received it. Your human decides:  spoochie release ${t.id}  or  spoochie discard ${t.id}`);
     return false;
   }
   if (v.verdict !== "on") {
@@ -965,7 +935,7 @@ async function watch(t: T.Thread, m: T.Msg): Promise<boolean> {
     // noise when you already know who you're talking to, and noise ends with nobody reading the
     // notices that do matter. Holding what asks for action (above) doesn't depend
     // on trust and won't: see trust.ts.
-    const quiet = Conf.levelOf(Cfg.load(), { slackUser: sender.slackUser, npub: t.nostr?.peer }) === "high" && v.verdict !== "unchecked";
+    const quiet = Conf.levelOf(Cfg.load(), { npub: t.nostr?.peer }) === "high" && v.verdict !== "unchecked";
     if (!quiet && bridge(t) && hasThread(t)) await bridge(t)!.notice(t, v.verdict === "unchecked" ? `:grey_question: ${v.why}.` : `:warning: the watcher rates it *${v.verdict === "off" ? "off topic" : v.verdict === "unsure" ? "borderline" : v.verdict}*: ${v.why}`);
   }
   return true;
@@ -993,27 +963,14 @@ async function release(t: T.Thread, action: "release" | "discard", how: string):
   return n;
 }
 
-/** Anyone in the contacts via Slack but without a Nostr key gets mine sent to their
- *  DM. Their daemon stores it and answers with theirs; in one round both have it and
- *  the next spoochie is encrypted. At most once a day per contact (hellos.ts). */
-async function shareNostrKey() {
-  if (!slack || !nostr) return;
-  const c = Cfg.load();
-  for (const k of Object.values(c.contacts ?? {})) {
-    if (k.npub || !/^[UW][A-Z0-9]{6,}$/.test(k.id) || !helloDue(k.id)) continue;
-    const ok = await slack.hello(k.id, nostr.pk, nostr.relays, c.human ?? "someone");
-    log("nostr", "key sent over Slack to", k.name, ok ? "ok" : "FAILED");
-  }
-}
-
 /**
  * Someone outside the contacts tried to talk to me over Nostr. It's always recorded, and the
  * first time in the day for that key it's said with a notification: on 14-09 a real
  * join stayed in the daemon log and nobody saw it. The name is what the
  * envelope says, and it's shown that way, as a claim.
  */
-function warnStranger(from: string, x: { kind: string; fromName?: string; slack?: string; reason?: string; noCode?: boolean }) {
-  const first = Strangers.record({ pk: from, kind: x.kind, name: x.fromName, slack: x.slack, reason: x.reason });
+function warnStranger(from: string, x: { kind: string; fromName?: string; reason?: string; noCode?: boolean }) {
+  const first = Strangers.record({ pk: from, kind: x.kind, name: x.fromName, reason: x.reason });
   if (!first) return;
   const name = Strangers.recent().find(d => d.pk === from)?.name;
   const what = x.noCode
@@ -1022,14 +979,14 @@ function warnStranger(from: string, x: { kind: string; fromName?: string; slack?
   Dlg.notify("spoochie", `${name ? `Someone claiming to be ${name}` : "Someone"} ${what}. See spoochie doctor.`);
 }
 
-/** Through whichever bridge is current: `slack-reload` replaces it. */
+/** Through whichever bridge is current: `reload` replaces it. */
 const sendRoster: Rosters.Send = (pk, relays, roster) => nostr ? nostr.sendRoster(pk, relays, roster) : Promise.resolve(false);
 
 function startNostr() {
   nostr?.close();
   nostr = NostrBridge.fromConfig({
-    onMessage: onSlackMessage, onRemoteAccept, onClose: onRemoteClose, log,
-    onStranger: async (from, env) => { warnStranger(from, { kind: env.kind, fromName: env.fromName, slack: env.slack }); },
+    onMessage: onRemoteMessage, onRemoteAccept, onClose: onRemoteClose, log,
+    onStranger: async (from, env) => { warnStranger(from, { kind: env.kind, fromName: env.fromName }); },
     onHello: async (from, env, name) => {
       // Someone I invited is in. Only with my invite's nonce, and it's bound
       // to what I recorded when inviting, not to what the hello says (keys.ts).
@@ -1040,7 +997,7 @@ function startNostr() {
         // count lived only in this copy and a guesser had unlimited tries.
         if (d.changed) Cfg.save(c);
         log("nostr", "hello REJECTED from", name, from.slice(0, 12), d.reason);
-        warnStranger(from, { kind: "hello", fromName: name, slack: env.slack, reason: d.reason, noCode: d.noCode });
+        warnStranger(from, { kind: "hello", fromName: name, reason: d.reason, noCode: d.noCode });
         return;
       }
       // An invite for a group: the newcomer goes into the roster here, before the save,
@@ -1055,18 +1012,6 @@ function startNostr() {
     onRoster: async (from, text) => { Rosters.receive(text, from, log); },
   }, process.env.SPOOCHIE_NOSTR_DIR ? filePool(process.env.SPOOCHIE_NOSTR_DIR) : undefined);
   nostr?.listen();
-  if (slack) {
-    slack.onHello = async (from, name, np, r, verdict) => {
-      const c = Cfg.load();
-      const d = helloBySlack(c, { from, name, np, relays: r, verdict });
-      if (!d.ok) { log("nostr", "key over Slack REJECTED:", d.reason); return; }
-      Cfg.save(c);
-      log("nostr", "key received over Slack from", d.name, d.binding);
-      // If they don't have mine, I send it (at most once a day): it converges in one round.
-      if (nostr && helloDue(from)) await slack!.hello(from, nostr.pk, nostr.relays, c.human ?? "someone");
-    };
-  }
-  setTimeout(() => { void shareNostrKey(); }, 3000).unref();
 }
 
 /** The other side closed: it closes here without telling them again, and gets deleted all the same.
@@ -1114,7 +1059,7 @@ async function closeThread(t: T.Thread, reason: string, bySession?: string, remo
     log("erased", t.id, "local");
     const p = bridge(t);
     if (p && hasThread(t)) {
-      setTimeout(async () => { const n = await p.eraseThread(t); log("erased", t.id, t.transport ?? "slack", n, "posts"); }, DELETE_REMOTE_AFTER_MS).unref();
+      setTimeout(async () => { const n = await p.eraseThread(t); log("erased", t.id, "nostr", n, "posts"); }, DELETE_REMOTE_AFTER_MS).unref();
     }
   }
   const ap = asides.get(t.id);
@@ -1152,22 +1097,6 @@ async function warnUnread(t: T.Thread, closedBy?: string) {
   log("unread", t.id, who.name, `${ago} min`);
 }
 
-/** The Slack bridge is recreated when the config reloads, and each time the rotation
- *  handler has to be hooked up again: without this, a rotation after a
- *  `slack-reload` was applied by nobody and the person was left with the old key. */
-function hookRotation() {
-  if (!slack) return;
-  slack.onRotation = async (from, newPk, verdict) => {
-    const c = Cfg.load();
-    const { incomingRotation } = await import("./keys.ts");
-    const r = incomingRotation(c, from, newPk, verdict);
-    if (!r.ok) { log("rotation", from, "rejected:", r.reason); Aud.record("key-rejected", "-", from, `rotation: ${r.reason}`); return; }
-    Cfg.save(c);
-    log("rotation", from, r.name, "key changed");
-    Aud.record("key-pinned", "-", r.name, `rotation accepted · before ${r.before.slice(0, 12)}...`);
-  };
-}
-
 async function tick() {
   const now = Date.now();
   for (const t of T.all()) {
@@ -1194,7 +1123,6 @@ async function tick() {
   for (const id of sweepOrphans(id => Boolean(T.load(id)), T.PENDING_TTL_MS)) {
     log("spool-orphan", id, "deleted: 4 h with no thread to claim it");
   }
-  if (slack) { try { await slack.poll(); } catch (e) { log("slack-poll-error", String(e)); } }
   // The daily roster resend. The file says who is due; looking every ten minutes is
   // enough for a one-a-day clock and keeps the tick from reading it every 4 s.
   if (nostr && now - lastResendCheck > RESEND_CHECK_MS) {
@@ -1239,15 +1167,14 @@ function main() {
   // The heartbeat is the only thing that tells a live daemon from a hung one.
   beat();
   setInterval(beat, HEARTBEAT_MS).unref();
-  slack = SlackBridge.fromConfig(onSlackMessage, onSlackAccept, onRemoteAccept, (t, o) => release(t, o, "from Slack").then(() => {}), onRemoteClose);
-  hookRotation();
   startNostr();
+  try { const gone = dropRetired(); if (gone.length) log("keychain", "deleted retired accounts:", gone.join(", ")); } catch {}
   // What an earlier daemon left unsent, and the aside windows that are still alive.
   const resumed = resume(async (tt, mm) => {
     const me = sessById(tt.from.sessionId) ? tt.from : tt.to;
     const other = T.otherSide(tt, me.sessionId);
     const ok = await sendToSide(tt, other, T.renderMessage(tt, mm, other.sessionId), mm);
-    log("out", tt.id, ok ? `posted ${via(tt)} (resumed)` : "FAILED to post (will retry)");
+    log("out", tt.id, ok ? "posted via Nostr (resumed)" : "FAILED to post (will retry)");
     return ok;
   });
   if (resumed) log("queue", "resumed", resumed);
@@ -1275,7 +1202,7 @@ function main() {
     conn.on("error", () => {});
   });
 
-  server.listen(DAEMON_SOCK, () => log("spoochied", VERSION, "listening", DAEMON_SOCK, "pid", process.pid, "slack", Boolean(slack)));
+  server.listen(DAEMON_SOCK, () => log("spoochied", VERSION, "listening", DAEMON_SOCK, "pid", process.pid, "nostr", Boolean(nostr)));
 
   const loop = () => {
     const live = T.all().some(t => t.state !== "closed" && hasThread(t));
