@@ -183,11 +183,120 @@ function judgeSpoochie(rest: string[], cwd: string): Verdict {
   return { ok: true };
 }
 
+/** Redirections that write nowhere: they only silence or merge output. Any other `>`
+ *  writes a file and does not pass. */
+const HARMLESS_REDIRECTS = ["2>/dev/null", ">/dev/null", "1>/dev/null", "&>/dev/null", "2>&1", "1>&2", ">&2"];
+
+type Piece = { text: string; piped: boolean };
+
+/**
+ * Cuts a line into the commands it chains, outside quotes: `|` feeds the next command,
+ * `&&`, `||` and `;` run one after the other. Each piece is then judged on its own, so
+ * `git log ... | head -300` is a read-only git and a head, not a forbidden line. On
+ * 2026-12-01 the aside answering a question about a quarter of commits was refused
+ * `git log | head` and `2>/dev/null`, and answered with less than it could read.
+ *
+ * What still stops the whole line: a background `&`, input from a file with `<`, a
+ * newline, and any `>` that writes somewhere. Substitutions are left to `scan`, which
+ * sees every piece.
+ */
+export function pieces(cmd: string): { pieces: Piece[]; problem?: string } {
+  const out: Piece[] = [];
+  let cur = "", mode: "free" | "single" | "double" = "free", piped = false;
+  const cut = (nextPiped: boolean) => { out.push({ text: cur.trim(), piped }); cur = ""; piped = nextPiped; };
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i], next = cmd[i + 1];
+    if (mode === "single") { if (c === "'") mode = "free"; cur += c; continue; }
+    if (mode === "double") {
+      if (c === "\\" && next !== undefined) { cur += c + next; i++; continue; }
+      if (c === '"') mode = "free";
+      cur += c; continue;
+    }
+    if (c === "\\" && next !== undefined) { cur += c + next; i++; continue; }
+    if (c === "'") { mode = "single"; cur += c; continue; }
+    if (c === '"') { mode = "double"; cur += c; continue; }
+    // A redirection is a word of its own: `x2>/dev/null` is an argument, not this.
+    if (cur === "" || /\s$/.test(cur)) {
+      const r = HARMLESS_REDIRECTS.find(r => cmd.startsWith(r, i) && (i + r.length === cmd.length || /[\s;|&]/.test(cmd[i + r.length])));
+      if (r) { i += r.length - 1; continue; }
+    }
+    if (c === "|" && next === "|") { cut(false); i++; continue; }
+    if (c === "&" && next === "&") { cut(false); i++; continue; }
+    if (c === "|") { cut(true); continue; }
+    if (c === ";") { cut(false); continue; }
+    if (c === "&") return { pieces: out, problem: `the metacharacter "&" outside quotes, which sends a command to the background` };
+    if (c === ">") return { pieces: out, problem: `the metacharacter ">" outside quotes, which writes a file` };
+    if (c === "<") return { pieces: out, problem: `the metacharacter "<" outside quotes, which reads a file into the command` };
+    if (c === "\n") return { pieces: out, problem: "a newline outside quotes" };
+    cur += c;
+  }
+  if (mode !== "free") return { pieces: out, problem: "unclosed quotes" };
+  cut(false);
+  if (out.some(p => !p.text)) return { pieces: out, problem: "an empty command between two separators" };
+  return { pieces: out };
+}
+
+/** What may read the output of a command through a pipe: filters that only print. Each
+ *  one lists the flags that would make it write, wait forever or read another file. */
+const FILTERS: Record<string, { bad: Record<string, string>; positionals: number }> = {
+  head: { bad: {}, positionals: 0 },
+  tail: { bad: { "-f": "waits forever", "-F": "waits forever", "--follow": "waits forever" }, positionals: 0 },
+  wc: { bad: { "--files0-from": "reads the list of files from a file" }, positionals: 0 },
+  sort: { bad: { "-o": "writes the output to a file", "--output": "writes the output to a file", "-T": "writes temporary files elsewhere", "--temporary-directory": "writes temporary files elsewhere", "--files0-from": "reads the list of files from a file" }, positionals: 0 },
+  uniq: { bad: {}, positionals: 0 },
+  cut: { bad: {}, positionals: 0 },
+  grep: { bad: { "-f": "reads the patterns from a file", "--file": "reads the patterns from a file" }, positionals: 1 },
+};
+
+/** Flags of the filters that take their value as the next word. */
+const FILTER_VALUE_FLAGS = new Set(["-n", "-c", "-e", "-m", "-A", "-B", "-C", "-d", "-f", "-k", "-t", "--regexp", "--max-count"]);
+
+function judgeFilter(words: string[]): Verdict {
+  const [name, ...args] = words;
+  const f = FILTERS[name];
+  if (!f) return { ok: false, reason: `\`${name}\` after a pipe is not one of the filters that only print (${Object.keys(FILTERS).join(", ")})` };
+  let positionals = 0, patternGiven = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    const n = flagName(a);
+    if (a.startsWith("-") && a !== "-") {
+      // Short flags glue together (`tail -nf`, `sort -ro x`): each letter counts.
+      const glued = !n.startsWith("--") && n.length > 2 && !/^-\d+$/.test(n)
+        ? Object.entries(f.bad).find(([k]) => k.length === 2 && n.slice(1).includes(k[1]))?.[1] : undefined;
+      const why = f.bad[n] ?? glued;
+      if (why) return { ok: false, reason: `\`${name} ${n}\` ${why}` };
+      if ((n === "-e" || n === "--regexp") && name === "grep") patternGiven = true;
+      if (FILTER_VALUE_FLAGS.has(n) && !a.includes("=")) i++;
+      continue;
+    }
+    positionals++;
+  }
+  const allowed = name === "grep" && !patternGiven ? f.positionals : 0;
+  if (positionals > allowed) return { ok: false, reason: `\`${name}\` with a file name reads a file, not the output in front of it` };
+  return { ok: true };
+}
+
 /**
  * The verdict on one Bash line. `cli` is how the spoochie CLI is invoked on this
  * machine, which may be one word (compiled binary) or three (`bun run cli.ts`).
  */
 export function judgeBash(cmd: string, cli: string, cwd = ""): Verdict {
+  const split = pieces(cmd);
+  if (split.problem) return { ok: false, reason: `the line has ${split.problem}` };
+  for (const p of split.pieces) {
+    const v = p.piped ? judgeFilterLine(p.text) : judgeOne(p.text, cli, cwd);
+    if (!v.ok) return v;
+  }
+  return { ok: true };
+}
+
+function judgeFilterLine(cmd: string): Verdict {
+  const { words, problem } = scan(cmd);
+  if (problem) return { ok: false, reason: `the line has ${problem}` };
+  return judgeFilter(words[0] === "rtk" ? words.slice(1) : words);
+}
+
+function judgeOne(cmd: string, cli: string, cwd: string): Verdict {
   const { words, problem } = scan(cmd);
   if (problem) return { ok: false, reason: `the line has ${problem}` };
   if (!words.length) return { ok: false, reason: "an empty line" };

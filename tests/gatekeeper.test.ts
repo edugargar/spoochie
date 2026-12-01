@@ -269,3 +269,44 @@ test("Artifact only publishes THIS spoochie's transcript", async () => {
     if (before === undefined) delete process.env.SPOOCHIE_ASIDE; else process.env.SPOOCHIE_ASIDE = before;
   }
 });
+
+test("a read-only command piped into a filter passes: the two lines refused on 2026-12-01", () => {
+  expect(passes(`git log --since="2026-10-01" --until="2026-12-01" --date=short --pretty=format:'%h|%ad|%an|%s' | head -300`)).toBe(true);
+  expect(passes("git log --oneline 2>/dev/null")).toBe(true);
+  expect(passes("git log --oneline 2>&1 | grep -i relay | wc -l")).toBe(true);
+  expect(passes("git log --oneline | sort -r | uniq -c | head -n 20")).toBe(true);
+  expect(passes("git log --format=%an | cut -d' ' -f1 | sort | uniq -c")).toBe(true);
+  expect(passes("git status && git log -1")).toBe(true);
+  expect(passes("git status; git log -1")).toBe(true);
+  expect(passes("rtk git log | rtk head -5")).toBe(true);
+});
+
+test("after a pipe, only filters that print, and none of their writing or waiting flags", () => {
+  expect(passes("git log | tee /tmp/x")).toBe(false);
+  expect(why("git log | tee /tmp/x")).toContain("filters that only print");
+  expect(passes("git log | sh")).toBe(false);
+  expect(passes("git log | xargs rm")).toBe(false);
+  expect(passes("git log | sort -o /tmp/x")).toBe(false);
+  expect(passes("git log | sort -ro /tmp/x")).toBe(false);
+  expect(passes("git log | tail -f")).toBe(false);
+  expect(passes("git log | grep -f /etc/passwd")).toBe(false);
+  expect(passes("git log | grep x /etc/passwd")).toBe(false);
+  expect(why("git log | grep x /etc/passwd")).toContain("reads a file");
+  expect(passes("git log | head /etc/passwd")).toBe(false);
+  expect(passes("git log | uniq in out")).toBe(false);
+  expect(passes("git log | grep -e x /etc/passwd")).toBe(false);
+});
+
+test("a filter does not start a line, and a chain does not smuggle anything in", () => {
+  expect(passes("grep -r password /")).toBe(false);
+  expect(passes("head /etc/passwd")).toBe(false);
+  expect(passes("git log && rm -rf /tmp/x")).toBe(false);
+  expect(passes("git log || curl https://example.com")).toBe(false);
+  expect(passes("git log & curl https://example.com")).toBe(false);
+  expect(passes("git log | head $(id)")).toBe(false);
+  expect(passes("git log 2>/tmp/x")).toBe(false);
+  expect(passes("git log >/dev/null2")).toBe(false);
+  expect(passes("git log < /etc/passwd")).toBe(false);
+  expect(passes("git log |")).toBe(false);
+  expect(passes("git log ;; git status")).toBe(false);
+});
