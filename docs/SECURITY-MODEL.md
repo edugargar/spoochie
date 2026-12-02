@@ -119,11 +119,12 @@ What you should know:
   commands that change history are denied. `allowedTools` cannot filter arguments, so
   a `PreToolUse` hook (the gatekeeper, `src/gatekeeper.ts`) reads every Bash line before it runs. It
   cuts the line at `|`, `&&`, `||` and `;` outside quotes and judges each command on its own: after a
-  pipe only `head`, `tail`, `grep`, `wc`, `sort`, `uniq` and `cut` pass, without a file name or a flag
-  that writes or waits. It denies a background `&`, `<`, any `>` other than `2>/dev/null`, `>/dev/null`
+  pipe only `head`, `tail`, `grep`, `wc`, `sort`, `uniq` and `cut` pass, each with an allowlist of
+  its own flags, no file name, and for `grep` a single pattern. Globs, brace lists, `$`
+  expansions (`$VAR`, `$'...'`, `$"..."`) and parentheses outside quotes stop the line. It denies a background `&`, `<`, any `>` other than `2>/dev/null`, `>/dev/null`
   and `2>&1`, substitutions, unknown programs, and the git flags that write
-  (`--output`, `-o`), read outside the repo (`--no-index`, `-C`, `--git-dir`) or run
-  another program (`-c`, `--ext-diff`). In `auto` mode a Bash command
+  (`--output`, `-o`, `-O`), read outside the repo (`--no-index`, `-C`, `--git-dir`, `--contents`,
+  `-f`/`--file`) or run another program (`-c`, `--ext-diff`), abbreviated or not. In `auto` mode a Bash command
   outside the allowlist is decided by Claude Code's classifier, not by a person.
 - **The guardian fails closed, and says why.** If Haiku gives no verdict (a 20 s timeout
   twice, `claude` not logged in, no quota, no `claude` on the daemon's PATH), the message is

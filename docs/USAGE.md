@@ -85,8 +85,10 @@ with Bob about the modal save error". Underneath it runs this:
 
 ```
 spoochie sessions
-spoochie open <target> --subject "the button breaks" --body "..." [--files a,b]
+spoochie open <target> --subject "the button breaks" --body "..." [--files a,b] [--new]
     target: a local session name, or @person for another machine
+    a second open to someone you already have a live spoochie with goes into
+    that one; --new opens a separate tunnel anyway
 spoochie accept <id>                  RUN BY THE RECEIVING HUMAN
 spoochie say <id> "<text>" [--human] [--files a,b]
 spoochie patch <id> [--from-git | --diff-file f]

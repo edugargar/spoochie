@@ -57,6 +57,7 @@ touching files, for trying it out.
 
 - Works across companies: two people only need each other's invitation, not a shared
   workspace.
-- macOS only for now: the notice and the read-only Claude's window use it.
+- macOS and Linux. On Linux the daemon runs as a systemd user service; without a desktop
+  the notice arrives as a turn in your session instead of a window.
 - Each machine needs `claude` logged in: the watcher and the read-only Claude run on it.
 - MIT. Do what you want; keep the notice.

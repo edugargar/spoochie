@@ -111,7 +111,8 @@ Code session open: it answers through the read-only Claude instead.
 
 ## The watcher, without Claude Code
 
-Every message that reaches you is judged before your agent sees it. One that asks your
+Every message that reaches you is judged before your agent sees it, except a bare
+acknowledgement ("ok", "thanks"). One that asks your
 agent to run, install or send something is held. By default the judge is `claude -p`.
 Without Claude Code, point it at a program you have:
 

@@ -168,7 +168,8 @@ And the rules around them:
   are denied, and a `PreToolUse` hook checks every shell command before it runs. If that
   hook cannot run, the tool is blocked.
 - **Incoming text is fenced and judged.** Each message enters between a random marker,
-  and Haiku judges every message of 40 characters or more on arrival. One that asks the
+  and Haiku judges every message on arrival, short ones included; only a bare "ok" or
+  "thanks" skips it. One that asks the
   receiving Claude to run, install or send something waits until the receiving person
   releases it.
 - **Envelopes are signed** with ed25519, and keys are pinned on first sight, like SSH.
