@@ -529,3 +529,26 @@ test("a send that no relay of theirs takes says what each relay answered", async
   expect(why).toContain("silent.example: no answer in 0.2 s");
   expect(logLines.some(l => l.includes("none of the other side's relays took it") && l.includes("refuser.example"))).toBe(true);
 });
+
+test("with the keychain locked at start there is no bridge, and nothing it could not open is marked seen", async () => {
+  // Found in the review of 2026-12-01: the bridge started with the marker "@keychain" as
+  // its key, opened nothing, and marked every event seen, so they were lost for good.
+  const logs: unknown[][] = [];
+  const cb = { onMessage: async () => {}, onRemoteAccept: async () => {}, onClose: async () => {}, onHello: async () => {}, log: (...a: unknown[]) => { logs.push(a); } } as any;
+  const c = Cfg.load();
+  const saved = c.nostr;
+  c.nostr = { sk: "@keychain", pk: "ab".repeat(32), relays: ["wss://mine"] };
+  Cfg.save(c);
+  try {
+    expect(NostrBridge.fromConfig(cb)).toBeNull();
+    expect(logs.flat().join(" ")).toContain("keychain locked");
+  } finally {
+    const back = Cfg.load(); back.nostr = saved; Cfg.save(back);
+  }
+  const me = myKeys({} as any), other = myKeys({} as any), sender = myKeys({} as any);
+  const pool: Pool = { publish: r => r.map(() => Promise.resolve()), subscribe: () => ({ close() {} }) };
+  const b = new NostrBridge(me.sk, me.pk, ["wss://mine"], cb, pool);
+  const { wrap } = wrapEnvelope(sender.sk, other.pk, { v: 1, id: "x1", kind: "message" } as any, "for someone else");
+  await (b as any).receive(wrap);
+  expect((b as any).seen.has(wrap.id)).toBe(false);
+});

@@ -273,6 +273,10 @@ export class NostrBridge {
   static fromConfig(cb: Callbacks, pool?: Pool, opts?: { refreshMs?: number }): NostrBridge | null {
     const c = Cfg.load();
     if (!c.nostr?.sk || !c.nostr?.pk) return null;
+    // A secret that is not one: the keychain marker left in place because the keychain
+    // did not answer (locked at login, before GNOME Keyring or KWallet opens). A bridge
+    // started with it decrypts nothing and says nothing; the daemon tries again later.
+    if (!/^[0-9a-f]{64}$/.test(c.nostr.sk)) { cb.log("nostr", "the Nostr key is not readable yet (keychain locked?); not listening until it is"); return null; }
     const b = new NostrBridge(c.nostr.sk, c.nostr.pk, myRelays(c), cb, pool, opts);
     b.relaySource = () => myRelays(Cfg.load());
     return b;
@@ -347,10 +351,12 @@ export class NostrBridge {
 
   private async receive(ev: Event) {
     if (this.seen.has(ev.id)) return;
+    const a = open(ev, this.sk);
+    // Seen only once it opened: an event this key cannot open now is looked at again the
+    // next time a relay sends it, instead of being lost for good.
+    if (!a) return;
     this.seen.add(ev.id);
     this.saveSeen();
-    const a = open(ev, this.sk);
-    if (!a) return;
     const c = Cfg.load();
     const contact = Cfg.contactByNpub(c, a.from);
     if (isHello(a.envelope.kind)) {

@@ -1154,6 +1154,14 @@ function startNostr() {
   nostr?.listen();
 }
 
+/** Nostr set up in the config but no bridge: the keychain did not give the key at start.
+ *  Every minute it is asked again, so the daemon starts listening once it is unlocked. */
+setInterval(() => {
+  if (nostr) return;
+  const c = Cfg.load();
+  if (c.nostr?.pk && c.nostr.sk) startNostr();
+}, 60_000).unref();
+
 /** The other side closed: it closes here without telling them again, and gets deleted all the same.
  *  The reason is their text and ends up said inside this session, so it comes in
  *  bounded: see `T.outsideReason`. */
