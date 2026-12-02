@@ -341,6 +341,7 @@ test("what the shell rewrites after the check does not pass: quoting, braces, gl
   expect(passes(`git diff $"--output=/tmp/x"`)).toBe(false);
   expect(passes("git log --{output=/tmp/x,stat}")).toBe(false);
   expect(passes("git log {--output=/tmp/x,-1}")).toBe(false);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell expansion, written literally, is what the gatekeeper is fed.
   expect(passes("git log ${X:---output=/tmp/x}")).toBe(false);
   expect(passes(`git log "\${X:---output=/tmp/x}"`)).toBe(false);
   expect(passes("git log $HOME")).toBe(false);

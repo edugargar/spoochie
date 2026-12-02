@@ -23,6 +23,7 @@ import { TRANSCRIPTS_DIR } from "./transcript.ts";
 const HOW_TO_WAIT = "Now end your turn. The answer will reach you on its own, as a new turn, as soon as the other person replies. Do not wait for it with `spoochie show`, sleep or loops: while a command of yours is running, it cannot come in.";
 
 /** Text from the other machine, for a terminal: no control characters, so no escapes. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point; the other side's text goes to a terminal.
 const plain = (s: unknown) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
 
 /**

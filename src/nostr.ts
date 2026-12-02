@@ -77,6 +77,7 @@ export function pkOf(npubOrHex: string): string | null {
  * must read as a relay's words, not as a line of spoochie's.
  */
 export function relaySaid(e: unknown): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point; a relay's text reaches a session.
   return String(e instanceof Error ? e.message : e).replace(/[\u0000-\u001f\u007f-\u009f"`]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 }
 

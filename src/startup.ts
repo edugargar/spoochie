@@ -284,6 +284,7 @@ export function execArg(a: string): string {
 /** The log path after `append:`, which takes no quotes: % escaped, and with a control
  *  character in it there is no such line, and systemd logs to the journal instead. */
 function logLines(path: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: a control character in the path is what this looks for.
   if (/[\u0000-\u001f\u007f]/.test(path)) return "";
   const p = path.replace(/%/g, "%%");
   return `StandardOutput=append:${p}\nStandardError=append:${p}\n`;

@@ -1058,6 +1058,7 @@ async function deliverEarly(t: T.Thread, to: SessionRecord, late: T.Msg[]) {
 }
 
 /** Remote text shown to the person: no control characters, so no terminal escapes. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point; the other side's text goes into a window.
 const shown = (s: unknown, max: number) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "").slice(0, max);
 
 function acceptText(t: T.Thread): string {
