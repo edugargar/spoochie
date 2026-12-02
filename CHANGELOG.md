@@ -2,7 +2,9 @@
 
 ## 0.12.2 (2026-12-02)
 
-Fixes from a review of the 0.12 changes on 2026-12-01. Nothing on the wire changes.
+Fixes from a review of the 0.12 changes on 2026-12-01, and key rotation back.
+
+- New: `spoochie rotate` makes a new signing key and a new Nostr key and prints one invite per contact, each with a code to tell them by another channel. It came out with Slack in 0.12, because it announced the new key through the bot. A signed announcement cannot help when the old key is stolen, so it is an invite again. The invite carries the old key's signature over the new pair: the contact's join updates the entry it had, with its trust level and repos, and refuses an invite that claims to replace someone without that signature. It refuses while a spoochie is open or you share a group. An older peer reads the invite as a plain one and adds a second entry for you.
 
 Upgrading:
 

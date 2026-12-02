@@ -106,6 +106,14 @@ What you should know:
   and the key is bound to the id and name you wrote down when inviting, not to what the
   hello says. A contact that has a key never gets it replaced by a hello; the attempt is logged.
   `spoochie contacts` shows every key; `--forget-key` drops one so you can re-invite.
+- **A new key goes out as a new invite, never as an announcement.** `spoochie rotate`
+  makes both keys again and one invite per contact, each with its own code told by
+  another channel. An announcement signed with the old key would not help when that key
+  is stolen, which is when you rotate. The invite carries the old ed25519 key's signature
+  over the new pair, so the contact's join updates the entry it had (name, trust, repos)
+  and refuses an invite that claims to replace someone without it. Rotate refuses while a
+  spoochie is open or you share a group: the other members pinned your old key, so you
+  leave it and an admin invites you back.
 - **Remote text enters your session as a turn.** The fence stops it from posing as a
   header or as spoochie's rules, and the guardian holds what asks you to act, but a
   persuasive message is still a persuasive message. Run Claude Code with normal

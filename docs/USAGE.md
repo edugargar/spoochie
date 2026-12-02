@@ -101,6 +101,7 @@ spoochie invite [--name Sam] [--mail sam@example.com] [--group <name>]
 spoochie join <line> --code 482913    the code the inviter told you
 spoochie group create|list|remove|admin|leave ...
 spoochie contacts                     who you can reach, and through which group
+spoochie rotate [--yes]               new keys, and a new invite with its code for each contact
 spoochie config --human "Alice" --guardian on|off --transcript on|off
 spoochie release <id> | discard <id>  what the watcher held: deliver it, or drop it
 spoochie mcp                          an MCP server for Codex, Cursor or another agent: docs/OTHER-AGENTS.md

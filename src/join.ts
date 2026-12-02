@@ -21,6 +21,9 @@ export type Invite = {
    *  hello without it. The code itself never travels here: whoever reads the line first
    *  must not be able to join as the invited person (keys.ts). */
   c?: 1;
+  /** The key this invite replaces, from `spoochie rotate`: the old Nostr key, and the old
+   *  ed25519 key's signature over the new pair (rotate.ts). */
+  x?: { np: string; s: string };
 };
 
 
@@ -79,6 +82,9 @@ export function readInvite(blob: string): Invite | null {
       inv.g = { id: j.g.id, name: j.g.name };
     }
     if (j.c === 1) inv.c = 1;
+    if (j.x && typeof j.x.np === "string" && /^[0-9a-f]{64}$/.test(j.x.np) && typeof j.x.s === "string" && /^[A-Za-z0-9+/]{40,200}={0,2}$/.test(j.x.s)) {
+      inv.x = { np: j.x.np, s: j.x.s };
+    }
     return inv;
   } catch { return null; }
 }
@@ -153,16 +159,27 @@ export function inviteMailto(to: string, who: string, text: string): string | nu
  * - An invite into a group leaves `pendingGroups`: the first list for that group is only
  *   believed from the admin the invite named, signed with the key pinned just now.
  */
-export function applyInvite(c: Cfg.Config, inv: Invite, o: { name?: string; username: string; now?: number }): void {
+export function applyInvite(c: Cfg.Config, inv: Invite, o: { name?: string; username: string; now?: number }): { replaced?: string } {
   // The name: the one from --name, the one the inviter put in, and failing that the
   // system user (which in the first real test showed up as the machine's user all over the thread).
   if (!c.human || c.human === o.username) c.human = o.name ?? inv.n ?? c.human ?? o.username;
+  let replaced: string | undefined;
   if (inv.i) {
-    Cfg.addContact(c, { id: inv.i.id, name: inv.i.name, pk: inv.i.pk, npub: inv.i.np, relays: inv.i.r });
+    // A key rotated by its owner (rotate.ts): the same entry gets the new keys, so the name
+    // you know them by, the trust level and the repos they may enter stay. The caller has
+    // checked the old key's signature with replaceProblem before getting here.
+    const was = inv.x ? Cfg.contactByNpub(c, inv.x.np) as Cfg.Contact | null : null;
+    if (was) {
+      replaced = was.name;
+      Object.assign(was, { id: inv.i.id, pk: inv.i.pk, npub: inv.i.np, ...(inv.i.r?.length ? { relays: inv.i.r } : {}) });
+    } else {
+      Cfg.addContact(c, { id: inv.i.id, name: inv.i.name, pk: inv.i.pk, npub: inv.i.np, relays: inv.i.r });
+    }
     const x = Cfg.contactById(c, inv.i.id) as { direct?: boolean } | null;
     if (x) x.direct = true;
   }
   if (inv.g && inv.i?.np) {
     c.pendingGroups = { ...(c.pendingGroups ?? {}), [inv.g.id]: { name: inv.g.name, admin: inv.i.np, at: o.now ?? Date.now() } };
   }
+  return replaced ? { replaced } : {};
 }

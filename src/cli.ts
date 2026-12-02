@@ -117,6 +117,7 @@ const USAGE = `spoochie - a tunnel between Claude Code sessions of different peo
   spoochie transcript <id> [--url <artifact-url>]
   spoochie selftest                      tests the whole loop here, without needing anyone
   spoochie forget @sam [--reason "..."]  drops them from your contacts and closes their spoochies
+  spoochie rotate [--yes]               new keys, and a new invite with its code for every contact
   spoochie keychain [on|off]             your keys, in the system keychain
   spoochie audit [--n 50]                who opened, who accepted, what was held and who released it
   spoochie doctor                        checks what has to be right to deliver,
@@ -391,15 +392,21 @@ async function main() {
 
 
     const c = Cfg.load();
+    // An invite from `spoochie rotate` replaces a contact's key, and only with that key's
+    // signature: checked before anything is written (rotate.ts).
+    const { replaceProblem } = await import("./rotate.ts");
+    const problem = replaceProblem(c, invite);
+    if (problem) { console.error(`spoochie: ${problem}`); process.exit(1); return; }
     // Contact, name and the pending group: join.ts, so a test can see it.
     const { applyInvite } = await import("./join.ts");
-    applyInvite(c, invite, { name: flag(rest, "name", "nombre"), username: userInfo().username });
+    const { replaced } = applyInvite(c, invite, { name: flag(rest, "name", "nombre"), username: userInfo().username });
     const { myKeys } = await import("./signing.ts");
     const signing = myKeys(c);
     const N = await import("./nostr.ts");
     const nk = N.myKeys(c);
     Cfg.save(c);
-    if (invite.i) console.log(`${invite.i.name} invited you: you can now write to @${Cfg.contactKey(invite.i.name)}.`);
+    if (replaced) console.log(`${replaced} has new keys, signed by their old one: your contact ${replaced} now uses them, with the same trust and repos as before.`);
+    else if (invite.i) console.log(`${invite.i.name} invited you: you can now write to @${Cfg.contactKey(invite.i.name)}.`);
     if (invite.g) console.log(`You are joining the group ${invite.g.name}. Its member list arrives from ${invite.i?.name ?? "the admin"} once your key reaches them; then everyone in it is in your contacts.`);
     console.log(`Done.`);
     console.log(`Your Nostr key: ${N.npub(nk.pk)} (relays: ${N.myRelays(c).join(", ")}).`);
@@ -432,6 +439,51 @@ async function main() {
     }
     console.log(failed ? `\n${failed} failures: spoochie is not ready.` : "\nAll good. spoochie delivers on this machine.");
     process.exit(failed ? 1 : 0);
+  }
+
+  if (cmd === "rotate") {
+    // New keys, and a new invite for every contact (rotate.ts says why not an announcement).
+    const R = await import("./rotate.ts");
+    const T = await import("./threads.ts");
+    const L = await import("./keychain.ts");
+    const N = await import("./nostr.ts");
+    const { ROOT } = await import("./paths.ts");
+    const c = Cfg.load();
+    const blocked = R.blockers(c, T.all().filter(t => t.state !== "closed"));
+    if (blocked.length) { console.error("spoochie: not rotating yet:"); for (const b of blocked) console.error(`  - ${b}`); process.exit(1); return; }
+    const contacts = Object.values(c.contacts ?? {}).filter(x => x.npub).map(x => x.name);
+    if (!has(rest, "yes")) {
+      console.log("spoochie rotate makes a new signing key and a new Nostr key, and throws the old ones away.");
+      console.log(`Until each contact runs the new invite, they cannot reach you and you cannot reach them. ${contacts.length ? `Each of ${contacts.join(", ")} gets one, with a code you tell them by another channel.` : "You have no contacts with a Nostr key."}`);
+      console.log("Use it when your key may be in someone else's hands, or to start clean. Run it again with --yes to go ahead.");
+      return;
+    }
+    // Secrets the keychain holds stay there: the new ones go in first, or nothing changes.
+    const onDisk = existsSync(join(ROOT, "config.json")) ? readFileSync(join(ROOT, "config.json"), "utf8") : "";
+    const inKeychain = onDisk.includes(`"${L.MARKER}"`);
+    const before = { priv: c.keys!.priv, sk: c.nostr!.sk! };
+    const r = R.rotate(c, () => N.myKeys({} as Cfg.Config));
+    if (inKeychain && !(L.store(L.ACCOUNTS.signing, c.keys!.priv) && L.store(L.ACCOUNTS.nostr, c.nostr!.sk!))) {
+      L.store(L.ACCOUNTS.signing, before.priv); L.store(L.ACCOUNTS.nostr, before.sk);
+      console.error(`spoochie: ${L.backendName()} did not take the new keys; nothing changed.`); process.exit(1); return;
+    }
+    const { newInvite, inviteLifetimeText } = await import("./keys.ts");
+    const { createInvite, inviteText, codeLine } = await import("./join.ts");
+    const self = { id: `nostr:${c.nostr!.pk}`, name: c.human ?? userInfo().username, pk: c.keys!.pub, np: c.nostr!.pk!, r: N.myRelays(c) };
+    const made = r.to.map(x => ({ ...x, ...newInvite(c, { id: x.id, name: x.name }) }));
+    Cfg.save(c);
+    if (existsSync(DAEMON_SOCK)) await rpc({ op: "reload" }).catch(() => {});
+    console.log(`New keys. Your Nostr key is now ${N.npub(self.np)}.`);
+    if (r.dropped) console.log(`${r.dropped} invite(s) made with the old key were dropped: make them again.`);
+    if (r.skipped.length) console.log(`No invite for ${r.skipped.join(", ")}: they have no Nostr key. Invite them again with spoochie invite --name "<name>".`);
+    for (const x of made) {
+      const blob = createInvite({ i: self, k: x.k, c: 1, x: r.replaces });
+      console.log(`
+----- for ${x.name} -----
+${inviteText(blob, self.name, { expires: inviteLifetimeText() })}`);
+      console.error(`${codeLine(x.name, x.code)}  (tell it to ${x.name} by another channel, never with the line)`);
+    }
+    return;
   }
 
   if (cmd === "nostr") {
