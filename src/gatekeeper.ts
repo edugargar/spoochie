@@ -54,9 +54,16 @@ const GIT_BAD_FLAGS: Record<string, string> = {
   "--no-index": "compares files outside the repo",
   "--ext-diff": "runs whatever external diff the config names",
   "--textconv": "runs whatever filter the config names",
-  "-O": "opens the files in the pager",
-  "--open-files-in-pager": "opens the files in the pager",
+  "-O": "opens the files in the pager, which runs a program",
+  "--open-files-in-pager": "opens the files in the pager, which runs a program",
+  "--contents": "reads a file from anywhere as the version to blame",
+  "-f": "reads the patterns from a file",
+  "--file": "reads the patterns from a file",
 };
+
+/** Git takes any unambiguous prefix of a long option: `--outp` is `--output`. */
+const badLongPrefix = (n: string) => n.startsWith("--") && n.length > 3
+  ? Object.keys(GIT_BAD_FLAGS).find(b => b.startsWith("--") && b !== n && b.startsWith(n)) : undefined;
 
 /** Git global options (the ones before the subcommand) that change where it looks or
  *  that run something. `-C` is the one that takes git out of the aside's worktree. */
@@ -104,9 +111,24 @@ export function scan(cmd: string): Scan {
       if (c === "\\" && next !== undefined) { cur += next; i++; continue; }
       if (c === "`") return stop("a backtick inside double quotes");
       if (c === "$" && next === "(") return stop("a $(...) substitution inside double quotes");
+      // `"${X:---output=/tmp/x}"` is one word the shell writes. `$5` is an empty
+      // positional, so "it costs $5" still passes.
+      if (c === "$" && next !== undefined && /[A-Za-z_{@*#?$!-]/.test(next)) return stop("a $ expansion inside double quotes, which the shell replaces with text it chooses");
       cur += c; continue;
     }
 
+    if (c === "$" && next !== undefined && !/\s/.test(next)) {
+      return stop(next === "'" || next === '"'
+        ? `a $${next}...${next} quote, which the shell rewrites into something else`
+        : "a $ expansion outside quotes, which the shell replaces with text it chooses");
+    }
+    if (c === "*" || c === "?" || c === "[") return stop(`the glob ${JSON.stringify(c)} outside quotes, which the shell turns into file names; quote it`);
+    if (c === "(" || c === ")") return stop(`the parenthesis ${JSON.stringify(c)} outside quotes, a subshell in bash and a glob qualifier that runs code in zsh`);
+    if (c === "{") {
+      const end = cmd.indexOf("}", i);
+      const inner = end < 0 ? "" : cmd.slice(i + 1, end);
+      if (inner.includes(",") || inner.includes("..")) return stop("a brace expansion outside quotes, which the shell turns into several words");
+    }
     if (c === "\\") {
       if (next === undefined) return stop("a trailing backslash");
       cur += next; i++; open = true; continue;
@@ -151,8 +173,14 @@ function judgeGit(rest: string[]): Verdict {
     const n = flagName(a);
     const why = GIT_BAD_FLAGS[n];
     if (why) return { ok: false, reason: `\`${n}\` ${why}` };
-    // -o glued to its value (-o/tmp/x) is not a form git accepts, but -O is.
-    if (a.startsWith("-o") && a.length > 2 && !a.startsWith("--")) return { ok: false, reason: "`-o` writes the output to a file" };
+    const prefix = badLongPrefix(n);
+    if (prefix) return { ok: false, reason: `\`${n}\` is git's short form of \`${prefix}\`, which ${GIT_BAD_FLAGS[prefix]}` };
+    // Short flags glue together and to their value: `-O'sh -c id'`, `-iOsh`, `-ffile`.
+    if (a.startsWith("-") && !a.startsWith("--") && a.length > 2 && !/^-\d+$/.test(a)) {
+      for (const letter of ["O", "o", "f"]) {
+        if (a.slice(1).includes(letter)) return { ok: false, reason: `\`${a}\` carries \`-${letter}\`, which ${GIT_BAD_FLAGS["-" + letter]}` };
+      }
+    }
   }
 
   if (sub === "branch") {

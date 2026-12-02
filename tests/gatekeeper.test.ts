@@ -335,3 +335,37 @@ test("a filter flag that takes no value does not hide a file name behind it", ()
   expect(passes("git log | wc -lw")).toBe(true);
 });
 
+test("what the shell rewrites after the check does not pass: quoting, braces, globs", () => {
+  // Each one reached git as a flag the gatekeeper never saw.
+  expect(passes("git diff $'--output=/tmp/x'")).toBe(false);
+  expect(passes(`git diff $"--output=/tmp/x"`)).toBe(false);
+  expect(passes("git log --{output=/tmp/x,stat}")).toBe(false);
+  expect(passes("git log {--output=/tmp/x,-1}")).toBe(false);
+  expect(passes("git log ${X:---output=/tmp/x}")).toBe(false);
+  expect(passes(`git log "\${X:---output=/tmp/x}"`)).toBe(false);
+  expect(passes("git log $HOME")).toBe(false);
+  expect(passes("git log *(e:'touch x':)")).toBe(false);
+  expect(passes("git log x(e:'touch x':)")).toBe(false);
+  expect(passes("git log -- src/*.ts")).toBe(false);
+  // Quoted, the same characters are text, and git's own syntax keeps working.
+  expect(passes("git log -- 'src/*.ts'")).toBe(true);
+  expect(passes("git log @{u}..HEAD")).toBe(true);
+  expect(passes("git log HEAD@{2.days.ago} -1")).toBe(true);
+  expect(passes("git diff HEAD~3")).toBe(true);
+  expect(passes(`${CLI} say v1 "it costs $5 and \\$PATH is fine"`)).toBe(true);
+});
+
+test("git runs a program or writes through its own flags: -O glued, prefixes, --contents", () => {
+  expect(passes("git grep -O'sh -c id' foo")).toBe(false);
+  expect(passes("git grep -Osh foo")).toBe(false);
+  expect(passes("git grep -iO'sh -c id' foo")).toBe(false);
+  expect(passes("git diff --outp=/tmp/x")).toBe(false);
+  expect(passes("git diff --out=/tmp/x")).toBe(false);
+  expect(passes("git grep --open=sh foo")).toBe(false);
+  expect(passes("git diff --ext")).toBe(false);
+  expect(passes("git blame --contents /etc/hosts src/cli.ts")).toBe(false);
+  expect(passes("git blame --contents=/etc/hosts src/cli.ts")).toBe(false);
+  expect(passes("git grep -f /etc/hosts")).toBe(false);
+  expect(passes("git grep -in modal")).toBe(true);
+  expect(passes("git log --oneline --stat")).toBe(true);
+});
