@@ -36,25 +36,28 @@ if [ ! -x "$BIN" ] && ! command -v bun >/dev/null 2>&1; then
   mkdir -p "$DIR" && chmod 700 "$DIR"
   base="https://github.com/$REPO/releases/download/v$VERSION"
   name="spoochie-$os-$arch"
-  if curl -fsSL "$base/$name" -o "$BIN.tmp" && curl -fsSL "$base/SHA256SUMS" -o "$BIN.sums"; then
-    want=$(awk -v n="$name" '$2 == n { print $1 }' "$BIN.sums")
-    got=$(shasum -a 256 "$BIN.tmp" 2>/dev/null | awk '{ print $1 }')
-    [ -z "$got" ] && got=$(sha256sum "$BIN.tmp" 2>/dev/null | awk '{ print $1 }')
-    rm -f "$BIN.sums"
+  # Two sessions starting at once each download to their own file (the pid in the
+  # name), and a stalled connection gives up instead of holding the session start.
+  TMP="$BIN.tmp.$$"; SUMS="$BIN.sums.$$"
+  if curl -fsSL --connect-timeout 10 --max-time 120 "$base/$name" -o "$TMP" && curl -fsSL --connect-timeout 10 --max-time 30 "$base/SHA256SUMS" -o "$SUMS"; then
+    want=$(awk -v n="$name" '$2 == n { print $1 }' "$SUMS")
+    got=$(shasum -a 256 "$TMP" 2>/dev/null | awk '{ print $1 }')
+    [ -z "$got" ] && got=$(sha256sum "$TMP" 2>/dev/null | awk '{ print $1 }')
+    rm -f "$SUMS"
     if [ -n "$want" ] && [ "$want" = "$got" ]; then
-      chmod +x "$BIN.tmp" && mv "$BIN.tmp" "$BIN"
+      chmod +x "$TMP" && mv "$TMP" "$BIN"
       # Binaries from earlier versions are no longer needed. Newer ones may be in use.
       sh "$ROOT/hooks/prune-binaries.sh" "$DIR" "$VERSION"
       note ok "binary $VERSION for $os-$arch downloaded and verified"
       echo "spoochie: downloaded and verified the spoochie $VERSION binary for $os-$arch, no Bun needed."
     else
-      rm -f "$BIN.tmp"
+      rm -f "$TMP"
       note failed "the $VERSION binary for $os-$arch does not match the release SHA256SUMS (got ${got:-nothing}, expected ${want:-nothing}); not running it"
       echo "spoochie: the downloaded binary for $os-$arch did NOT match the release checksum (got ${got:-nothing}, expected ${want:-nothing}). Not running it. Tell the user; installing Bun (curl -fsSL https://bun.sh/install | bash) works as an alternative."
       exit 0
     fi
   else
-    rm -f "$BIN.tmp" "$BIN.sums"
+    rm -f "$TMP" "$SUMS"
     note failed "no Bun, and could not download the $VERSION binary for $os-$arch from $base"
     echo "spoochie: Bun is not installed and the $VERSION binary for $os-$arch could not be downloaded from $base. Tell the user to install Bun (curl -fsSL https://bun.sh/install | bash) and restart Claude Code."
     exit 0
