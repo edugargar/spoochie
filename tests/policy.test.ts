@@ -129,3 +129,16 @@ test("relay URLs from outside are checked the way the policy checks its own", as
   expect(cleanRelays(["wss://a.example", "wss://a.example", "wss://[", 3])).toEqual(["wss://a.example"]);
   expect(cleanRelays("wss://a.example")).toEqual([]);
 });
+
+test("doctor shows the aside and the transcript the policy decides, not the person's own choice", async () => {
+  // Found in the review of 2026-12-01: with aside true in the policy and false in
+  // config.json, doctor said "off" while the daemon ran the aside.
+  const { check } = await import("../src/doctor.ts");
+  const c = Cfg.load();
+  c.aside = false; c.transcript = false;
+  Cfg.save(c);
+  install(JSON.stringify({ aside: true, transcript: true }));
+  const lines = await check();
+  expect(lines.find(l => l.what === "aside Claude")?.detail).toStartWith("on");
+  expect(lines.find(l => l.what === "transcript")?.detail).toStartWith("on");
+}, 30_000);

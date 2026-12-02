@@ -84,7 +84,8 @@ export async function check(): Promise<Check[]> {
   out.push({
     ok: true,
     what: "transcript",
-    detail: c.transcript ? "on: whoever opened is asked to republish on every turn" : "off",
+    // What is in effect, the organization's policy included, not only what the person chose.
+    detail: eff.transcript ? "on: whoever opened is asked to republish on every turn" : "off",
   });
 
   {
@@ -103,7 +104,7 @@ export async function check(): Promise<Check[]> {
   out.push({
     ok: true,
     what: "aside Claude",
-    detail: c.aside === false ? "off: everything goes into your session" : `on${c.asideCopy === false ? ", in the real checkout" : ", on a clean copy of the repo"}`,
+    detail: eff.aside === false ? "off: everything goes into your session" : `on${c.asideCopy === false ? ", in the real checkout" : ", on a clean copy of the repo"}`,
   });
 
   {
