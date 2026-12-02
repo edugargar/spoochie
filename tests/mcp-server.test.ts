@@ -184,7 +184,8 @@ test("two agents, no Claude Code anywhere: one asks, the other answers after its
 
   // Dan says yes (the CLI asks him first; here, straight to the daemon as it would after).
   const danSession = thread(HOME_D, id).to.sessionId;
-  expect((await rpc(HOME_D, { op: "accept", sessionId: danSession, id, by: "Dan" })).ok).toBe(true);
+  // Without a desktop the daemon takes the id typed again; with one it would show a window.
+  expect((await rpc(HOME_D, { op: "accept", sessionId: danSession, id, by: "Dan", typed: id })).ok).toBe(true);
   seen = "";
   for (let i = 0; i < 4 && !seen.includes("MAX_RETRIES"); i++) seen += (await dan.c.call("wait", { seconds: 2 })).text;
   expect(seen).toContain("MAX_RETRIES");
