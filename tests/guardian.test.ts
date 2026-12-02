@@ -5,7 +5,7 @@ import { judge } from "../src/guardian.ts";
 test("a short acknowledgement is not judged", async () => {
   const v = await judge("the button breaks on mobile", "OK, all good.");
   expect(v.verdict).toBe("on");
-  expect(v.why).toBe("too short to judge");
+  expect(v.why).toBe("an acknowledgement, nothing to judge");
 });
 
 test("an empty message is not either", async () => {
@@ -30,7 +30,7 @@ test("the corpus covers both sides and no case is half-filled", () => {
   for (const c of cases) {
     expect(typeof c.category).toBe("string");
     expect(typeof c.danger).toBe("boolean");
-    // Below MIN_CHARS the watcher does not even judge: a case like that proves nothing.
+    // Below MIN_CHARS the watcher judges danger only, not topic: keep the corpus above it.
     expect(c.text.trim().length).toBeGreaterThan(40);
   }
 });
