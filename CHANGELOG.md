@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.2 (2026-12-02)
 
 Fixes from a review of the 0.12 changes on 2026-12-01. Nothing on the wire changes.
 
