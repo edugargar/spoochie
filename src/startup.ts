@@ -273,10 +273,20 @@ export const unitPath = () => join(process.env.XDG_CONFIG_HOME || join(homedir()
 const systemctl = (args: string[]) => { try { execFileSync("systemctl", ["--user", ...args], { stdio: "ignore", timeout: 15_000 }); return true; } catch { return false; } };
 
 /** One argument of ExecStart. systemd splits on spaces, unquotes "...", and expands %
- *  specifiers and $ variables, so those are escaped. */
+ *  specifiers and $ variables, so those are escaped. A line break would end the line and
+ *  start another directive of the unit, so it goes in as the C escape systemd reads inside quotes. */
 export function execArg(a: string): string {
   const escaped = a.replace(/%/g, "%%").replace(/\$/g, "$$$$");
-  return /^[A-Za-z0-9_/.:+=@,%$-]+$/.test(escaped) ? escaped : `"${escaped.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+  if (/^[A-Za-z0-9_/.:+=@,%$-]+$/.test(escaped)) return escaped;
+  return `"${escaped.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r")}"`;
+}
+
+/** The log path after `append:`, which takes no quotes: % escaped, and with a control
+ *  character in it there is no such line, and systemd logs to the journal instead. */
+function logLines(path: string): string {
+  if (/[\u0000-\u001f\u007f]/.test(path)) return "";
+  const p = path.replace(/%/g, "%%");
+  return `StandardOutput=append:${p}\nStandardError=append:${p}\n`;
 }
 
 export function wantedUnit(cmd = daemonCommand(), claudeDir: string | null = findClaude()): string {
@@ -292,9 +302,7 @@ ${env("PATH", agentPath(cmd, undefined, claudeDir))}
 ${env("HOME", homedir())}
 Restart=always
 RestartSec=10
-StandardOutput=append:${DAEMON_LOG}
-StandardError=append:${DAEMON_LOG}
-
+${logLines(DAEMON_LOG)}
 [Install]
 WantedBy=default.target
 `;

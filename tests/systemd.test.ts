@@ -50,3 +50,10 @@ test.if(process.platform === "linux" && analyze)("systemd-analyze accepts the un
   expect(ours).toEqual([]);
   expect(r.exitCode).toBe(0);
 });
+
+test("a line break in a path cannot start another directive in the unit", () => {
+  // Found in the review of 2026-12-01: execArg quoted spaces but left a line break as it was.
+  expect(execArg("/opt/x\nExecStartPre=/bin/evil")).toBe('"/opt/x\\nExecStartPre=/bin/evil"');
+  const u = wantedUnit(["/usr/bin/bun", "run", "/opt/x\nExecStartPre=/bin/evil"], null);
+  expect(u.split("\n").some(l => l.startsWith("ExecStartPre="))).toBe(false);
+});
