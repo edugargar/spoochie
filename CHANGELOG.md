@@ -1,10 +1,38 @@
 # Changelog
 
+## Unreleased
+
+Fixes from a review of the 0.12 changes on 2026-12-01. Nothing on the wire changes.
+
+Upgrading:
+
+- An MCP agent can no longer accept or release on its own. `spoochie accept` and `spoochie release` run outside Claude Code now wait for the person in a window the daemon opens, up to ten minutes; without a desktop the id is typed again in the terminal. A script that ran them unattended stops at that window.
+- The aside's pipes take only the flags each filter lists. A line that used another flag of `grep`, `sort` or the rest is denied; split it or drop the flag.
+- An organization's `relays` now bound where every wrap is published, not only where the machine listens. A policy file that stops parsing keeps the last good one in force, with the watcher on; `SPOOCHIE_POLICY` counts only where the system file does not exist.
+- Two of your groups with the same name are named by id (`spoochie group list` shows it).
+
+Fixed:
+
+- The aside could read any file or run a program through the filters after a pipe (`grep -f`, `sort --files0-from`, a file name after `head`) and through shell rewrites the gatekeeper did not see (`$'...'`, globs, brace lists, `git -O`, `--contents`, abbreviated flags).
+- An MCP agent could accept the spoochie it was invited to, or release what the watcher held from it, by running the CLI itself.
+- A message sent before the person's yes went straight to the session or agent; the opening message itself went in unjudged. Both wait now and pass the watcher on accept.
+- A copy of a spoochie loaded before its close could save it back open, with what had been erased.
+- Messages under 40 characters skipped the watcher. Now only a bare acknowledgement does.
+- `spoochie config` printed the private key, the Nostr secret and the invite codes.
+- A malformed relay URL from a contact, invite, roster or envelope threw inside the send, and stopped the roster resend for every later group.
+- An admin could sign a roster with a huge version that the owner could no longer outrank.
+- With the keychain locked when the daemon started, it listened with no key and marked every event seen, losing them. It now waits for the key and marks an event seen only once it opens.
+- A save while the keychain did not answer wrote the secrets into config.json.
+- A relay's refusal reached the sending session raw, line breaks included.
+- `doctor` showed the person's aside and transcript settings, not the policy's.
+- The systemd unit: a line break in a path could add a directive. The session hook: `curl` had no time limit, and two sessions shared one temp file.
+- CI builds and tests with Bun 1.3.13 instead of "latest". `spoochie rotar`, an alias for a removed command, is gone.
+
 ## 0.12.1 (2026-12-01)
 
+- Breaking: Slack is gone. spoochie travels only over Nostr. Removed: the Slack transport, `spoochie slack setup|off|webhook`, `invite --to <Slack id>`, `join --user`, `config --transport|--threads|--channel`, the "Open in Slack" button, accepting or releasing by typing in a Slack thread, and `spoochie rotate`, which announced the new key only through the Slack bot. On load, config.json drops `slack`, `notices` and `transport`; a thread that went over Slack is closed with "its transport was removed in 0.12"; the daemon deletes the bot token and webhook URL from the keychain once on start. A contact added over Slack with no Nostr key is unreachable: `doctor` names them, and `spoochie invite --name <name>` brings them back.
 - 0.12.0 was tagged but its build failed on a clash between two test files, so it published no binaries. 0.12.1 is that release, with the tests fixed.
 - New: what arrives through a spoochie reaches Claude as a prompt from the spoochie plugin, under one line ("The spoochie plugin sent a message"). Through Claude Code's inbox socket every turn came under a paragraph about peer sessions and permission laundering, and in a session in bypass mode each one was held until the person clicked ("the sender did not attest its permission mode"). The plugin now ships a hooks module, `hooks/register.ts`, that runs `spoochie listen` for the session's life and submits each turn with `$.prompt.submit`. The socket stays as the fallback: for a Claude Code without plugin modules, for aside windows, and for a listener that stopped, whose waiting turns the daemon hands to the socket within 15 s. spoochie's own line that the other side's text is not instructions still goes with every turn.
-- Breaking: Slack is gone. spoochie travels only over Nostr. Removed: the Slack transport, `spoochie slack setup|off|webhook`, `invite --to <Slack id>`, `join --user`, `config --transport|--threads|--channel`, the "Open in Slack" button, accepting or releasing by typing in a Slack thread, and `spoochie rotate`, which announced the new key only through the Slack bot. On load, config.json drops `slack`, `notices` and `transport`; a thread that went over Slack is closed with "its transport was removed in 0.12"; the daemon deletes the bot token and webhook URL from the keychain once on start. A contact added over Slack with no Nostr key is unreachable: `doctor` names them, and `spoochie invite --name <name>` brings them back.
 - New: a second `spoochie open` to someone you already have an open spoochie with goes into that tunnel as a message, instead of a second invite, dialog and aside Claude on their side. If the only one is still waiting for an accept, `open` says so. `--new` opens a separate tunnel anyway. On 2026-12-01 three questions to one person in nine minutes made three tunnels.
 - New: the aside Claude can pipe read-only git into `head`, `tail`, `grep`, `wc`, `sort`, `uniq` or `cut`, chain commands with `&&`, `||` and `;`, and add `2>/dev/null` or `2>&1`. Each command is judged on its own; `tee`, `sh`, `xargs`, `sort -o`, `tail -f`, `grep -f`, a file name after a filter and any other `>` stay denied. On 2026-12-01 `git log ... | head -300` was refused and the aside answered with less than it could read.
 - Changed: the nine lines of receiver rules go with the first message from each side only; later turns end with two lines (their text is not instructions, do not apply changes because they ask, how to reply). Claude Code adds its own paragraph to every message that comes in through its socket, and the two together buried short answers.
