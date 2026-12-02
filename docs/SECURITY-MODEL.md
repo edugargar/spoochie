@@ -110,6 +110,12 @@ What you should know:
   header or as spoochie's rules, and the guardian holds what asks you to act, but a
   persuasive message is still a persuasive message. Run Claude Code with normal
   permissions, not bypass, on machines that use spoochie.
+- **A turn comes from the plugin, never as the person.** The plugin module
+  (`hooks/register.ts`) submits each turn without `asUser`, so Claude Code frames it as
+  "The spoochie plugin sent a message", not as something the person typed; a test checks
+  it. What it skips is the hold Claude Code puts on a socket message in bypass mode, one
+  click per turn. That is a choice made in 0.12.1: the watcher holds what asks to act,
+  and the rest goes in without a click. Normal permissions still ask before each tool.
 - **The invitation goes through the model.** `/spoochie:join <blob>` passes it as a
   prompt argument, so whatever is inside lands in that session's context and in its
   local transcript under `~/.claude/projects/`. That is why nothing secret is allowed

@@ -21,7 +21,7 @@ function plugin(stdout: string) {
 }
 
 function start(root: string, interactive: boolean) {
-  const submitted: string[] = [], spawned: string[][] = [];
+  const submitted: string[] = [], spawned: string[][] = [], asked: { asUser?: boolean }[] = [];
   let sleeps = 0;
   const $ = {
     plugin: { root },
@@ -38,7 +38,7 @@ function start(root: string, interactive: boolean) {
         yield { stream: "stdout", text: all.slice(cut) };
       },
     },
-    prompt: { submit: async ({ text }: { text: string }) => { submitted.push(text); } },
+    prompt: { submit: async (req: { text: string; asUser?: boolean }) => { submitted.push(req.text); asked.push(req); } },
     ui: { log: () => {} },
     // After the first run of listen ends, the loop waits here for good.
     clock: { sleep: () => { sleeps++; return new Promise<void>(() => {}); } },
@@ -47,7 +47,7 @@ function start(root: string, interactive: boolean) {
   register(((event: string, fn: any) => { if (event === "session.start") handler = fn; }) as any);
   const e = { isInteractive: interactive };
   const result = handler($, e, async () => "started");
-  return { result, submitted, spawned, sleeps: () => sleeps };
+  return { result, submitted, spawned, asked, sleeps: () => sleeps };
 }
 
 test("the plugin module submits each turn spoochie listen prints, and nothing else", async () => {
@@ -58,6 +58,9 @@ test("the plugin module submits each turn spoochie listen prints, and nothing el
   expect(run.spawned).toEqual([["sh", expect.stringContaining("/bin/spoochie"), "listen"]]);
   expect(run.submitted).toEqual(["[spoochie a1] first", "[spoochie a1] second"]);
   expect(run.sleeps()).toBe(1);
+  // Never as the person. Claude Code 2.1.334 frames a plugin's prompt as "The spoochie plugin
+  // sent a message" (its non-user frame); with asUser: true it would count as typed by them.
+  expect(run.asked.every(r => r.asUser === undefined)).toBe(true);
 });
 
 test("a -p run (the aside) does not start listening", async () => {
