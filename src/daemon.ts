@@ -1192,7 +1192,16 @@ async function onRemoteClose(t: T.Thread, reason: string) {
  *  close before it disappears from the thread (it polls every 4 s). */
 const DELETE_REMOTE_AFTER_MS = 45_000;
 
+/** A close by the silence clock, here or on the other machine (whose daemon sends its
+ *  reason; up to 0.12.2 it read "10 min of silence"). */
+const bySilence = (reason: string) => / min of silence$/.test(reason);
+
 async function closeThread(t: T.Thread, reason: string, bySession?: string, remote = false) {
+  // Closing by silence is the normal end now (4 min, threads.ts), not news: a turn saying
+  // so woke each Claude after its answer had already gone, and it replied "noted". The
+  // sessions on this machine get nothing; the other machine still gets the close, and an
+  // aside window still hears that it can be closed.
+  const quiet = bySilence(reason);
   closeDialog(t.id);
   t.state = "closed";
   t.closedAt = Date.now();
@@ -1203,6 +1212,7 @@ async function closeThread(t: T.Thread, reason: string, bySession?: string, remo
     if (side.sessionId === bySession) continue;
     // If the other side closed it, the notice isn't sent back to them: only this side learns.
     if (remote && !sessById(side.sessionId)) continue;
+    if (quiet && sessById(side.sessionId)) continue;
     const ok = await sendToSide(t, side, T.renderClose(t));
     notified.push(`${side.name}:${ok ? "delivered" : "FAILED"}`);
   }
@@ -1216,7 +1226,8 @@ async function closeThread(t: T.Thread, reason: string, bySession?: string, remo
   // closed, or the spoochie died of silence while you were doing something else. It closes,
   // it's deleted, and nobody tells you there was an answer you didn't read. This proposes
   // nothing and reopens nothing: it says it arrived, from whom, when, and where the transcript is.
-  await warnUnread(t, bySession);
+  // Not after silence: the last answer reached the session as a turn when it arrived.
+  if (!quiet) await warnUnread(t, bySession);
   if (Cfg.load().eraseOnClose !== false) {
     // Locally, right away: the conversation lives in the Claude that had it, not here.
     T.purge(t, { spool: join(SPOOL, t.id), transcript: transcriptPath(t.id) });
