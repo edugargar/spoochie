@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { deadline } from "./wait.ts";
 import net from "node:net";
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -201,4 +202,4 @@ test("two groups with one name: list shows each id, and the name alone is refuse
   expect(r.code).toBe(1);
   expect(r.err).toContain("2 of your groups are called team");
   expect(Object.keys(config(h).groups).sort()).toEqual([gid, other.id].sort());
-}, 30_000);
+}, deadline(30_000));

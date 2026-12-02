@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { deadline } from "./wait.ts";
 import { writeFileSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { parsePolicy, readPolicy, policy, overriddenNotice, policyPath } from "../src/policy.ts";
@@ -141,4 +142,4 @@ test("doctor shows the aside and the transcript the policy decides, not the pers
   const lines = await check();
   expect(lines.find(l => l.what === "aside Claude")?.detail).toStartWith("on");
   expect(lines.find(l => l.what === "transcript")?.detail).toStartWith("on");
-}, 30_000);
+}, deadline(30_000));

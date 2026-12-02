@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { until } from "./wait.ts";
 
 // Imported by URL: the module's types come from Claude Code ("claude-code"), which this
 // repo does not install, and a static import would put it under tsc.
@@ -53,8 +54,7 @@ test("the plugin module submits each turn spoochie listen prints, and nothing el
   const lines = [JSON.stringify({ text: "[spoochie a1] first" }), "not json", JSON.stringify({ text: "  " }), JSON.stringify({ other: 1 }), JSON.stringify({ text: "[spoochie a1] second" })].join("\n") + "\n";
   const run = start(plugin(lines), true);
   expect(await run.result).toBe("started");
-  const until = Date.now() + 5000;
-  while (run.sleeps() === 0 && Date.now() < until) await Bun.sleep(20);
+  await until(() => run.sleeps() > 0);
   expect(run.spawned).toEqual([["sh", expect.stringContaining("/bin/spoochie"), "listen"]]);
   expect(run.submitted).toEqual(["[spoochie a1] first", "[spoochie a1] second"]);
   expect(run.sleeps()).toBe(1);
