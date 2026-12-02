@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { register } from "../hooks/register.ts";
+
+// Imported by URL: the module's types come from Claude Code ("claude-code"), which this
+// repo does not install, and a static import would put it under tsc.
+const { register } = await import(String(new URL("../hooks/register.ts", import.meta.url)));
 
 /**
  * Runs hooks/register.ts itself with a stand-in for Claude Code's `$`. Found in the review
