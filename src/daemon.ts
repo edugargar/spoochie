@@ -446,6 +446,7 @@ async function handle(req: Req): Promise<any> {
         req.sessionId = t.to.sessionId;
       }
       if (t.to.sessionId !== req.sessionId) return { ok: false, error: "only the side receiving the invite can accept it" };
+      const late = await judgeEarly(t);
       t.state = "open";
       t.acceptedAt = Date.now();
       t.acceptedBy = req.by ?? "receiving human";
@@ -457,6 +458,7 @@ async function handle(req: Req): Promise<any> {
         closeDialog(t.id);
         // Its person said yes from a terminal (cli.ts asks them). No aside: the agent answers.
         await send(accepter, T.renderOpenedForAgent(t, accepter!.sessionId, "from the terminal"));
+        await deliverEarly(t, accepter!, late);
         await refreshTranscript(t);
         log("accept", t.id, "by", t.acceptedBy, "-> agent", accepter!.name);
         return { ok: true, id: t.id, state: t.state, agent: accepter!.name };
@@ -470,7 +472,7 @@ async function handle(req: Req): Promise<any> {
         // to this command is the last it sees of the spoochie.
         asideCwd = me.cwd;
         void attend(t, me.cwd).then(s => announceWhere(t, s, me.cwd));
-      }
+      } else if (me) await deliverEarly(t, me, late);
       await refreshTranscript(t);
       log("accept", t.id, "by", t.acceptedBy, asideCwd ? `aside in ${asideCwd}` : "here");
       return { ok: true, id: t.id, state: t.state, aside: asideCwd, window: asideCwd ? Ap.asideMode() === "window" : undefined };
@@ -900,6 +902,7 @@ async function acceptHere(t: T.Thread, by: string) {
   // The spoochie may not have a local session yet: find it one first.
   if (T.isRemote(t.to.sessionId)) await assign(t);
   const fresh = T.load(t.id) ?? t;
+  const late = await judgeEarly(fresh);
   fresh.state = "open";
   fresh.acceptedAt = Date.now();
   fresh.acceptedBy = Cfg.load().human ?? by;
@@ -911,6 +914,7 @@ async function acceptHere(t: T.Thread, by: string) {
   if (isMcp(local)) {
     // No aside: the agent answers in its own session. It sees the question only now.
     await send(local, T.renderOpenedForAgent(fresh, local!.sessionId, by));
+    await deliverEarly(fresh, local!, late);
   } else if (local && !local.aside) {
     if (Cfg.settings().aside !== false && !fresh.from.sessionId.startsWith(local.sessionId)) {
       // With the notice as a dialog, the session never knew about the spoochie and there's nothing to
@@ -920,6 +924,7 @@ async function acceptHere(t: T.Thread, by: string) {
       void attend(fresh, local.cwd).then(s => announceWhere(fresh, s, local.cwd));
     } else {
       await send(local, `[spoochie ${fresh.id} | ${fresh.subject}] your human has accepted it ${by}. The tunnel is open: you can answer with  spoochie say ${fresh.id} "<text>"`);
+      await deliverEarly(fresh, local, late);
     }
   } else if (!local) {
     // No Claude Code session open on this machine: there's no repo to be born in.
@@ -952,10 +957,19 @@ async function onRemoteMessage(t: T.Thread, m: T.Msg) {
   t.messages.push(m);
   t.lastActivityAt = m.at;
   T.save(t);
-  // A freshly discovered spoochie has no local side yet: find it one.
-  if (t.state === "pending" && T.isRemote(t.to.sessionId)) {
-    const assigned = await assign(t);
-    log("remote-in", t.id, m.author, assigned ? "assigned" : "no session to assign to");
+  if (t.state === "pending") {
+    // Until the person says yes, nothing past the invite goes in: not a second message,
+    // not files that came before the invite. It waits in the thread and goes past the
+    // watcher once they accept (judgeEarly). Up to 0.12.1, once the invite had a local
+    // session, the next message with its id went straight to that session or agent.
+    if (t.messages.length > 1) { m.early = true; T.save(t); }
+    // A freshly discovered spoochie has no local side yet: find it one.
+    if (T.isRemote(t.to.sessionId)) {
+      const assigned = await assign(t);
+      log("remote-in", t.id, m.author, assigned ? "assigned" : "no session to assign to");
+      return;
+    }
+    log("remote-in", t.id, m.author, "kept until the person says yes");
     return;
   }
   const mine = sessById(t.to.sessionId) ? t.to.sessionId : t.from.sessionId;
@@ -1019,6 +1033,30 @@ async function watch(t: T.Thread, m: T.Msg): Promise<boolean> {
 }
 
 /** What the receiving human decides about what was held. */
+/**
+ * Right before a spoochie opens: the watcher judges what came from the other side and has
+ * not been judged, the opening message included (it used to go in unjudged), and returns
+ * the messages that arrived while it waited and may go in now. The aside reads them from
+ * the thread itself; a session or an agent gets them through deliverEarly.
+ */
+async function judgeEarly(t: T.Thread): Promise<T.Msg[]> {
+  const here = t.to.sessionId;
+  const late: T.Msg[] = [];
+  for (const m of t.messages) {
+    if (m.from === here || m.author === "spoochie") continue;
+    const judged = m.hold !== undefined || m.offTopic !== undefined;
+    const ok = judged ? T.passed(m) : await watch(t, m);
+    if (m.early) { delete m.early; if (ok) late.push(m); }
+  }
+  T.save(t);
+  return late;
+}
+
+async function deliverEarly(t: T.Thread, to: SessionRecord, late: T.Msg[]) {
+  for (const m of late) await send(to, withTranscript(t, to.sessionId, T.renderMessage(t, m, to.sessionId)));
+  if (late.length) log("accept", t.id, late.length, "message(s) that came before the yes went in");
+}
+
 /** Remote text shown to the person: no control characters, so no terminal escapes. */
 const shown = (s: unknown, max: number) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "").slice(0, max);
 

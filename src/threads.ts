@@ -50,6 +50,9 @@ export type Msg = {
   hold?: "held" | "released" | "discarded";
   /** Why the watcher held it. */
   danger?: string;
+  /** It arrived while the spoochie was still waiting for the person's yes. It goes in, past
+   *  the watcher, only once they say it (daemon.ts judgeEarly). */
+  early?: boolean;
   /** What the envelope's signature said when it arrived. See signing.ts. */
   signature?: import("./signing.ts").Verdict;
 };
@@ -349,7 +352,7 @@ export function renderOpenedForAgent(t: Thread, forSession: string, by: string):
     ctx ? `context: ${ctx}` : null,
     `from: ${from.cwd}`,
     ``,
-    first ? fence(body(first)) : "",
+    first && passed(first) ? fence(body(first)) : first ? `(Their message is HELD by the watcher: ${first.danger ?? "no reason given"}. You haven't received it. Your human decides:  spoochie release ${t.id}  or  spoochie discard ${t.id})` : "",
     ``,
     RECEIVER_RULES,
     ``,
