@@ -236,42 +236,71 @@ export function pieces(cmd: string): { pieces: Piece[]; problem?: string } {
   return { pieces: out };
 }
 
-/** What may read the output of a command through a pipe: filters that only print. Each
- *  one lists the flags that would make it write, wait forever or read another file. */
-const FILTERS: Record<string, { bad: Record<string, string>; positionals: number }> = {
-  head: { bad: {}, positionals: 0 },
-  tail: { bad: { "-f": "waits forever", "-F": "waits forever", "--follow": "waits forever" }, positionals: 0 },
-  wc: { bad: { "--files0-from": "reads the list of files from a file" }, positionals: 0 },
-  sort: { bad: { "-o": "writes the output to a file", "--output": "writes the output to a file", "-T": "writes temporary files elsewhere", "--temporary-directory": "writes temporary files elsewhere", "--files0-from": "reads the list of files from a file" }, positionals: 0 },
-  uniq: { bad: {}, positionals: 0 },
-  cut: { bad: {}, positionals: 0 },
-  grep: { bad: { "-f": "reads the patterns from a file", "--file": "reads the patterns from a file" }, positionals: 1 },
-};
+/** How a filter's flag behaves: 0 takes no value, 1 takes one (glued, after `=` or as
+ *  the next word), "opt" takes one only after `=`. */
+type Arity = 0 | 1 | "opt";
+type FilterSpec = { short: Record<string, 0 | 1>; long: Record<string, Arity>; pattern?: boolean; numeric?: boolean };
 
-/** Flags of the filters that take their value as the next word. */
-const FILTER_VALUE_FLAGS = new Set(["-n", "-c", "-e", "-m", "-A", "-B", "-C", "-d", "-f", "-k", "-t", "--regexp", "--max-count"]);
+/**
+ * What may read the output of a command through a pipe: filters that only print, each
+ * with every flag it may take. A flag that is not listed does not pass, and none of them
+ * takes a file name. Until 2026-12-02 this was a list of bad flags plus a list of flags
+ * that "take a value", which was wrong for `grep -n` or `uniq -c`: the word after them
+ * counted as their value, so `grep -n . ~/.ssh/id_rsa` printed the key.
+ */
+const FILTERS: Record<string, FilterSpec> = {
+  head: { numeric: true, short: { n: 1, c: 1, q: 0, v: 0 }, long: { "--lines": 1, "--bytes": 1, "--quiet": 0, "--silent": 0, "--verbose": 0 } },
+  tail: { numeric: true, short: { n: 1, c: 1, q: 0, v: 0, r: 0 }, long: { "--lines": 1, "--bytes": 1, "--quiet": 0, "--silent": 0, "--verbose": 0 } },
+  wc: { short: { l: 0, w: 0, c: 0, m: 0, L: 0 }, long: { "--lines": 0, "--words": 0, "--bytes": 0, "--chars": 0, "--max-line-length": 0 } },
+  sort: {
+    short: { r: 0, n: 0, u: 0, f: 0, b: 0, h: 0, V: 0, s: 0, g: 0, M: 0, d: 0, i: 0, R: 0, k: 1, t: 1 },
+    long: { "--reverse": 0, "--numeric-sort": 0, "--unique": 0, "--ignore-case": 0, "--ignore-leading-blanks": 0, "--human-numeric-sort": 0, "--version-sort": 0, "--stable": 0, "--general-numeric-sort": 0, "--month-sort": 0, "--dictionary-order": 0, "--random-sort": 0, "--key": 1, "--field-separator": 1 },
+  },
+  uniq: { short: { c: 0, d: 0, u: 0, i: 0, D: 0, f: 1, s: 1, w: 1 }, long: { "--count": 0, "--repeated": 0, "--unique": 0, "--ignore-case": 0, "--all-repeated": "opt", "--skip-fields": 1, "--skip-chars": 1, "--check-chars": 1 } },
+  cut: { short: { s: 0, n: 0, d: 1, f: 1, c: 1, b: 1 }, long: { "--only-delimited": 0, "--complement": 0, "--delimiter": 1, "--fields": 1, "--characters": 1, "--bytes": 1, "--output-delimiter": 1 } },
+  grep: {
+    pattern: true,
+    short: { i: 0, v: 0, n: 0, c: 0, o: 0, w: 0, x: 0, E: 0, F: 0, G: 0, h: 0, H: 0, q: 0, s: 0, a: 0, l: 0, L: 0, y: 0, e: 1, m: 1, A: 1, B: 1, C: 1 },
+    long: { "--ignore-case": 0, "--invert-match": 0, "--line-number": 0, "--count": 0, "--only-matching": 0, "--word-regexp": 0, "--line-regexp": 0, "--extended-regexp": 0, "--fixed-strings": 0, "--basic-regexp": 0, "--no-filename": 0, "--with-filename": 0, "--quiet": 0, "--silent": 0, "--no-messages": 0, "--text": 0, "--color": "opt", "--colour": "opt", "--regexp": 1, "--max-count": 1, "--after-context": 1, "--before-context": 1, "--context": 1 },
+  },
+};
 
 function judgeFilter(words: string[]): Verdict {
   const [name, ...args] = words;
   const f = FILTERS[name];
   if (!f) return { ok: false, reason: `\`${name}\` after a pipe is not one of the filters that only print (${Object.keys(FILTERS).join(", ")})` };
-  let positionals = 0, patternGiven = false;
+  const unknown = (flag: string): Verdict => ({ ok: false, reason: `\`${name} ${flag}\` is not one this filter takes after a pipe` });
+  let positionals = 0, patternGiven = false, options = true;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    const n = flagName(a);
-    if (a.startsWith("-") && a !== "-") {
-      // Short flags glue together (`tail -nf`, `sort -ro x`): each letter counts.
-      const glued = !n.startsWith("--") && n.length > 2 && !/^-\d+$/.test(n)
-        ? Object.entries(f.bad).find(([k]) => k.length === 2 && n.slice(1).includes(k[1]))?.[1] : undefined;
-      const why = f.bad[n] ?? glued;
-      if (why) return { ok: false, reason: `\`${name} ${n}\` ${why}` };
-      if ((n === "-e" || n === "--regexp") && name === "grep") patternGiven = true;
-      if (FILTER_VALUE_FLAGS.has(n) && !a.includes("=")) i++;
+    if (options && a === "--") { options = false; continue; }
+    if (options && a.startsWith("--")) {
+      const n = flagName(a);
+      const arity = f.long[n];
+      if (arity === undefined) return unknown(n);
+      if (arity === 0 && a.includes("=")) return unknown(a);
+      if (arity === 1 && !a.includes("=")) i++;
+      if (n === "--regexp") patternGiven = true;
       continue;
     }
+    if (options && a.startsWith("-") && a !== "-") {
+      if (f.numeric && /^-\d+$/.test(a)) continue;
+      // Short flags glue together and to their value: `-in`, `-n5`, `-d,`, `-k2`.
+      for (let j = 1; j < a.length; j++) {
+        const arity = f.short[a[j]];
+        if (arity === undefined) return unknown(`-${a[j]}`);
+        if (arity === 1) {
+          if (j === a.length - 1) i++;
+          if (a[j] === "e") patternGiven = true;
+          break;
+        }
+      }
+      continue;
+    }
+    if (a === "-") continue;
     positionals++;
   }
-  const allowed = name === "grep" && !patternGiven ? f.positionals : 0;
+  const allowed = f.pattern && !patternGiven ? 1 : 0;
   if (positionals > allowed) return { ok: false, reason: `\`${name}\` with a file name reads a file, not the output in front of it` };
   return { ok: true };
 }

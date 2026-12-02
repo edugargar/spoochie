@@ -310,3 +310,28 @@ test("a filter does not start a line, and a chain does not smuggle anything in",
   expect(passes("git log |")).toBe(false);
   expect(passes("git log ;; git status")).toBe(false);
 });
+
+test("a filter flag that takes no value does not hide a file name behind it", () => {
+  // Found in the review of 2026-12-01: -n, -c and -d took the next word as their value,
+  // so the file after it counted as nothing and the filter printed it.
+  expect(passes("git log -1 | grep -n . ~/.ssh/id_rsa")).toBe(false);
+  expect(passes("git log -1 | grep -c x /etc/hosts")).toBe(false);
+  expect(passes("git log -1 | sort -n /etc/hosts")).toBe(false);
+  expect(passes("git log -1 | uniq -c /etc/hosts")).toBe(false);
+  expect(passes("git log -1 | uniq -c in -d out")).toBe(false);
+  expect(passes("git log -1 | wc -l /etc/hosts")).toBe(false);
+  expect(passes("git log -1 | grep -r x")).toBe(false);
+  expect(passes("git log -1 | sort --compress-program=/bin/sh -S1k")).toBe(false);
+  expect(passes("git log -1 | sort --compress=sh")).toBe(false);
+  expect(why("git log -1 | sort --compress-program=/bin/sh")).toContain("not one this filter takes");
+  // What a reader does with them still passes.
+  expect(passes("git log | grep -n relay")).toBe(true);
+  expect(passes("git log | grep -in -e relay -e nostr")).toBe(true);
+  expect(passes("git log | grep -A 3 -m5 relay")).toBe(true);
+  expect(passes("git log | head -n 20 | tail -5")).toBe(true);
+  expect(passes("git log | tail -n +3")).toBe(true);
+  expect(passes("git log | sort -k2 -t, -rn | uniq -c")).toBe(true);
+  expect(passes("git log --format=%an | cut -d' ' -f1,2")).toBe(true);
+  expect(passes("git log | wc -lw")).toBe(true);
+});
+
