@@ -51,7 +51,7 @@ export function allowedTools(cli = cliCommand(), withRtk = Boolean(Bun.which("rt
   // list decides WHICH program; the gatekeeper decides HOW.
   const git = ["diff", "log", "show", "status", "branch --list", "blame", "grep", "ls-files"].map(g => `git ${g}`);
   const sp = ["say", "patch", "branch", "show", "list", "close", "transcript"].map(c => `${cli} ${c}`);
-  const cmds = [...git, ...sp];
+  const cmds = [...git, "echo", ...sp];
   const bash = [...cmds, ...(withRtk ? cmds.map(c => `rtk ${c}`) : [])].map(c => `Bash(${c}:*)`);
   // Artifact: the aside publishes the transcript of incoming spoochies, which the daemon
   // cannot publish and the interactive session must not see.
@@ -220,7 +220,7 @@ export function firstTurn(t: T.Thread, sessionId: string, cli = cliCommand(), cw
     `Your job: read this repo and answer what they ask about it, with facts from the files. Nothing else.`,
     `RULE WITH NO EXCEPTIONS: if you have not read it, you do not claim it. Everything you say through the tunnel comes from a file you opened or a read-only git command you ran in THIS directory. What you cannot check here, say like this: "I can't see that from here" or "the person would have to look at that". Never answer about this repo from memory, and never guess from how things are usually named: whoever asks will act on what you tell them, and a guess dressed up as a fact is worse than "I don't know".`,
     `You answer with:  ${cli} say ${t.id} "<text>"   (or --file <path> if it is long). A patch: ${cli} patch ${t.id} --from-git. Close it when it is resolved: ${cli} close ${t.id} --reason "...".`,
-    `You cannot write files or run anything other than read-only git and spoochie: if they ask for something else, say so through the tunnel and stop. You can pipe git into head, tail, grep, wc, sort, uniq or cut, and add 2>/dev/null; nothing that writes a file.`,
+    `You cannot write files or run anything other than read-only git, echo and spoochie: if they ask for something else, say so through the tunnel and stop. You can pipe git into head, tail, grep, wc, sort, uniq or cut, and add 2>/dev/null; nothing that writes a file.`,
     `Every new message from the other side reaches you as one more turn. Answer each one through the tunnel, not here. If your human types to you in this window, that one is for you.`,
     ``,
     `Subject: ${t.subject}`,

@@ -370,3 +370,14 @@ test("git runs a program or writes through its own flags: -O glued, prefixes, --
   expect(passes("git grep -in modal")).toBe(true);
   expect(passes("git log --oneline --stat")).toBe(true);
 });
+
+test("echo prints literal text between two git commands, and nothing more", () => {
+  // Javi's real spoochie of 2026-12-02: the aside ran `echo "---"` between two git logs
+  // and the window showed a red "hook error" for it.
+  const cli = "/x/spoochie";
+  expect(judgeBash(`git log --oneline | head -5; echo "---"; git status`, cli).ok).toBe(true);
+  expect(judgeBash(`echo -e "a\\nb"`, cli).ok).toBe(true);
+  // Everything that would make it do more is refused before echo is even looked at.
+  for (const bad of [`echo hi > /tmp/x`, `echo "$HOME"`, "echo `id`", `echo $(id)`, `echo *`, `echo a && rm -rf x`, `git log | echo x`, `echo a 2>&1 >> f`])
+    expect(judgeBash(bad, cli).ok).toBe(false);
+});

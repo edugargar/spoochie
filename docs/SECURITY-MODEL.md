@@ -129,7 +129,7 @@ What you should know:
   local transcript under `~/.claude/projects/`. That is why nothing secret is allowed
   in there: the invitation holds public keys and ids only.
 - **The side Claude is read-only in practice, not by proof.** Its allowlist is Read,
-  Grep, Glob, read-only git and the spoochie subcommands; Edit, Write and the git
+  Grep, Glob, read-only git, `echo` and the spoochie subcommands; Edit, Write and the git
   commands that change history are denied. `allowedTools` cannot filter arguments, so
   a `PreToolUse` hook (the gatekeeper, `src/gatekeeper.ts`) reads every Bash line before it runs. It
   cuts the line at `|`, `&&`, `||` and `;` outside quotes and judges each command on its own: after a

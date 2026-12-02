@@ -369,8 +369,13 @@ function judgeOne(cmd: string, cli: string, cwd: string): Verdict {
     return judgeSpoochie(p.slice(cliHead.length), cwd);
   }
   if (p[0] === "git") return judgeGit(p.slice(1));
+  // `echo` prints the words in front of it and nothing else: the line was already refused
+  // above for a redirect, a glob or any `$` or backtick, quoted or not. The aside uses it
+  // to separate the output of two git commands, and refusing it put a red "hook error" in
+  // the window for nothing (Javi's real spoochie, 2026-12-02).
+  if (p[0] === "echo") return { ok: true };
 
-  return { ok: false, reason: `\`${p[0]}\` is not something the aside may run (read-only git and spoochie)` };
+  return { ok: false, reason: `\`${p[0]}\` is not something the aside may run (read-only git, echo and spoochie)` };
 }
 
 /** What the hook writes to its standard output. */
