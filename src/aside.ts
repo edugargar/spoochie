@@ -22,6 +22,11 @@ import { fileURLToPath } from "node:url";
 import { ROOT, ensureDirs, cleanEnv, envVar } from "./paths.ts";
 import * as T from "./threads.ts";
 import { register, type SessionRecord } from "./registry.ts";
+import { VERSION } from "./version.ts";
+// The plugin module's own source, so the aside window loads the same one (asidePlugin).
+// Bun embeds it in the compiled binary; to tsc it is a module with no default export.
+// @ts-expect-error a text import, not the module's exports
+import registerModule from "../hooks/register.ts" with { type: "text" };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** Was `aparte` up to 0.10. It is not moved: a copy in there is a git worktree, and
@@ -266,14 +271,43 @@ export function asideMode(): Mode {
 
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
+/** Where the aside window's plugin lives: one per daemon, rewritten on every launch. */
+export const ASIDE_PLUGIN = join(ROOT, "aside-plugin");
+
+/**
+ * A plugin for the aside window that holds only the module (hooks/register.ts), so the
+ * window gets its turns as "Prompt from the spoochie plugin" too.
+ *
+ * Through the inbox socket every turn reached the window under Claude Code's paragraph
+ * about peer sessions and "permission laundering", the close notice included: seen in
+ * the real test of 2026-12-02 (03-answer-spoochie-8c43.png). Measured on Claude Code
+ * 2.1.334 with this window's own flags (`--setting-sources ""`, auto mode): a module in
+ * a `--plugin-dir` loads, and its prompt shows under one grey line.
+ *
+ * Not the installed plugin: its SessionStart hook would register the window a second
+ * time, and it may be another version than this daemon. `bin/spoochie` here runs this
+ * daemon's own executable, like the hooks in `asideSettings`.
+ */
+export function asidePlugin(cli = cliCommand(), dir = ASIDE_PLUGIN): string {
+  mkdirSync(join(dir, ".claude-plugin"), { recursive: true, mode: 0o700 });
+  mkdirSync(join(dir, "hooks"), { recursive: true, mode: 0o700 });
+  mkdirSync(join(dir, "bin"), { recursive: true, mode: 0o700 });
+  writeFileSync(join(dir, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "spoochie", version: VERSION, description: "The aside window's turns, from the spoochie daemon" }, null, 2));
+  writeFileSync(join(dir, "hooks", "hooks.json"), JSON.stringify({ modules: ["./register.ts"] }, null, 2));
+  writeFileSync(join(dir, "hooks", "register.ts"), registerModule as unknown as string);
+  writeFileSync(join(dir, "bin", "spoochie"), `#!/bin/sh\nexec ${cli} "$@"\n`, { mode: 0o700 });
+  chmodSync(join(dir, "bin", "spoochie"), 0o700);
+  return dir;
+}
+
 /** The script the new window runs: it enters the repo and starts claude on its leash.
  *  Absolute paths and the daemon's PATH, because a window opened by AppleScript does
  *  not go through the shell profile and `claude` would not be on its PATH. */
-export function windowScript(t: T.Thread, cwd: string, sessionId: string): string {
+export function windowScript(t: T.Thread, cwd: string, sessionId: string, plugin = ASIDE_PLUGIN): string {
   const claude = Bun.which("claude") ?? "claude";
-  // No `--plugin-dir`: the hook that registers the window comes in `asideSettings`, with
-  // the daemon's own executable, so it is always the same version as the daemon. Lending
-  // the plugin as well would register the window twice.
+  // The hook that registers the window comes in `asideSettings`, with the daemon's own
+  // executable, so it is always the same version as the daemon. The `--plugin-dir` is
+  // `asidePlugin`: the module alone, so nothing registers the window twice.
   return [
     `#!/bin/sh`,
     `# spoochie ${t.id}: ${t.subject.replace(/\n/g, " ")}`,
@@ -290,7 +324,7 @@ export function windowScript(t: T.Thread, cwd: string, sessionId: string): strin
     `printf '\\033]0;spoochie ${t.id}\\007'`,
     `echo ${sq(`spoochie ${t.id} · ${t.subject}`)}`,
     `echo ${sq(`Aside Claude: read-only + spoochie say. You can type to it here. Closing the window closes the spoochie.`)}`,
-    `exec ${sq(claude)} ${asideFlags(t.id).map(sq).join(" ")}`,
+    `exec ${sq(claude)} ${[...asideFlags(t.id), "--plugin-dir", plugin].map(sq).join(" ")}`,
     ``,
   ].join("\n");
 }
@@ -330,7 +364,7 @@ export function launch(t: T.Thread, cwd: string, how: Mode = asideMode()): Aside
 
   if (how === "window") {
     const script = join(ASIDE_DIR, `${t.id}.command`);
-    writeFileSync(script, windowScript(t, cwd, base.sessionId), { mode: 0o700 });
+    writeFileSync(script, windowScript(t, cwd, base.sessionId, asidePlugin()), { mode: 0o700 });
     chmodSync(script, 0o700);
     const sess: SessionRecord = { ...base, socket: PENDING_SOCKET, token: "", pid: process.pid };
     register(sess);

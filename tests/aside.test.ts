@@ -182,9 +182,12 @@ test("the aside runs none of the person's own hooks, only spoochie's", async () 
   expect(s.hooks.SessionEnd[0].hooks[0].command).toBe("/x/spoochie unregister");
   for (const [event, list] of Object.entries(s.hooks) as [string, any[]][])
     for (const m of list) for (const h of m.hooks) expect(`${event}: ${h.command}`).toStartWith(`${event}: /x/spoochie `);
-  // The window gets the same words, and no --plugin-dir that would register it twice.
+  // The window gets the same words. Its only --plugin-dir is the daemon's own, which
+  // holds the module and no hook that would register it twice (aside-listen.test.ts).
+  const { ASIDE_PLUGIN } = await import("../src/aside.ts");
   const t: any = { id: "v1", subject: "s", messages: [] };
   const script = windowScript(t, "/tmp", "s1");
   expect(script).toContain("'--setting-sources' ''");
-  expect(script).not.toContain("--plugin-dir");
+  expect(script.match(/--plugin-dir/g)).toEqual(["--plugin-dir"]);
+  expect(script).toContain(`'--plugin-dir' '${ASIDE_PLUGIN}'`);
 });

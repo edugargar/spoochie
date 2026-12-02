@@ -109,8 +109,8 @@ const isMcp = (s: SessionRecord | undefined) => s?.kind === "mcp";
  * module submits each one with `$.prompt.submit`, so it reaches Claude under one line,
  * "The spoochie plugin sent a message", and is never held.
  *
- * The inbox socket stays as the fallback: a Claude Code without plugin modules, an aside
- * window (launched without the plugin) or a listener that died. Measured on 2.1.333:
+ * The inbox socket stays as the fallback: a Claude Code without plugin modules or a
+ * listener that died. An aside window listens too, through the module in `asidePlugin`. Measured on 2.1.333:
  * through the socket every turn came wrapped in Claude Code's paragraph about peer
  * sessions, and a session in bypass mode held it for a click ("the sender did not attest
  * its permission mode"). spoochie does not claim a permission mode it does not have.
@@ -122,6 +122,17 @@ const LISTEN_MS = 25_000;
 const LISTEN_STALE_MS = 10_000;
 const isListening = (sessionId: string) =>
   (inListen.get(sessionId) ?? 0) > 0 || Date.now() - (listening.get(sessionId) ?? 0) < LISTEN_STALE_MS;
+
+/** How long a new aside window gets to start listening before its first turn goes to the socket. */
+const LISTENER_GRACE_MS = 6000;
+async function waitListener(sessionId: string, ms: number): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (!isListening(sessionId)) {
+    if (Date.now() >= end) return false;
+    await new Promise(r => setTimeout(r, 200));
+  }
+  return true;
+}
 
 /** Turns left in a dead listener's mailbox go through the socket, so none is lost. */
 async function sweepListeners() {
@@ -257,8 +268,12 @@ async function attendNow(t: T.Thread, cwd: string): Promise<SessionRecord | null
   }
   ap.sess = rec;
   ap.ready = true;
-  await deliver(rec, first);
-  for (const x of ap.queue.splice(0)) await deliver(rec, x);
+  // The window's module starts listening right after its SessionStart hook registers it.
+  // Waiting for it keeps the first turn, the longest one, out of the socket's wrapping. A
+  // Claude Code without plugin modules never listens and gets it after the wait.
+  await waitListener(rec.sessionId, LISTENER_GRACE_MS);
+  await send(rec, first);
+  for (const x of ap.queue.splice(0)) await send(rec, x);
   log("aside", t.id, "handled in a new window, pid", rec.pid, "in", cwd);
   return rec;
 }
@@ -314,7 +329,8 @@ async function handle(req: Req): Promise<any> {
      *  new id and registers it again, and the module does not start over. */
     case "listen": {
       const pid = Number(req.pid);
-      const me = liveSessions().filter(s => s.pid === pid && !isMcp(s) && !s.aside).sort((a, b) => b.startedAt - a.startedAt)[0];
+      // An aside window counts once its own record is in; the provisional one carries the daemon's pid.
+      const me = liveSessions().filter(s => s.pid === pid && !isMcp(s) && s.socket !== Ap.PENDING_SOCKET).sort((a, b) => b.startedAt - a.startedAt)[0];
       if (!me) return { ok: true, turns: [], registered: false };
       const id = me.sessionId;
       listening.set(id, Date.now());

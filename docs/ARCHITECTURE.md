@@ -56,8 +56,10 @@ line per turn; the module submits each with `$.prompt.submit`. Claude reads it u
 line, "The spoochie plugin sent a message", and nothing holds it. While a listener polls,
 the daemon puts that session's turns in its mailbox; when no poll has come for 10 s it
 goes back to the socket and hands over what was left waiting. A Claude Code without
-plugin modules never polls, so it gets the socket as before. Aside windows are launched
-without the plugin and also get the socket.
+plugin modules never polls, so it gets the socket as before. An aside window is launched
+with `--plugin-dir ~/.claude/spoochie/aside-plugin`, a plugin the daemon writes that holds
+only that module, so it listens too and its turns, the first one included, arrive the
+same way.
 
 ```mermaid
 flowchart LR

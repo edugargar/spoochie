@@ -1,12 +1,17 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { until } from "./wait.ts";
 
-// Imported by URL: the module's types come from Claude Code ("claude-code"), which this
-// repo does not install, and a static import would put it under tsc.
-const { register } = await import(String(new URL("../hooks/register.ts", import.meta.url)));
+// Imported from a copy, by path. Not statically: the module's types come from Claude Code
+// ("claude-code"), and a static import would put it under tsc. Not the file itself: in
+// one `bun test` process aside.ts imports it as text first, Bun caches the file once,
+// and this import got the string, with no `register` (a query string does not separate
+// them in Bun 1.3.13).
+const copy = join(mkdtempSync(join(tmpdir(), "sp-regmod-")), "register.ts");
+copyFileSync(join(import.meta.dir, "..", "hooks", "register.ts"), copy);
+const { register } = await import(copy);
 
 /**
  * Runs hooks/register.ts itself with a stand-in for Claude Code's `$`. Found in the review
