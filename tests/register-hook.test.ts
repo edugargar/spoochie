@@ -1,0 +1,65 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { register } from "../hooks/register.ts";
+
+/**
+ * Runs hooks/register.ts itself with a stand-in for Claude Code's `$`. Found in the review
+ * of 2026-12-01: the only test read the module as text, so a broken loop or a renamed
+ * field in the hook would pass every check and leave each session without its turns.
+ */
+function plugin(stdout: string) {
+  const root = mkdtempSync(join(tmpdir(), "sp-reg-"));
+  mkdirSync(join(root, "bin"));
+  writeFileSync(join(root, "bin", "spoochie"), `[ "$1" = listen ] || exit 9\nprintf '%s' '${stdout}'\n`);
+  return root;
+}
+
+function start(root: string, interactive: boolean) {
+  const submitted: string[] = [], spawned: string[][] = [];
+  let sleeps = 0;
+  const $ = {
+    plugin: { root },
+    process: {
+      hookEnv: async () => ({ PATH: process.env.PATH ?? "" }),
+      async *spawn({ argv, env }: { argv: string[]; env: Record<string, string> }) {
+        spawned.push(argv);
+        const p = Bun.spawn(argv, { env, stdout: "pipe" });
+        // In two pieces, the second cutting a line in half, as a pipe can deliver it.
+        const all = await new Response(p.stdout).text();
+        const cut = Math.floor(all.length / 2);
+        yield { stream: "stderr", text: "noise\n" };
+        yield { stream: "stdout", text: all.slice(0, cut) };
+        yield { stream: "stdout", text: all.slice(cut) };
+      },
+    },
+    prompt: { submit: async ({ text }: { text: string }) => { submitted.push(text); } },
+    ui: { log: () => {} },
+    // After the first run of listen ends, the loop waits here for good.
+    clock: { sleep: () => { sleeps++; return new Promise<void>(() => {}); } },
+  };
+  let handler: any;
+  register(((event: string, fn: any) => { if (event === "session.start") handler = fn; }) as any);
+  const e = { isInteractive: interactive };
+  const result = handler($, e, async () => "started");
+  return { result, submitted, spawned, sleeps: () => sleeps };
+}
+
+test("the plugin module submits each turn spoochie listen prints, and nothing else", async () => {
+  const lines = [JSON.stringify({ text: "[spoochie a1] first" }), "not json", JSON.stringify({ text: "  " }), JSON.stringify({ other: 1 }), JSON.stringify({ text: "[spoochie a1] second" })].join("\n") + "\n";
+  const run = start(plugin(lines), true);
+  expect(await run.result).toBe("started");
+  const until = Date.now() + 5000;
+  while (run.sleeps() === 0 && Date.now() < until) await Bun.sleep(20);
+  expect(run.spawned).toEqual([["sh", expect.stringContaining("/bin/spoochie"), "listen"]]);
+  expect(run.submitted).toEqual(["[spoochie a1] first", "[spoochie a1] second"]);
+  expect(run.sleeps()).toBe(1);
+});
+
+test("a -p run (the aside) does not start listening", async () => {
+  const run = start(plugin(""), false);
+  expect(await run.result).toBe("started");
+  await Bun.sleep(100);
+  expect(run.spawned).toEqual([]);
+});
