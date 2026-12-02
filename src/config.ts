@@ -212,6 +212,8 @@ export function fromKeychain(c: Config): string[] {
     const v = L.read(L.ACCOUNTS[account]);
     if (v) { put(v); L.remove(L.ACCOUNTS[account]); restored.push(account); }
   }
+  // The next save writes them in the clear on purpose: see mask.
+  if (restored.length) leavingKeychain = true;
   return restored;
 }
 
@@ -298,7 +300,8 @@ export function save(c: Config) {
   withLock(() => {
     const onDisk = existsSync(FILE) ? readFileSync(FILE, "utf8") : null;
     if (onDisk !== null && onDisk !== lastRead) keepOthersChanges(c, onDisk);
-    const text = JSON.stringify(mask(c), null, 2);
+    const text = JSON.stringify(mask(c, onDisk), null, 2);
+    leavingKeychain = false;
     // The backup of the previous one first, then the new one in one piece (`writeAtomic`).
     // The three keys and the contacts are in here: if something goes wrong, we want to be
     // able to go back, not just avoid ending up half written.
@@ -353,13 +356,22 @@ export function forgetBroken() { broken = false; }
  * again, and the keychain was just decoration. It is decided by asking the keychain, not
  * by remembering a state: if there is a key for that account there, the file gets the marker.
  */
-export function mask(c: Config): Config {
+export function mask(c: Config, onDisk: string | null = null): Config {
   if (!L.available()) return c;
   const copy: Config = JSON.parse(JSON.stringify(c));
-  if (copy.keys?.priv && L.read(L.ACCOUNTS.signing)) copy.keys.priv = L.MARKER;
-  if (copy.nostr?.sk && L.read(L.ACCOUNTS.nostr)) copy.nostr.sk = L.MARKER;
+  // A secret the file already keeps in the keychain stays there, even if the keychain does
+  // not answer right now (locked mid-session): up to 0.12.1 a failed read here wrote the
+  // key in the clear. Only `spoochie keychain off` takes it out, and says so.
+  let disk: any = null;
+  try { disk = onDisk ? fromOlderConfig(JSON.parse(onDisk)) : null; } catch {}
+  const kept = (v: unknown) => !leavingKeychain && (v === L.MARKER || v === L.OLD_MARKER);
+  if (copy.keys?.priv && (kept(disk?.keys?.priv) || L.read(L.ACCOUNTS.signing))) copy.keys.priv = L.MARKER;
+  if (copy.nostr?.sk && (kept(disk?.nostr?.sk) || L.read(L.ACCOUNTS.nostr))) copy.nostr.sk = L.MARKER;
   return copy;
 }
+
+/** Set by fromKeychain, for the one save that writes the secrets back into the file. */
+let leavingKeychain = false;
 
 /**
  * Records that someone was heard from. Called on receiving an envelope from them, over
