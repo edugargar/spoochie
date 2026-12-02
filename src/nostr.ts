@@ -70,6 +70,16 @@ export function pkOf(npubOrHex: string): string | null {
 }
 /** The relays assumed for someone whose own are unknown: the organization's, if its
  *  policy sets them, or the seven public ones. */
+/**
+ * What a relay answered, as text a person or a Claude may read: one line, no control
+ * characters, no quotes to close, 80 characters. A relay is chosen by whoever names it
+ * (a contact, an envelope), and its refusal reason ends up in the sending session, so it
+ * must read as a relay's words, not as a line of spoochie's.
+ */
+export function relaySaid(e: unknown): string {
+  return String(e instanceof Error ? e.message : e).replace(/[\u0000-\u001f\u007f-\u009f"`]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+}
+
 export const fallbackRelays = (): string[] => policy().relays ?? DEFAULT_RELAYS;
 /** Where I read and publish. An organization's relays win over the person's own choice. */
 export const myRelays = (c: Cfg.Config): string[] => policy().relays ?? (c.nostr?.relays?.length ? c.nostr.relays : DEFAULT_RELAYS);
@@ -637,7 +647,7 @@ export class NostrBridge {
     const said: string[] = [];
     const all = this.pool.publish(targets, wrap).map((p, i) => p.then(
       () => { if (counts.has(targets[i])) delivered = true; },
-      e => { said.push(`${new URL(targets[i]).host}: ${String(e instanceof Error ? e.message : e).slice(0, 80)}`); },
+      e => { said.push(`${new URL(targets[i]).host}: ${relaySaid(e)}`); },
     ));
     Promise.all(all).then(() => { if (said.length) this.cb.log("nostr", "publish", wrap.id.slice(0, 12), `${targets.length - said.length}/${targets.length} relays took it;`, said.join(" | ")); });
     const timeout = new Promise(r => setTimeout(r, this.publishWaitMs).unref?.());
