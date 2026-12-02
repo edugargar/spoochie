@@ -1269,7 +1269,6 @@ async function tick() {
     if (due === null) continue;
     if (now > due) {
       await closeThread(t, t.state === "pending" ? "expired, not accepted within 4h" : `${T.SILENCE_TTL_MS / 60_000} min of silence`);
-      continue;
     }
   }
   // What a contact left in the spool of a thread that never existed: the chunks can

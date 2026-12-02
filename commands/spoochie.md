@@ -36,7 +36,9 @@ $ARGUMENTS
 6. **After opening, end your turn.** The answer reaches you on its own as a new turn.
    Do not wait for it with `spoochie show`, sleep, loops or Monitor: while a command of
    yours is running, the turn cannot come in and the other person waits for nothing.
-7. **Close** it once it is resolved: `spoochie close <id> --reason "..."`.
+7. **Do not close it when the answer arrives.** A follow-up goes into the same spoochie,
+   and it closes on its own after 4 min with no messages. Close it only when your user
+   says they are done: `spoochie close <id> --reason "..."`.
 
 ## Bringing someone in
 

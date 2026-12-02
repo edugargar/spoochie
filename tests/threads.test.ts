@@ -470,3 +470,21 @@ test("no rule line stops in the middle of a sentence, so the terminal wraps it w
   // The last line is the command to reply, not a sentence.
   for (const line of after.filter(l => !l.startsWith("Reply:"))) expect(line).toMatch(/[.:"]$/);
 });
+
+test("no turn tells a Claude to close after the answer: the tunnel stays for a follow-up", async () => {
+  // Javi's real spoochie of 2026-12-02: both Claudes closed right after the first answer,
+  // because every turn offered "Close: spoochie close <id>" and the aside was told to close
+  // once resolved. The next question opened a new spoochie and a new aside Claude.
+  const { firstTurn } = await import("../src/aside.ts");
+  const t = thread({ state: "open" });
+  const m: T.Msg = { at: 1, from: "A", author: "claude", kind: "text", text: "MAX_RETRIES is 4" };
+  const m2: T.Msg = { at: 2, from: "A", author: "claude", kind: "text", text: "and the backoff is 2 s" };
+  t.messages.push(m, m2);
+  for (const out of [T.renderMessage(t, m, "B"), T.renderMessage(t, m2, "B"), T.renderAccepted(t, "A")]) {
+    expect(out).not.toContain("Close:");
+    expect(out).toContain("4 min");
+  }
+  const first = firstTurn(t, "B", "/x/spoochie", "/repo");
+  expect(first).toContain("Do not close it after answering");
+  expect(first).not.toContain("Close it when it is resolved");
+});
