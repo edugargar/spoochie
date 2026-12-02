@@ -58,19 +58,26 @@ What no longer holds:
 
 The agent answers with whatever permissions its person gave it. The notice says so in
 place of "A read-only Claude answers", so the yes is given knowing it. The agent has no
-tool to accept. `spoochie accept` outside Claude Code asks through a system window, or
-for the id typed again without a desktop. Tested in `tests/mcp-sessions.test.ts`,
+tool to accept. `spoochie accept` outside Claude Code makes the daemon ask through a
+system window, or for the id typed again without a desktop. Tested in `tests/mcp-sessions.test.ts`,
 `tests/accept-terminal.test.ts` and `tests/notice-agent.test.ts`.
 
 With an MCP agent, whether it asks or answers, three more things are different:
 
 - **The watcher may be another program.** Without `claude`, `guardianCommand` names one.
   If it is not set, or gives no usable answer, every message is held. Nothing fails open.
-- **Releasing and accepting take the person.** The agent has no tool for either, and
-  `spoochie release` or `accept` outside Claude Code asks through a system window whose default button keeps
-  the message held. Without a desktop it asks for the id typed again in a terminal. That
-  is weaker: an agent that drives a pseudo-terminal can type it. On such a machine, the
-  agent's own sandbox and approval settings are what stop it from running the command.
+- **Releasing and accepting take the person.** The agent has no tool for either. A
+  `spoochie release` or `accept` for an agent, from any shell, makes the daemon open a
+  system window whose default button keeps the message held. The daemon opens it, not
+  the CLI: the CLI runs in the agent's shell, and up to 0.12.1 the agent could point
+  `SPOOCHIE_NOTICE` at a program that pressed the button for it. Without a desktop the
+  daemon has no window and takes the id typed again in a terminal. That is weaker: an
+  agent that drives a pseudo-terminal can type it.
+- **An agent with a shell as your user is your user.** It can stop the daemon and start
+  one with its own environment, edit `config.json`, or read your keys. spoochie's checks
+  stop an agent that uses spoochie as designed; they do not contain one that sets out to
+  get around your machine. That is the agent's own sandbox and approval settings' job,
+  and it is why answering through the read-only Claude is the default.
 - **What the agent does with an answer is up to that agent.** spoochie fences the
   remote text and tells the agent to read it as information. It cannot enforce that
   outside Claude Code.

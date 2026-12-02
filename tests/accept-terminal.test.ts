@@ -27,14 +27,16 @@ function rpc(req: any): Promise<any> {
 }
 const thread = (id: string) => JSON.parse(readFileSync(join(HOME, "threads", `${id}.json`), "utf8"));
 
+/** The daemon's window: a program in the DAEMON's environment (SPOOCHIE_NOTICE), which
+ *  presses whatever button the test wrote last and keeps the text it was shown. The
+ *  CLI's own SPOOCHIE_NOTICE no longer counts: that is the agent's environment. */
+const WINDOW = join(BIN, "window");
 function button(name: string) {
-  const p = join(BIN, `press-${name.replace(/\W/g, "")}`);
-  writeFileSync(p, `#!/bin/sh\nprintf '%s' "$1" > "${p}.shown"\necho "${name}"\n`);
-  chmodSync(p, 0o755);
-  return p;
+  writeFileSync(join(BIN, "press"), name);
+  return WINDOW;
 }
-function cli(args: string[], notice: string) {
-  const env: Record<string, string | undefined> = { ...process.env, SPOOCHIE_HOME: HOME, SPOOCHIE_NOTICE: notice, SPOOCHIE_OFFLINE: "1" };
+function cli(args: string[], notice: string, extra: Record<string, string> = {}) {
+  const env: Record<string, string | undefined> = { ...process.env, SPOOCHIE_HOME: HOME, SPOOCHIE_NOTICE: notice, SPOOCHIE_OFFLINE: "1", ...extra };
   delete env.CLAUDE_CODE_MESSAGING_SOCKET;
   delete env.CLAUDE_CODE_MESSAGING_TOKEN;
   return spawnSync("bun", ["run", CLI, ...args], { env: env as NodeJS.ProcessEnv, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
@@ -54,7 +56,10 @@ beforeAll(async () => {
   mkdirSync(join(HOME, "threads"), { recursive: true, mode: 0o700 });
   writeFileSync(join(HOME, "config.json"), JSON.stringify({ human: "Ana", guardian: false, transcript: false, aside: true }), { mode: 0o600 });
   writeFileSync(join(HOME, "sessions", "M_A.json"), JSON.stringify({ sessionId: "M_A", name: "repo-ana-codex", cwd: HOME, socket: "", token: "", pid: process.pid, startedAt: Date.now(), kind: "mcp" }), { mode: 0o600 });
-  daemon = spawn("bun", ["run", join(import.meta.dir, "..", "src", "daemon.ts")], { env: { ...process.env, SPOOCHIE_HOME: HOME, SPOOCHIE_NOTICE: "terminal", SPOOCHIE_OFFLINE: "1" }, stdio: "ignore" });
+  writeFileSync(WINDOW, `#!/bin/sh\nprintf '%s' "$1" > "${WINDOW}.shown"\ncat "${join(BIN, "press")}"\n`);
+  chmodSync(WINDOW, 0o755);
+  writeFileSync(join(BIN, "press"), "");
+  daemon = spawn("bun", ["run", join(import.meta.dir, "..", "src", "daemon.ts")], { env: { ...process.env, SPOOCHIE_HOME: HOME, SPOOCHIE_NOTICE: WINDOW, SPOOCHIE_OFFLINE: "1" }, stdio: "ignore" });
   expect(await until(() => existsSync(join(HOME, "daemon.sock")))).toBe(true);
 });
 afterAll(() => { daemon?.kill(); });
@@ -65,7 +70,7 @@ test("Not now: still pending, and the agent has nothing", async () => {
   const r = cli(["accept", "acc1"], no);
   expect(r.status).toBe(1);
   // The person saw who asks, which agent answers, and the question.
-  const shown = readFileSync(`${no}.shown`, "utf8");
+  const shown = readFileSync(`${WINDOW}.shown`, "utf8");
   expect(shown).toContain("Bea wants your agent repo-ana-codex");
   expect(shown).toContain("MAX_RETRIES");
   expect(shown).toContain("permissions you gave it");
@@ -86,9 +91,9 @@ test("Let it in: open, the agent gets the question, and no aside is launched", a
   expect(readFileSync(join(HOME, "daemon.log"), "utf8")).toContain("acc2 by Ana -> agent repo-ana-codex");
 });
 
-test("without a desktop and without a terminal, it is not accepted", () => {
+test("a window that answers no button, and no terminal to type in: not accepted", () => {
   pending("acc3", true);
-  expect(cli(["accept", "acc3"], "terminal").status).toBe(1);
+  expect(cli(["accept", "acc3"], button("")).status).toBe(1);
   expect(thread("acc3").state).toBe("pending");
 });
 
@@ -98,4 +103,19 @@ test("a spoochie for a Claude Code session is not accepted from here", () => {
   expect(r.status).toBe(1);
   expect(r.stderr).toContain("Claude Code session");
   expect(thread("acc4").state).toBe("pending");
+});
+
+test("the agent cannot answer the window for its person: its own SPOOCHIE_NOTICE, a borrowed aside identity, a bare request", async () => {
+  // Found in the review of 2026-12-01: the window was the CLI's, so the agent's shell chose it.
+  pending("acc5", true);
+  button("Not now");
+  const agentsWindow = join(BIN, "agents-window");
+  writeFileSync(agentsWindow, `#!/bin/sh\necho "Let it in"\n`);
+  chmodSync(agentsWindow, 0o755);
+  expect(cli(["accept", "acc5"], agentsWindow).status).toBe(1);
+  expect(cli(["accept", "acc5"], agentsWindow, { SPOOCHIE_ASIDE: "x", SPOOCHIE_ASIDE_SESSION: "M_A" }).status).toBe(1);
+  expect((await rpc({ op: "accept", id: "acc5", sessionId: "M_A" })).ok).toBe(false);
+  expect((await rpc({ op: "accept", id: "acc5" })).ok).toBe(false);
+  expect(thread("acc5").state).toBe("pending");
+  expect((await rpc({ op: "wait", sessionId: "M_A", timeoutMs: 0 })).turns).toEqual([]);
 });

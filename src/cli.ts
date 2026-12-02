@@ -22,6 +22,22 @@ import { TRANSCRIPTS_DIR } from "./transcript.ts";
  */
 const HOW_TO_WAIT = "Now end your turn. The answer will reach you on its own, as a new turn, as soon as the other person replies. Do not wait for it with `spoochie show`, sleep or loops: while a command of yours is running, it cannot come in.";
 
+/** Text from the other machine, for a terminal: no control characters, so no escapes. */
+const plain = (s: unknown) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
+
+/**
+ * The id typed again, only when the daemon has no window to ask in. With a desktop the
+ * daemon shows the window itself and this returns null without asking anything.
+ */
+async function typedAgain(id: string, prompt: string): Promise<string | null> {
+  const m = await rpc({ op: "confirm-mode" }).catch(() => null);
+  if (m?.mode !== "terminal" || !process.stdin.isTTY) return null;
+  process.stdout.write(prompt);
+  const a = await new Promise<string>(r => process.stdin.once("data", d => r(d.toString().trim())));
+  process.stdin.pause();
+  return a === id ? a : null;
+}
+
 /** Who I am: the session whose inbox socket is the one exported to me. */
 function whoAmI(): SessionRecord {
   // Inside an aside Claude the CLI knows itself by the spoochie it handles: the daemon
@@ -739,28 +755,21 @@ async function main() {
     case "accept": {
       let sessionId: string | undefined;
       try { sessionId = whoAmI().sessionId; } catch (e) { if (cmd === "take") throw e; }
+      let typed: string | null = null;
       if (!sessionId) {
         // Outside Claude Code: the person of an agent connected through spoochie mcp. The
-        // agent can run this command too, so the yes comes through a window the person
-        // clicks, or the id typed again (dialog.ts confirmByPerson).
+        // agent can run this command too, so the daemon asks the person in a window of its
+        // own; without a desktop, the id typed again here is all there is.
         const g = await rpc({ op: "get", id: rest[0] });
         if (!g?.ok) out(g);
         const t = g.thread;
         if (!t.to?.agent) { console.error(`spoochie: ${t.id} is for a Claude Code session: accept it on the notice or in that session.`); process.exit(1); }
         const from = isRemote(t.from.sessionId) ? t.from : t.to;
-        const text = `${from.human ?? from.name} wants your agent ${t.to.name} to answer "${t.subject}".\n\n“${String(t.messages?.[0]?.text ?? "").slice(0, 400)}”\n\nYour agent answers in its own session, with the permissions you gave it.`;
-        const { confirmByPerson, AGENT_ACCEPT_BUTTONS } = await import("./dialog.ts");
-        const typed = async () => {
-          if (!process.stdin.isTTY) return null;
-          process.stdout.write(`${text}\nType the id again to let it in: `);
-          const a = await new Promise<string>(r => process.stdin.once("data", d => r(d.toString().trim())));
-          process.stdin.pause();
-          return a;
-        };
-        if (!await confirmByPerson(text, typed, t.id, AGENT_ACCEPT_BUTTONS)) { console.error("spoochie: not accepted. Run this yourself to let it in."); process.exit(1); }
-        sessionId = t.to.sessionId;
+        typed = await typedAgain(t.id, `${plain(from.human ?? from.name)} wants your agent ${t.to.name} to answer "${plain(t.subject)}".\n\n"${plain(t.messages?.[0]?.text).slice(0, 400)}"\n\nType the id again to let it in: `);
       }
-      const r = await rpc({ op: cmd, sessionId, id: rest[0], by: Cfg.load().human, here: has(rest, "here", "aqui") });
+      // A person deciding in a window takes time: up to ten minutes.
+      const r = await rpc({ op: cmd, sessionId, id: rest[0], by: Cfg.load().human, here: has(rest, "here", "aqui"), typed }, 600_000);
+      if (r?.declined) { console.error("spoochie: not accepted. Run this yourself to let it in."); process.exit(1); }
       out(r);
       // `aparte` and `ventana` are what a daemon one version older answers with.
       const aside = r?.aside ?? r?.aparte, inWindow = r?.window ?? r?.ventana;
@@ -816,9 +825,10 @@ async function main() {
       // person of an agent that is not Claude Code (spoochie mcp), in a plain terminal.
       let sessionId: string | undefined;
       try { sessionId = whoAmI().sessionId; } catch {}
+      let typed: string | null = null;
       if (!sessionId && cmd === "release") {
         // That agent can run shell commands too, and the message was held from it. So the
-        // yes comes from the person, through a system window (dialog.ts confirmRelease).
+        // daemon asks the person in a window of its own (daemon.ts personSays).
         // Discarding takes nothing: the worst it does is lose a message.
         const g = await rpc({ op: "get", id: rest[0] });
         if (!g?.ok) out(g);
@@ -826,18 +836,11 @@ async function main() {
         const held = (t.messages ?? []).filter((m: any) => m.hold === "held");
         if (!held.length) { console.log(`spoochie: nothing is held in ${t.id}`); break; }
         const peer = isRemote(t.from.sessionId) ? t.from : t.to;
-        const text = `Release ${held.length} message(s) from ${peer.human ?? peer.name} in "${t.subject}"?\n\nThe watcher held it: ${held.map((m: any) => m.danger ?? "no reason given").join("; ")}\n\nReleasing hands it to your agent as it is.`;
-        const { confirmRelease } = await import("./dialog.ts");
-        const typed = async () => {
-          if (!process.stdin.isTTY) return null;
-          process.stdout.write(`${text}\nType the id again to release: `);
-          const a = await new Promise<string>(r => process.stdin.once("data", d => r(d.toString().trim())));
-          process.stdin.pause();
-          return a;
-        };
-        if (!await confirmRelease(text, typed, t.id)) { console.error("spoochie: not released. It stays held; run this yourself to release it."); process.exit(1); }
+        typed = await typedAgain(t.id, `Release ${held.length} message(s) from ${plain(peer.human ?? peer.name)} in "${plain(t.subject)}"?\n\nThe watcher held it: ${held.map((m: any) => plain(m.danger ?? "no reason given")).join("; ")}\n\nType the id again to release: `);
       }
-      out(await rpc({ op: cmd, sessionId, id: rest[0] }));
+      const r = await rpc({ op: cmd, sessionId, id: rest[0], typed }, 600_000);
+      if (r?.declined) { console.error("spoochie: not released. It stays held; run this yourself to release it."); process.exit(1); }
+      out(r);
       break;
     }
     case "close": {

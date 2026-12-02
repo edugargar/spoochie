@@ -207,23 +207,9 @@ export function notify(title: string, text: string): boolean {
 }
 
 
+/** The buttons of the window that releases what the watcher held (daemon.ts personSays).
+ *  "Keep it held" is the default, so hammering Return never releases anything. */
 export const RELEASE_BUTTONS = { keep: "Keep it held", release: "Release" };
-
-/**
- * The person's yes to releasing what the watcher held, outside any Claude Code session:
- * the asking side of an agent that is not Claude Code (spoochie mcp).
- *
- * That agent can run shell commands, so `spoochie release` typed into its shell must not
- * be enough. On a desktop it is a system window, the same bar as letting a spoochie in.
- * "Keep it held" is the default button, so hammering Return never releases anything.
- * Without a desktop it is the terminal: the id typed again. An agent that drives a
- * pseudo-terminal can pass that one, and docs/SECURITY-MODEL.md says so.
- *
- * SPOOCHIE_NOTICE set to a program (the tests) gets the text and answers with a button name.
- */
-export function confirmRelease(text: string, typed: () => Promise<string | null>, id: string): Promise<boolean> {
-  return confirmByPerson(text, typed, id, { no: RELEASE_BUTTONS.keep, yes: RELEASE_BUTTONS.release });
-}
 
 export const AGENT_ACCEPT_BUTTONS = { no: "Not now", yes: "Let it in" };
 
@@ -231,7 +217,8 @@ export const AGENT_ACCEPT_BUTTONS = { no: "Not now", yes: "Let it in" };
  * A yes that has to come from the person, not from the agent sitting in the same
  * terminal: a system window on a desktop, with "no" as the default button, or the id
  * typed again without one. Releasing what the watcher held and letting a spoochie in to
- * an agent both go through here.
+ * an agent both go through here, always from the daemon: SPOOCHIE_NOTICE is read from
+ * the daemon's environment, not from the agent's shell.
  */
 export async function confirmByPerson(text: string, typed: () => Promise<string | null>, id: string, labels: { no: string; yes: string }): Promise<boolean> {
   const custom = envVar("SPOOCHIE_NOTICE", "SPOOCHIE_AVISO");

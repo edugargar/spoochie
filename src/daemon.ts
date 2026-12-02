@@ -429,11 +429,22 @@ async function handle(req: Req): Promise<any> {
      *  What makes it real is Claude Code's own permission system:
      *  `spoochie accept` must not be in the allowlist, so running it brings up
      *  the permission dialog and the person is the one who approves it. */
+    case "confirm-mode":
+      return { ok: true, mode: Dlg.noticeMode() };
+
     case "accept": {
       const t = T.load(req.id);
       if (!t) return { ok: false, error: `spoochie ${req.id} doesn't exist` };
       if (t.state === "closed") return { ok: false, error: `spoochie ${req.id} is closed (${t.closeReason})` };
       if (t.state === "open") return { ok: true, id: t.id, already: true };
+      // An agent connected through spoochie mcp never accepts for itself: its person does,
+      // in a window this daemon opens. Whatever the request says about who sends it, the
+      // agent could have written it.
+      if (isMcp(sessById(t.to.sessionId))) {
+        if (req.sessionId && req.sessionId !== t.to.sessionId) return { ok: false, error: "only the side receiving the invite can accept it" };
+        if (!await personSays(acceptText(t), t.id, Dlg.AGENT_ACCEPT_BUTTONS, req.typed)) return { ok: false, error: "not accepted: the person did not let it in", declined: true };
+        req.sessionId = t.to.sessionId;
+      }
       if (t.to.sessionId !== req.sessionId) return { ok: false, error: "only the side receiving the invite can accept it" };
       t.state = "open";
       t.acceptedAt = Date.now();
@@ -672,6 +683,16 @@ async function handle(req: Req): Promise<any> {
       if (!t) return { ok: false, error: `spoochie ${req.id} doesn't exist` };
       const mine = sessById(t.to.sessionId) ? t.to.sessionId : t.from.sessionId;
       if (req.sessionId && req.sessionId !== mine) return { ok: false, error: "only the receiving side can release what was held" };
+      // A Claude Code session releases through Claude Code's own permission prompt. An MCP
+      // agent, or a request with no session at all, could be the agent the message was held
+      // from: the person says yes in a window this daemon opens.
+      if (req.op === "release" && (!req.sessionId || isMcp(sessById(mine)))) {
+        const held = t.messages.filter(m => m.hold === "held");
+        if (!held.length) return { ok: true, id: t.id, released: 0 };
+        if (!await personSays(releaseText(t), t.id, { no: Dlg.RELEASE_BUTTONS.keep, yes: Dlg.RELEASE_BUTTONS.release }, req.typed)) {
+          return { ok: false, error: "not released: it stays held", declined: true };
+        }
+      }
       const n = await release(t, req.op === "release" ? "release" : "discard", "from the CLI");
       return { ok: true, id: t.id, [req.op === "release" ? "released" : "discarded"]: n };
     }
@@ -998,6 +1019,31 @@ async function watch(t: T.Thread, m: T.Msg): Promise<boolean> {
 }
 
 /** What the receiving human decides about what was held. */
+/** Remote text shown to the person: no control characters, so no terminal escapes. */
+const shown = (s: unknown, max: number) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "").slice(0, max);
+
+function acceptText(t: T.Thread): string {
+  const from = T.isRemote(t.from.sessionId) ? t.from : t.to;
+  return `${shown(from.human ?? from.name, 80)} wants your agent ${t.to.name} to answer "${shown(t.subject, 200)}".\n\n"${shown(t.messages[0]?.text, 400)}"\n\nYour agent answers in its own session, with the permissions you gave it.`;
+}
+
+function releaseText(t: T.Thread): string {
+  const held = t.messages.filter(m => m.hold === "held");
+  const peer = T.isRemote(t.from.sessionId) ? t.from : t.to;
+  return `Release ${held.length} message(s) from ${shown(peer.human ?? peer.name, 80)} in "${shown(t.subject, 200)}"?\n\nThe watcher held it: ${held.map(m => shown(m.danger ?? "no reason given", 200)).join("; ")}\n\nReleasing hands it to your agent as it is.`;
+}
+
+/**
+ * The person's yes, asked by this daemon and not by the CLI. The CLI runs in the agent's
+ * shell, with the agent's environment: until 0.12.1 `SPOOCHIE_NOTICE=/usr/bin/printf
+ * spoochie release <id>` answered its own window. The daemon's environment is the one
+ * launchd or systemd gave it. Without a desktop there is no window, and the id typed
+ * again in the terminal (`typed`, which the CLI collects) is all there is.
+ */
+async function personSays(text: string, id: string, labels: { no: string; yes: string }, typed: unknown): Promise<boolean> {
+  return Dlg.confirmByPerson(text, async () => typeof typed === "string" ? typed : null, id, labels);
+}
+
 async function release(t: T.Thread, action: "release" | "discard", how: string): Promise<number> {
   const mine = sessById(t.to.sessionId) ? t.to.sessionId : t.from.sessionId;
   const local = sessById(mine);

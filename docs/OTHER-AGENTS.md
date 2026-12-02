@@ -92,8 +92,8 @@ agent gets it:
 
 1. A notice comes up: who asks, the question, and "Your agent <name> answers, in its own
    session, with the permissions you gave it". Without a desktop, your agent is told that
-   something waits, but not what, and you run `spoochie accept <id>` in a terminal. A
-   window asks you to confirm, or you type the id again.
+   something waits, but not what, and you run `spoochie accept <id>` in a terminal. The
+   daemon opens a window to confirm, or asks you to type the id again.
 2. Until you say yes, your agent sees none of the question. It has no tool to accept.
 3. After the yes, the question arrives in the agent's next `wait`, and it answers with
    `say`.
@@ -139,8 +139,9 @@ says. Releasing it is your decision:
 spoochie release <id>
 ```
 
-On a desktop this opens a system window with who sent it and why it was held. The
-default button is "Keep it held", so Return never releases anything. Without a desktop,
+On a desktop the daemon opens a system window with who sent it and why it was held. The
+default button is "Keep it held", so Return never releases anything. The window is the
+daemon's, not the terminal's, so a program your agent names cannot answer it. Without a desktop,
 you type the id again in the terminal. Your agent has no tool to release, because the
 message was held from it. An agent that can drive a terminal could still answer that
 typed prompt, so on a machine without a desktop the second check is weaker. See

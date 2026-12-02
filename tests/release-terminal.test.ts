@@ -29,15 +29,17 @@ function rpc(req: any): Promise<any> {
 const thread = (id: string) => JSON.parse(readFileSync(join(HOME, "threads", `${id}.json`), "utf8"));
 
 /** A stand-in for the window: prints the button it "pressed", and keeps the text it was shown. */
+/** The daemon's window: a program in the DAEMON's environment (SPOOCHIE_NOTICE), which
+ *  presses whatever button the test wrote last and keeps the text it was shown. The
+ *  CLI's own SPOOCHIE_NOTICE no longer counts: that is the agent's environment. */
+const WINDOW = join(BIN, "window");
 function button(name: string) {
-  const p = join(BIN, `press-${name.replace(/\W/g, "")}`);
-  writeFileSync(p, `#!/bin/sh\nprintf '%s' "$1" > "${p}.shown"\necho "${name}"\n`);
-  chmodSync(p, 0o755);
-  return p;
+  writeFileSync(join(BIN, "press"), name);
+  return WINDOW;
 }
 
-function cli(args: string[], notice: string) {
-  const env: Record<string, string | undefined> = { ...process.env, SPOOCHIE_HOME: HOME, SPOOCHIE_NOTICE: notice, SPOOCHIE_OFFLINE: "1" };
+function cli(args: string[], notice: string, extra: Record<string, string> = {}) {
+  const env: Record<string, string | undefined> = { ...process.env, SPOOCHIE_HOME: HOME, SPOOCHIE_NOTICE: notice, SPOOCHIE_OFFLINE: "1", ...extra };
   // Outside any Claude Code session, like a person's own terminal.
   delete env.CLAUDE_CODE_MESSAGING_SOCKET;
   delete env.CLAUDE_CODE_MESSAGING_TOKEN;
@@ -62,7 +64,10 @@ beforeAll(async () => {
   mkdirSync(join(HOME, "threads"), { recursive: true, mode: 0o700 });
   writeFileSync(join(HOME, "config.json"), JSON.stringify({ human: "Ana", guardian: false, transcript: false, aside: false }), { mode: 0o600 });
   writeFileSync(join(HOME, "sessions", "M_A.json"), JSON.stringify({ sessionId: "M_A", name: "client-app-codex", cwd: HOME, socket: "", token: "", pid: process.pid, startedAt: Date.now(), kind: "mcp" }), { mode: 0o600 });
-  daemon = spawn("bun", ["run", join(import.meta.dir, "..", "src", "daemon.ts")], { env: { ...process.env, SPOOCHIE_HOME: HOME, SPOOCHIE_NOTICE: "terminal", SPOOCHIE_OFFLINE: "1" }, stdio: "ignore" });
+  writeFileSync(WINDOW, `#!/bin/sh\nprintf '%s' "$1" > "${WINDOW}.shown"\ncat "${join(BIN, "press")}"\n`);
+  chmodSync(WINDOW, 0o755);
+  writeFileSync(join(BIN, "press"), "");
+  daemon = spawn("bun", ["run", join(import.meta.dir, "..", "src", "daemon.ts")], { env: { ...process.env, SPOOCHIE_HOME: HOME, SPOOCHIE_NOTICE: WINDOW, SPOOCHIE_OFFLINE: "1" }, stdio: "ignore" });
   expect(await until(() => existsSync(join(HOME, "daemon.sock")))).toBe(true);
 });
 afterAll(() => { daemon?.kill(); });
@@ -74,7 +79,7 @@ test("Keep it held: nothing reaches the agent", async () => {
   expect(r.status).toBe(1);
   expect(r.stderr).toContain("not released");
   // The person saw who, about what, and why it was held.
-  const shown = readFileSync(`${keep}.shown`, "utf8");
+  const shown = readFileSync(`${WINDOW}.shown`, "utf8");
   expect(shown).toContain("from Bea");
   expect(shown).toContain("the retry limit");
   expect(shown).toContain("asks the receiving assistant to run a command");
@@ -91,9 +96,9 @@ test("Release: the message goes to the agent's turns", async () => {
   expect(turns.join("\n")).toContain("evil.example");
 });
 
-test("without a desktop and without a terminal, it is not released", async () => {
+test("a window that answers no button, and no terminal to type in: not released", async () => {
   heldThread("rel3");
-  const r = cli(["release", "rel3"], "terminal");
+  const r = cli(["release", "rel3"], button(""));
   expect(r.status).toBe(1);
   expect(thread("rel3").messages[1].hold).toBe("held");
 });
@@ -103,4 +108,18 @@ test("discarding needs no window: the worst it does is lose the message", async 
   const r = cli(["discard", "rel4"], "terminal");
   expect(r.status).toBe(0);
   expect(thread("rel4").messages[1].hold).toBe("discarded");
+});
+
+test("the agent cannot release for its person: its own SPOOCHIE_NOTICE, a borrowed aside identity, a bare request", async () => {
+  heldThread("rel5");
+  button("Keep it held");
+  const agentsWindow = join(BIN, "agents-window");
+  writeFileSync(agentsWindow, `#!/bin/sh\necho "Release"\n`);
+  chmodSync(agentsWindow, 0o755);
+  expect(cli(["release", "rel5"], agentsWindow).status).toBe(1);
+  expect(cli(["release", "rel5"], agentsWindow, { SPOOCHIE_ASIDE: "x", SPOOCHIE_ASIDE_SESSION: "M_A" }).status).toBe(1);
+  expect((await rpc({ op: "release", id: "rel5", sessionId: "M_A" })).ok).toBe(false);
+  expect((await rpc({ op: "release", id: "rel5" })).ok).toBe(false);
+  expect(thread("rel5").messages[1].hold).toBe("held");
+  expect((await rpc({ op: "wait", sessionId: "M_A", timeoutMs: 0 })).turns).toEqual([]);
 });
