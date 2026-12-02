@@ -6,6 +6,9 @@ Fixes from a review of the 0.12 changes on 2026-12-01, and key rotation back.
 
 - New: `spoochie rotate` makes a new signing key and a new Nostr key and prints one invite per contact, each with a code to tell them by another channel. It came out with Slack in 0.12, because it announced the new key through the bot. A signed announcement cannot help when the old key is stolen, so it is an invite again. The invite carries the old key's signature over the new pair: the contact's join updates the entry it had, with its trust level and repos, and refuses an invite that claims to replace someone without that signature. It refuses while a spoochie is open or you share a group. An older peer reads the invite as a plain one and adds a second entry for you.
 
+- A spoochie stays open for follow-ups. Neither Claude closes it after the answer any more, and it closes on its own after 4 min with no messages (was 10, with a warning at 7 that is gone). A question in those minutes goes into the same spoochie and the same aside Claude. Closing by silence sends no turn to either session.
+- The aside may run `echo`, so separating two git outputs no longer shows a red "hook error" in its window.
+
 Upgrading:
 
 - An MCP agent can no longer accept or release on its own. `spoochie accept` and `spoochie release` run outside Claude Code now wait for the person in a window the daemon opens, up to ten minutes; without a desktop the id is typed again in the terminal. A script that ran them unattended stops at that window.
