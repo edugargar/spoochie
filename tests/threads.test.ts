@@ -445,3 +445,24 @@ test("a thread on the transport 0.12 removed is closed on load, and its fields g
   expect(t.from.slackUser).toBeUndefined();
   expect(t.to.slackUser).toBeUndefined();
 });
+
+test("a copy loaded before the close cannot save the spoochie back open", () => {
+  const id = `zz${Date.now().toString(36)}`;
+  const now = Date.now();
+  const t: T.Thread = {
+    id, subject: "s", state: "open", createdAt: now, lastActivityAt: now, context: {},
+    from: { sessionId: "S1", name: "a", cwd: "/a" }, to: { sessionId: "S2", name: "b", cwd: "/b" },
+    messages: [{ at: now, from: "S1", author: "claude", kind: "text", text: "the question" }],
+  } as T.Thread;
+  T.save(t);
+  const stale = T.load(id)!;
+  const closing = T.load(id)!;
+  closing.state = "closed";
+  closing.closeReason = "done";
+  T.purge(closing);
+  stale.transcriptUrl = "https://example.com/t";
+  T.save(stale);
+  const after = T.load(id)!;
+  expect(after.state).toBe("closed");
+  expect(after.messages).toEqual([]);
+});

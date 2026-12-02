@@ -180,6 +180,14 @@ export function newId() { return randomBytes(2).toString("hex"); }
 
 export function save(t: Thread) {
   ensureDirs();
+  // Closed is closed, on disk too. The daemon handles one spoochie in several async paths
+  // at once, and a path that loaded it before the close saved its copy after: on
+  // 2026-12-02 a tunnel closed and erased on both sides came back "open", and the next
+  // `spoochie open` to that person went into it and was dropped by the other side.
+  if (t.state !== "closed") {
+    const onDisk = load(t.id);
+    if (onDisk?.state === "closed") return;
+  }
   writeAtomic(file(t.id), JSON.stringify(t, null, 2));
   markSeen(t.id);
 }
