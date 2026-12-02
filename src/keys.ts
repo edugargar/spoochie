@@ -18,6 +18,7 @@
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import * as Cfg from "./config.ts";
+import { cleanRelays } from "./policy.ts";
 
 export const INVITE_EXPIRES_MS = 30 * 24 * 3600 * 1000;
 /** A group invite lets a key into every member's contacts, not only the inviter's, so it
@@ -101,7 +102,8 @@ export function bindKey(c: Cfg.Config, p: { id: string; name: string; npub: stri
   const byKey = Cfg.contactByNpub(c, p.npub);
   if (byKey && byKey.id !== p.id) return "conflict";
   const same = byId?.npub === p.npub;
-  Cfg.addContact(c, { id: p.id, name: p.name, npub: p.npub, relays: p.relays });
+  const relays = cleanRelays(p.relays);
+  Cfg.addContact(c, { id: p.id, name: p.name, npub: p.npub, relays: relays.length ? relays : undefined });
   return same ? "same" : "new";
 }
 

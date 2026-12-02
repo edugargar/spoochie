@@ -2,6 +2,7 @@ import { ORIGIN } from "./origin.ts";
 import { groupKey } from "./groups.ts";
 import * as Cfg from "./config.ts";
 import { normalCode } from "./keys.ts";
+import { cleanRelays } from "./policy.ts";
 
 /** What travels in the invite. `n` is the name of who it is for, and `i` is the inviter,
  *  so "@edu" resolves locally. Fields an older inviter added (`t`, `u`, `b`) are ignored
@@ -69,7 +70,7 @@ export function readInvite(blob: string): Invite | null {
       // "bad" without anyone knowing why.
       if (typeof j.i.pk === "string" && /^[A-Za-z0-9+/]{40,100}={0,2}$/.test(j.i.pk)) inv.i.pk = j.i.pk;
       if (hasNostr) inv.i.np = j.i.np;
-      if (Array.isArray(j.i.r)) inv.i.r = j.i.r.filter((x: unknown) => typeof x === "string" && /^wss?:\/\//.test(x)).slice(0, 8);
+      if (Array.isArray(j.i.r)) inv.i.r = cleanRelays(j.i.r);
     }
     // The group goes into `pendingGroups`, keyed by id, and its name is typed later after
     // `spoochie group`. A group that does not fit either shape is dropped, not trimmed: a

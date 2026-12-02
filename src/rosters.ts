@@ -9,6 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as Cfg from "./config.ts";
 import * as G from "./groups.ts";
+import { cleanRelays } from "./policy.ts";
 import { ROOT, ensureDirs } from "./paths.ts";
 import { fallbackRelays, myRelays } from "./nostr.ts";
 import type { Decision } from "./keys.ts";
@@ -63,7 +64,7 @@ export function admitFromHello(c: Cfg.Config, d: Decision, from: string, hello: 
   if (pinned && spk && pinned !== spk) { log("group", d.name, "says a signing key different from the one pinned; not added to", g.name); return null; }
   const pk = pinned ?? spk;
   if (!pk) { log("group", d.name, "sent no signing key in the hello (joined with a spoochie older than 0.10); not added to", g.name); return null; }
-  const relays = (hello.relays ?? []).filter(u => /^wss:\/\/[^\s]{1,200}$/.test(u)).slice(0, 8);
+  const relays = cleanRelays(hello.relays);
   const ch = G.change(c, gid, self, G.addMember({ np: from, pk, name: d.name, ...(relays.length ? { r: relays } : {}) }));
   if (!ch.ok) { log("group", d.name, "not added to", g.name, ch.error); return null; }
   log("group", d.name, "added to", g.name, `v${ch.roster.v}`);

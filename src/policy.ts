@@ -41,6 +41,20 @@ export type PolicyState =
 const RELAY = /^(wss:\/\/[^\s/]+(\/\S*)?|ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?)$/;
 const MAX_RELAYS = 8;
 
+/**
+ * Whether a relay URL from anywhere (a contact, an invite, a roster, an envelope) is one
+ * spoochie may use: the same shape the policy demands, and one the URL parser takes.
+ * `wss://[` passed the old roster check and made nostr-tools throw inside deliver(),
+ * which aborted every later group's roster send on each check.
+ */
+export function validRelay(u: unknown): u is string {
+  if (typeof u !== "string" || u.length > 200 || !RELAY.test(u)) return false;
+  try { new URL(u); return true; } catch { return false; }
+}
+
+/** A relay list from outside, cleaned: only valid URLs, at most eight, no repeats. */
+export const cleanRelays = (v: unknown): string[] => Array.isArray(v) ? [...new Set(v.filter(validRelay))].slice(0, MAX_RELAYS) : [];
+
 export const SYSTEM_POLICY = process.platform === "darwin" ? "/Library/Application Support/spoochie/policy.json" : "/etc/spoochie/policy.json";
 
 export function policyPath(system = SYSTEM_POLICY): string {

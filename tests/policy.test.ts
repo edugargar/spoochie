@@ -120,3 +120,12 @@ test("SPOOCHIE_POLICY does not replace a system policy that exists", () => {
   expect(policyPath(system)).toBe(system);
   rmSync(system);
 });
+
+test("relay URLs from outside are checked the way the policy checks its own", async () => {
+  const { validRelay, cleanRelays } = await import("../src/policy.ts");
+  expect(validRelay("wss://relay.example.org")).toBe(true);
+  expect(validRelay("ws://localhost:7777")).toBe(true);
+  for (const bad of ["wss://[", "ws://relay.example.org", "https://relay.example.org", "wss://a b", 42, null]) expect(validRelay(bad)).toBe(false);
+  expect(cleanRelays(["wss://a.example", "wss://a.example", "wss://[", 3])).toEqual(["wss://a.example"]);
+  expect(cleanRelays("wss://a.example")).toEqual([]);
+});

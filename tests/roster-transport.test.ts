@@ -149,3 +149,16 @@ test("with an organization's relays pinned, a wrap goes only there, not to the r
     rmSync(file, { force: true });
   }
 });
+
+test("a relay URL the parser rejects, or a relay list that is not a list, does not stop a send", async () => {
+  // Found in the review of 2026-12-01: `wss://[` passed the roster's check and made
+  // nostr-tools throw inside deliver(), which aborted every later group's roster send.
+  const edu = keys(), kim = keys();
+  const { pool, published } = memoryPool();
+  const { b } = bridge(edu, pool);
+  expect(await b.sendRoster(kim.pk, ["wss://[", "not a url", "wss://kim"], roster(edu.pk))).toBe(true);
+  expect(published[0].relays.sort()).toEqual(["wss://kim", "wss://mine"]);
+  // Not a list: no relay of theirs is known, so it goes to mine, as with an empty list.
+  expect(await b.sendRoster(kim.pk, "wss://kim" as unknown as string[], roster(edu.pk))).toBe(true);
+  expect(published[1].relays).toEqual(["wss://mine"]);
+});

@@ -24,7 +24,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, nip19, nip
 import { SimplePool } from "nostr-tools/pool";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import * as Cfg from "./config.ts";
-import { policy } from "./policy.ts";
+import { policy, cleanRelays } from "./policy.ts";
 import * as T from "./threads.ts";
 import { PROTOCOL, readVersion } from "./protocol.ts";
 import { ROOT, ensureDirs, writeAtomic, renamedFrom } from "./paths.ts";
@@ -443,7 +443,7 @@ export class NostrBridge {
       state: "pending", createdAt: now, lastActivityAt: now,
       context: T.outsideContext(a.envelope.context),
       transport: "nostr",
-      nostr: { peer: a.from, relays: a.envelope.relays ?? contact.relays ?? fallbackRelays(), sent: [] },
+      nostr: { peer: a.from, relays: [cleanRelays(a.envelope.relays), cleanRelays(contact.relays), fallbackRelays()].find(r => r.length)!, sent: [] },
       messages: [],
     };
     T.save(t);
@@ -620,7 +620,7 @@ export class NostrBridge {
     // where it is sent: a contact's own relays, or the ones an envelope names, do not
     // take a wrap outside them. Its people listen on the pinned ones too.
     const pinned = policy().relays;
-    if (pinned) theirs = pinned;
+    theirs = pinned ?? cleanRelays(theirs);
     const targets = [...new Set([...theirs, ...(pinned ?? this.relays)])];
     const counts = new Set(theirs.length ? theirs : targets);
     let delivered = false;
