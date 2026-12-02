@@ -186,3 +186,19 @@ test("leaving as the owner with other admins asks first", async () => {
   expect(ask.err).toContain("spoochie group owner team @person");
   expect(config(h).groups[gid]).toBeDefined();
 });
+
+test("two groups with one name: list shows each id, and the name alone is refused with them", async () => {
+  // Found in the review of 2026-12-01: `leave team` took whichever "team" came first.
+  const { h, gid } = await withBea();
+  const c = config(h);
+  const other = { ...c.groups[gid], id: "someone-elses-team" };
+  c.groups[other.id] = other;
+  put(h, c);
+  const list = await cli(h, ["group", "list"]);
+  expect(list.out).toContain(`team  (id ${gid})`);
+  expect(list.out).toContain("team  (id someone-elses-team)");
+  const r = await cli(h, ["group", "leave", "team"]);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("2 of your groups are called team");
+  expect(Object.keys(config(h).groups).sort()).toEqual([gid, other.id].sort());
+}, 30_000);

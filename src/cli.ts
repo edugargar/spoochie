@@ -557,7 +557,9 @@ async function main() {
     if (sub === "list" || !sub) {
       const groups = Object.values(c.groups ?? {});
       for (const g of groups) {
-        console.log(`${g.name}  v${g.v}  ${g.members.length} member${g.members.length === 1 ? "" : "s"}`);
+        // Two groups with this name: the id is how to name one (groups.ts byName).
+        const id = groups.filter(x => x.name === g.name).length > 1 ? `  (id ${g.id})` : "";
+        console.log(`${g.name}${id}  v${g.v}  ${g.members.length} member${g.members.length === 1 ? "" : "s"}`);
         for (const m of g.members) {
           const tags = [m.np === me.np ? "you" : null, g.admins.includes(m.np) ? "admin" : null, g.owner === m.np ? "owner" : null].filter(Boolean).join(", ");
           console.log(`  ${m.name}${tags ? ` (${tags})` : ""}`);
