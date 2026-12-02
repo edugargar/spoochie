@@ -277,7 +277,7 @@ async function main() {
     if (command !== undefined) touched.push("guardianCommand");
     const notice = overriddenNotice(touched);
     if (notice) console.error(notice);
-    console.log(JSON.stringify(c, null, 2));
+    console.log(JSON.stringify(Cfg.forDisplay(c), null, 2));
     return;
   }
 

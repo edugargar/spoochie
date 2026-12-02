@@ -63,6 +63,22 @@ export type Config = {
   keys?: { pub: string; priv: string };
 };
 
+/**
+ * The config as `spoochie config` prints it: no private key, no Nostr secret, no invite
+ * nonce or code. The command runs inside Claude Code, so what it prints lands in the
+ * session's transcript and goes to the model; up to 0.12.1 that included both keys,
+ * read back from the keychain when they lived there.
+ */
+export function forDisplay(c: Config): Record<string, unknown> {
+  const hidden = (v: unknown) => v ? (v === L.MARKER ? "(in the keychain)" : "(hidden)") : undefined;
+  return {
+    ...c,
+    keys: c.keys ? { pub: c.keys.pub, priv: hidden(c.keys.priv) } : undefined,
+    nostr: c.nostr ? { ...c.nostr, sk: hidden(c.nostr.sk) } : undefined,
+    invites: c.invites ? Object.values(c.invites).map(i => ({ name: i.name ?? i.id, group: i.group, at: new Date(i.at).toISOString().slice(0, 16) })) : undefined,
+  };
+}
+
 const FILE = join(ROOT, "config.json");
 /** Top-level keys of a 0.11 config that 0.12 no longer reads. */
 const RETIRED_KEYS = ["slack", "notices", "transport", "transporte", "avisos"];
