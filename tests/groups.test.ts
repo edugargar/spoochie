@@ -332,3 +332,17 @@ test("a list that jumps its version far ahead, or past 2^31, is refused", () => 
   expect(G.accept(kim, sign(v3.v + 1001), EDU.np, KIM.np)).toMatchObject({ ok: false });
   expect(G.accept(kim, sign(v3.v + 1000), EDU.np, KIM.np).ok).toBe(true);
 });
+
+test("two groups with the same name: the name alone picks neither, the id picks one", () => {
+  // Found in the review of 2026-12-01: byName took the first match, so `group team leave`
+  // could leave someone else's "team".
+  const { kim, v3 } = setup();
+  expect(G.accept(kim, v3, EDU.np, KIM.np).ok).toBe(true);
+  const other = { ...v3, id: "other-team-0001" };
+  kim.groups![other.id] = other;
+  expect(G.byName(kim, "team")).toBeNull();
+  expect(G.sameName(kim, "team").sort()).toEqual([v3.id, other.id].sort());
+  expect(G.byName(kim, other.id)?.id).toBe(other.id);
+  delete kim.groups![other.id];
+  expect(G.byName(kim, "team")?.id).toBe(v3.id);
+});

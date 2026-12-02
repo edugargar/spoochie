@@ -221,9 +221,23 @@ export function accept(c: Cfg.Config, r: Roster, from: string, me: string): Verd
   return { ...v, changes };
 }
 
+/**
+ * The group a person means by a name, or by its id. Two groups can share a name: each
+ * admin names their own, and a roster from someone else's "team" is accepted like any
+ * other. Then the name alone picks none (null, and `sameName` says which ones), so
+ * `leave` or `invite --group` never act on the wrong one. Up to 0.12.1 it took the first.
+ */
 export function byName(c: Cfg.Config, name: string): Roster | null {
+  if (Object.hasOwn(c.groups ?? {}, name)) return c.groups![name];
   const k = groupKey(name);
-  return Object.values(c.groups ?? {}).find(g => g.name === k) ?? null;
+  const all = Object.values(c.groups ?? {}).filter(g => g.name === k);
+  return all.length === 1 ? all[0] : null;
+}
+
+/** The ids of the groups called this, when it is more than one. */
+export function sameName(c: Cfg.Config, name: string): string[] {
+  const all = Object.values(c.groups ?? {}).filter(g => g.name === groupKey(name));
+  return all.length > 1 ? all.map(g => g.id) : [];
 }
 
 type Me = { np: string; pk: string; priv: string; name: string; r?: string[] };

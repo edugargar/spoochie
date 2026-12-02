@@ -319,7 +319,11 @@ async function main() {
     if (groupName) {
       const G = await import("./groups.ts");
       const g = G.byName(c, groupName);
-      if (!g) { console.error(`you are not in a group called ${G.groupKey(groupName)} (spoochie group list)`); process.exit(1); return; }
+      if (!g) {
+        const ids = G.sameName(c, groupName);
+        console.error(ids.length ? `${ids.length} of your groups are called ${G.groupKey(groupName)}: name one by its id (${ids.join(", ")})` : `you are not in a group called ${G.groupKey(groupName)} (spoochie group list)`);
+        process.exit(1); return;
+      }
       if (!g.admins.includes(nk.pk)) {
         const admins = g.members.filter(m => g.admins.includes(m.np)).map(m => m.name).join(", ");
         console.error(`only an admin of ${g.name} can invite to it. Ask ${admins}, or one of them can make you admin.`);
@@ -515,7 +519,11 @@ async function main() {
     };
     const groupOf = (n: string | undefined) => {
       const g = n ? G.byName(c, n) : null;
-      if (!g) { console.error(`you are not in a group called ${G.groupKey(n ?? "") || "that"} (spoochie group list)`); process.exit(1); }
+      if (!g) {
+        const ids = n ? G.sameName(c, n) : [];
+        console.error(ids.length ? `${ids.length} of your groups are called ${G.groupKey(n!)}: name one by its id (${ids.join(", ")})` : `you are not in a group called ${G.groupKey(n ?? "") || "that"} (spoochie group list)`);
+        process.exit(1);
+      }
       return g!;
     };
     // @person is a contact (every member is one) or, failing that, a member's name.
