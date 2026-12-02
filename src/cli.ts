@@ -75,7 +75,7 @@ const fileList = (a: string[]) => flag(a, "files")?.split(",").map(f => rpath(f.
 /** Subcommands that had Spanish names up to 0.9.10. The old name still works: an aside
  *  started by an older daemon has `portero` and `centinela` written in its hooks. */
 const OLD_COMMANDS: Record<string, string> = {
-  portero: "gatekeeper", centinela: "sentinel", rotar: "rotate", olvidar: "forget",
+  portero: "gatekeeper", centinela: "sentinel", olvidar: "forget",
   llavero: "keychain", auditoria: "audit", confiar: "trust",
   // New in 0.10 and never Spanish, but config.json stored groups as `grupos` up to 0.10,
   // so it is the name someone who read the config will try.
@@ -631,7 +631,7 @@ async function main() {
       const { bindKey } = await import("./keys.ts");
       const Strangers = await import("./strangers.ts");
       const who = Cfg.contact(c, bind.replace(/^@/, "")) ?? Cfg.contactById(c, bind);
-      if (!who) { console.error(`I have nobody called ${bind} in the contacts: invite them first (spoochie invite --to <their id>)`); process.exit(1); return; }
+      if (!who) { console.error(`I have nobody called ${bind} in the contacts: invite them first (spoochie invite --name "<name>")`); process.exit(1); return; }
       const pk = N.pkOf(flag(rest, "npub") ?? "");
       if (!pk) { console.error(`their key is missing: --npub npub1... or the 64 hex characters (spoochie doctor shows the one that arrived)`); process.exit(1); return; }
       const v = bindKey(c, { id: who.id, name: who.name, npub: pk, relays: N.fallbackRelays() });
