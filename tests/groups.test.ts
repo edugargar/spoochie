@@ -320,3 +320,15 @@ test("an admin with too many relays, or a ws:// one, still signs a list every me
   for (const m of back!.members) expect(m.r?.length ?? 0).toBeLessThanOrEqual(8);
   expect(back!.members.every(m => (m.r ?? []).every(u => u.startsWith("wss://")))).toBe(true);
 });
+
+test("a list that jumps its version far ahead, or past 2^31, is refused", () => {
+  // Found in the review of 2026-12-01: a list signed with v = 1.79e308 was taken, and the
+  // owner's next change computed v + 1 = v, so the owner could no longer outrank it.
+  const { kim, v3 } = setup();
+  expect(G.accept(kim, v3, EDU.np, KIM.np).ok).toBe(true);
+  const sign = (v: number) => G.signRoster({ ...v3, members: v3.members.filter(m => m.np !== BEA.np), v }, EDU.priv);
+  expect(G.parseRoster(JSON.stringify(sign(Number.MAX_VALUE)))).toBeNull();
+  expect(G.parseRoster(JSON.stringify(sign(2 ** 31)))).toBeNull();
+  expect(G.accept(kim, sign(v3.v + 1001), EDU.np, KIM.np)).toMatchObject({ ok: false });
+  expect(G.accept(kim, sign(v3.v + 1000), EDU.np, KIM.np).ok).toBe(true);
+});

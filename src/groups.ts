@@ -65,13 +65,22 @@ export function checkRoster(r: Roster, pub: string): boolean {
   } catch { return false; }
 }
 
+/**
+ * How far a version may go. Every change adds one, so a roster that jumps further was
+ * signed to win, not to change something. Found in the review of 2026-12-01: an admin
+ * could sign v = 1.79e308, and the owner's next change computed v + 1 = v, so the owner
+ * could no longer remove that admin by version, only by luck of the signature tie-break.
+ */
+const MAX_VERSION = 2 ** 31 - 1;
+const MAX_JUMP = 1000;
+
 /** The shape, before anything is believed. A roster is someone else's text until it verifies. */
 export function parseRoster(text: string): Roster | null {
   let j: any;
   try { j = JSON.parse(text); } catch { return null; }
   if (!j || typeof j !== "object") return null;
   if (typeof j.id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(j.id)) return null;
-  if (!Number.isInteger(j.v) || j.v < 1) return null;
+  if (!Number.isInteger(j.v) || j.v < 1 || j.v > MAX_VERSION) return null;
   if (!Array.isArray(j.admins) || !j.admins.length || !j.admins.every((a: unknown) => typeof a === "string" && HEX.test(a))) return null;
   if (!Array.isArray(j.members) || j.members.length > MAX_MEMBERS) return null;
   if (typeof j.by !== "string" || !HEX.test(j.by) || typeof j.sig !== "string") return null;
@@ -150,6 +159,7 @@ export function judge(c: Cfg.Config, r: Roster, from: string, me: string): Verdi
   if (broken) return { ok: false, reason: broken };
   if (current) {
     if (r.v < current.v) return { ok: false, reason: `older version (${r.v} < ${current.v})` };
+    if (r.v > current.v + MAX_JUMP) return { ok: false, reason: `a jump from version ${current.v} to ${r.v}, more than ${MAX_JUMP} at once` };
     // Two admins editing at once produce two lists with the same number. Both machines
     // must end on the same one, so the larger signature wins everywhere.
     if (r.v === current.v && r.sig <= current.sig) return { ok: false, reason: "already have this version" };
