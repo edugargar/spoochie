@@ -168,7 +168,7 @@ export function asideFlags(id: string, cli = cliCommand()): string[] {
  * the one that runs with nobody watching: on a server without a desktop, or when the
  * window could not be opened. There nothing stopped it from reading the whole repo in a
  * loop while the other side waits. In window mode the brake is a person sitting in
- * front of it, plus the spoochie's two clocks (10 min of silence, 4 h unaccepted), so
+ * front of it, plus the spoochie's two clocks (4 min of silence, 4 h unaccepted), so
  * it is not needed.
  *
  * One dollar is plenty to read a few files and answer. SPOOCHIE_ASIDE_BUDGET changes

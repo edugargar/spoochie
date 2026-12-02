@@ -7,11 +7,14 @@ import { renameKey, renameKeys, renameValue } from "./migrate.ts";
 /** How long a spoochie waits for the receiving human to accept. */
 export const PENDING_TTL_MS = 4 * 60 * 60 * 1000;
 /** A live spoochie dies after this much silence. The two clocks differ on purpose:
- *  an unread message and an unanswered call are not the same thing. */
-export const SILENCE_TTL_MS = 10 * 60 * 1000;
-/** A warning goes out before it dies. A tunnel that vanishes silently looks broken,
- *  and whoever was thinking about a reply finds the door shut for no reason. */
-export const WARN_BEFORE_MS = 3 * 60 * 1000;
+ *  an unread message and an unanswered call are not the same thing.
+ *
+ *  4 min, decided by Eduardo (2026-12-01 and 2026-12-02): a question asked a few minutes
+ *  after the last answer goes into the same spoochie and the same aside Claude, and past
+ *  that it is a new conversation. It was 10 min, with a warning to both Claudes at 7; at
+ *  4 min that warning would wake them after one minute of silence and get them to close,
+ *  so there is none. A closed tunnel costs nothing: the next `open` makes a new one. */
+export const SILENCE_TTL_MS = 4 * 60 * 1000;
 
 export type Side = {
   sessionId: string; name: string; cwd: string; human?: string;
@@ -92,7 +95,7 @@ export type Thread = {
   transcriptOwner?: string;
   /** How many turns the transcript has gone without being republished. */
   transcriptStale?: number;
-  /** The close-on-silence warning has already gone out. */
+  /** Up to 0.12.2: whether the silence warning went out. Kept so older threads read back. */
   silenceWarned?: boolean;
   /** When the conversation was erased (on close). The envelope data stays, the messages do not. */
   erasedAt?: number;
@@ -384,7 +387,7 @@ export function renderAccepted(t: Thread, forSession: string): string {
   return [
     `[spoochie ${t.id} | ${t.subject}] ${other.human ?? other.name} accepted the tunnel.`,
     `You can talk now: spoochie say ${t.id} "<text>"`,
-    `It dies on its own after 10 min of silence.`,
+    `It closes on its own after ${SILENCE_TTL_MS / 60_000} min with no messages.`,
   ].join("\n");
 }
 
@@ -434,29 +437,6 @@ export function transcriptTask(t: Thread, sessionId: string, path: string): stri
 }
 
 const clock = (ms: number) => new Date(ms).toISOString().slice(11, 16) + " UTC";
-
-/** The silence notice, with the facts up front. Without them, the Claude that gets it
- *  makes them up: in the first real test it concluded "the other side had no live
- *  session" and closed the tunnel with that accusation, when its message had gone out
- *  in 3 s and the only certain thing was that the other side had not replied. */
-export function renderNotice(t: Thread, secondsLeft: number, forSession?: string): string {
-  const me = forSession ? mySide(t, forSession) : t.from;
-  const other = forSession ? otherSide(t, forSession) : t.to;
-  const mine = t.messages.filter(m => m.from === me.sessionId);
-  const theirs = t.messages.filter(m => m.from !== me.sessionId && m.author !== "spoochie");
-  const lastMine = mine.at(-1), lastTheirs = theirs.at(-1);
-  const facts = [
-    lastMine ? `your last message went out at ${clock(lastMine.at)} and is posted in the thread` : null,
-    t.acceptedAt ? `${other.human ?? other.name} accepted at ${clock(t.acceptedAt)}` : `${other.human ?? other.name} has not accepted yet`,
-    lastTheirs ? `their last message arrived at ${clock(lastTheirs.at)}` : `nothing has arrived from their side yet`,
-  ].filter(Boolean).join("; ");
-  return [
-    `[spoochie ${t.id} | ${t.subject}] has been silent for a while and closes on its own in ${Math.round(secondsLeft / 60)} min.`,
-    `Facts: ${facts}.`,
-    `Not having replied does not say why: their person may not be at the keyboard. Do not guess, and do not throw it at them through the tunnel.`,
-    `If you are still on it, say so with  spoochie say ${t.id} "..."  and the clock restarts. If you are done, close it:  spoochie close ${t.id} --reason "..."`,
-  ].join("\n");
-}
 
 // NostrBridge.post looks for "closed (" to send a `close` envelope.
 // Up to 0.9.10 it read "cerrado ("; both are still recognised.

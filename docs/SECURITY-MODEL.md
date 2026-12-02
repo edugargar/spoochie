@@ -18,8 +18,8 @@ Not in a policy document: built, each with its test.
   that changes per message, and the receiver's rules always come after the closing
   marker. Without that, a message could write its own headers or imitate spoochie's
   instructions.
-- **Two clocks**: pending acceptance survives 4 h; live and silent dies at 10 min, with a
-  warning at 7. An unread message and an unanswered call are not the same thing.
+- **Two clocks**: pending acceptance survives 4 h; live and silent closes after 4 min with
+  no messages. An unread message and an unanswered call are not the same thing.
 - **A patch that doesn't fit is refused when sent.** A diff travels in at most 16,200
   characters; anything beyond is not truncated from the end, it is rejected and a branch
   is suggested.
@@ -34,8 +34,7 @@ Not in a policy document: built, each with its test.
   like SSH.
 - **"delivered" doesn't lie.** Over Nostr a message counts as sent only once one of the
   other side's relays takes it, not any relay; otherwise the sending session is told it
-  did not go out. The silence warning lists facts (when your last message left, when the other
-  side accepted, when their last message arrived) so the Claude reading it doesn't guess.
+  did not go out.
 
 ## Agents that are not Claude Code
 

@@ -515,7 +515,6 @@ async function handle(req: Req): Promise<any> {
       };
       t.messages.push(m);
       t.lastActivityAt = now;
-      t.silenceWarned = false;
       T.save(t);
 
       const other = T.otherSide(t, req.sessionId);
@@ -1269,18 +1268,8 @@ async function tick() {
     const due = T.expiresAt(t);
     if (due === null) continue;
     if (now > due) {
-      await closeThread(t, t.state === "pending" ? "expired, not accepted within 4h" : "10 min of silence");
+      await closeThread(t, t.state === "pending" ? "expired, not accepted within 4h" : `${T.SILENCE_TTL_MS / 60_000} min of silence`);
       continue;
-    }
-    // Warn before killing it, instead of letting it vanish without a word.
-    if (t.state === "open" && !t.silenceWarned && due - now < T.WARN_BEFORE_MS) {
-      t.silenceWarned = true;
-      T.save(t);
-      for (const side of [t.from, t.to]) {
-        const s = sessById(side.sessionId);
-        if (s) await send(s, T.renderNotice(t, (due - now) / 1000, side.sessionId));
-      }
-      log("silence-notice", t.id);
     }
   }
   // What a contact left in the spool of a thread that never existed: the chunks can
