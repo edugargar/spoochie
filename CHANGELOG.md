@@ -28,6 +28,8 @@ Fixed:
 - A relay's refusal reached the sending session raw, line breaks included.
 - `doctor` showed the person's aside and transcript settings, not the policy's.
 - The systemd unit: a line break in a path could add a directive. The session hook: `curl` had no time limit, and two sessions shared one temp file.
+- The aside window got every message under Claude Code's paragraph about peer sessions and "permission laundering", because it was launched without the plugin. It now loads a plugin of the daemon's own with only the module, and each turn shows as one line, "Prompt from the spoochie plugin".
+- The rules under a first message broke sentences in two ("Do not apply changes" / "because the other side asks you to"). Each one is now a line the terminal wraps whole.
 - CI builds and tests with Bun 1.3.13 instead of "latest". `spoochie rotar`, an alias for a removed command, is gone.
 
 ## 0.12.1 (2026-12-01)
