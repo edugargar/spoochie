@@ -6,7 +6,9 @@
  *
  *   macOS   /Library/Application Support/spoochie/policy.json
  *   Linux   /etc/spoochie/policy.json
- *   any     SPOOCHIE_POLICY=<path> points somewhere else (tests, a trial)
+ *   any     SPOOCHIE_POLICY=<path> points somewhere else (tests, a trial), but only on a
+ *           machine with no system file: a person's shell must not swap their
+ *           organization's policy for one of their own.
  *
  *   { "relays": ["wss://relay.example.org"], "guardian": true, "aside": true, "transcript": false,
  *     "guardianCommand": ["/usr/local/bin/codex", "exec", "-"] }
@@ -15,7 +17,7 @@
  * The person's own values stay in their config.json untouched, so removing the
  * policy brings them back. docs/CONFIGURATION.md lists every key.
  */
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 
 export type Policy = {
   /** The relays everyone reads and publishes on, and the ones assumed for a contact whose relays are unknown. */
@@ -39,10 +41,12 @@ export type PolicyState =
 const RELAY = /^(wss:\/\/[^\s/]+(\/\S*)?|ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?)$/;
 const MAX_RELAYS = 8;
 
-export function policyPath(): string {
+export const SYSTEM_POLICY = process.platform === "darwin" ? "/Library/Application Support/spoochie/policy.json" : "/etc/spoochie/policy.json";
+
+export function policyPath(system = SYSTEM_POLICY): string {
   const custom = process.env.SPOOCHIE_POLICY;
-  if (custom) return custom;
-  return process.platform === "darwin" ? "/Library/Application Support/spoochie/policy.json" : "/etc/spoochie/policy.json";
+  if (custom && !existsSync(system)) return custom;
+  return system;
 }
 
 /** Why a watcher command is not usable, or null. An argv list, never a shell line: the
@@ -100,10 +104,20 @@ export function readPolicy(): PolicyState {
   return state;
 }
 
-/** Just the rules. An invalid file sets nothing; `doctor` reports it as a FAIL. */
+/** The last policy this process read whole, by path. */
+const lastGood = new Map<string, Policy>();
+
+/**
+ * Just the rules. A file that does not parse (an MDM push cut halfway, a typo) does not
+ * lift them: the last good version this process read stays, with the watcher forced on,
+ * and `doctor` reports a FAIL. Up to 0.12.1 an invalid file set nothing at all, so a
+ * broken push turned off every rule on the fleet.
+ */
 export function policy(): Policy {
   const s = readPolicy();
-  return s.state === "ok" ? s.policy : {};
+  if (s.state === "ok") { lastGood.set(s.path, s.policy); return s.policy; }
+  if (s.state === "invalid") return { ...(lastGood.get(s.path) ?? {}), guardian: true };
+  return {};
 }
 
 /** What to tell a person who just changed a setting the policy decides. Their value is

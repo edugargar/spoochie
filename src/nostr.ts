@@ -616,7 +616,12 @@ export class NostrBridge {
    * open, so a send returns at the first of their relays that takes it.
    */
   private async deliver(theirs: string[], wrap: Event, waitAll: boolean, report: string[] = []): Promise<boolean> {
-    const targets = [...new Set([...theirs, ...this.relays])];
+    // An organization that pins its relays decides where its traffic goes, including
+    // where it is sent: a contact's own relays, or the ones an envelope names, do not
+    // take a wrap outside them. Its people listen on the pinned ones too.
+    const pinned = policy().relays;
+    if (pinned) theirs = pinned;
+    const targets = [...new Set([...theirs, ...(pinned ?? this.relays)])];
     const counts = new Set(theirs.length ? theirs : targets);
     let delivered = false;
     // What each relay said, in one log line once all have answered. "ok" from a relay is

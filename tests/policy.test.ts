@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { writeFileSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
-import { parsePolicy, readPolicy, policy, overriddenNotice } from "../src/policy.ts";
+import { parsePolicy, readPolicy, policy, overriddenNotice, policyPath } from "../src/policy.ts";
 import * as Cfg from "../src/config.ts";
 import { myRelays, fallbackRelays, DEFAULT_RELAYS } from "../src/nostr.ts";
 import { policyLine } from "../src/doctor.ts";
@@ -70,7 +70,8 @@ test("a typo or a wrong type makes the whole file invalid, and doctor reports it
     const s = readPolicy();
     expect(s.state).toBe("invalid");
     if (s.state === "invalid") expect(s.why).toContain(why);
-    expect(policy()).toEqual({});
+    // It lifts nothing: the watcher is forced on (no good version was read before).
+    expect(policy().guardian).toBe(true);
     expect(policyLine(s).ok).toBe(false);
   }
 });
@@ -97,4 +98,25 @@ test("the daemon's Nostr bridge listens on the organization's relays, not on the
   install(JSON.stringify({ relays: ["wss://relay.example.org", "wss://backup.example.org"] }));
   const bridge = N.NostrBridge.fromConfig({} as any, N.filePool(join(process.env.SPOOCHIE_HOME!, "pool-policy")));
   expect(bridge?.relays).toEqual(["wss://relay.example.org", "wss://backup.example.org"]);
+});
+
+test("a broken policy file keeps the last good one, watcher on, instead of lifting every rule", () => {
+  // Found in the review of 2026-12-01: an invalid file set nothing, so a push cut halfway
+  // turned the organization's relays and watcher off on every machine.
+  install(JSON.stringify({ relays: ["wss://relay.example.org"], guardian: false, aside: false }));
+  expect(policy().relays).toEqual(["wss://relay.example.org"]);
+  install(`{ "relays": ["wss://relay.example.org"`);
+  expect(readPolicy().state).toBe("invalid");
+  expect(policy()).toEqual({ relays: ["wss://relay.example.org"], guardian: true, aside: false });
+  expect(fallbackRelays()).toEqual(["wss://relay.example.org"]);
+});
+
+test("SPOOCHIE_POLICY does not replace a system policy that exists", () => {
+  install(JSON.stringify({ guardian: true }));
+  expect(policyPath(join(process.env.SPOOCHIE_HOME!, "no-system-file.json"))).toBe(FILE);
+  // With an organization's file in place, a person's shell cannot point elsewhere.
+  const system = join(process.env.SPOOCHIE_HOME!, "system-policy.json");
+  writeFileSync(system, "{}");
+  expect(policyPath(system)).toBe(system);
+  rmSync(system);
 });

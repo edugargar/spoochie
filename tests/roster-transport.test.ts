@@ -128,3 +128,24 @@ test("the log says which relay refused a publish and why, even when another one 
   expect(line).toContain("2/3 relays took it");
   expect(line).toContain("kim: Policy violated and pubkey is not in our web of trust.");
 });
+
+test("with an organization's relays pinned, a wrap goes only there, not to the relays a contact names", async () => {
+  // Found in the review of 2026-12-01: the policy set where this machine listens, but
+  // deliver() still published to whatever relays the contact or the envelope named.
+  const { writeFileSync, rmSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const file = join(process.env.SPOOCHIE_HOME!, "pinned-policy.json");
+  writeFileSync(file, JSON.stringify({ relays: ["wss://relay.example.org"] }));
+  const before = process.env.SPOOCHIE_POLICY;
+  process.env.SPOOCHIE_POLICY = file;
+  try {
+    const edu = keys(), kim = keys();
+    const { pool, published } = memoryPool();
+    const { b } = bridge(edu, pool);
+    expect(await b.sendRoster(kim.pk, ["wss://kims-own.example.net"], roster(edu.pk))).toBe(true);
+    expect(published[0].relays).toEqual(["wss://relay.example.org"]);
+  } finally {
+    process.env.SPOOCHIE_POLICY = before;
+    rmSync(file, { force: true });
+  }
+});

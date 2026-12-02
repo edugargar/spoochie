@@ -14,7 +14,7 @@ spoochie reads three things, in this order of strength:
 | --- | --- |
 | macOS | `/Library/Application Support/spoochie/policy.json` |
 | Linux | `/etc/spoochie/policy.json` |
-| Any | the file `SPOOCHIE_POLICY` points to |
+| Any | the file `SPOOCHIE_POLICY` points to, only when the platform file does not exist |
 
 ```json
 {
@@ -28,7 +28,7 @@ spoochie reads three things, in this order of strength:
 
 | Key | Type | Effect when set |
 | --- | --- | --- |
-| `relays` | 1 to 8 `wss://` URLs | Everyone reads and publishes only there, and a contact whose relays are unknown is assumed to be there too. The person's own `spoochie nostr --relays` is saved but ignored. `ws://` is accepted only for `localhost` and `127.0.0.1`. |
+| `relays` | 1 to 8 `wss://` URLs | Everyone reads and publishes only there, including to contacts whose own relays are elsewhere: a contact outside the organization has to listen on these relays to be reached. The person's own `spoochie nostr --relays` is saved but ignored. `ws://` is accepted only for `localhost` and `127.0.0.1`. |
 | `guardian` | boolean | The topic watcher is forced on or off. |
 | `guardianCommand` | list of 1 to 16 strings | The watcher's program instead of `claude -p`, for machines without Claude Code. The program first, then its arguments. It reads the prompt on stdin and prints one line of JSON. See [OTHER-AGENTS.md](OTHER-AGENTS.md). |
 | `aside` | boolean | Whether incoming spoochies go to a separate read-only Claude (on) or into the person's own session (off). |
@@ -40,7 +40,8 @@ Every key is optional. A key the policy leaves out keeps the person's choice.
 Some rules are deliberate:
 
 - **The policy never writes into anyone's `config.json`.** Each person's own values stay there, and deleting the policy file brings them back.
-- **An unknown key or a wrong type makes the whole file invalid.** A typo like `"gaurdian"` must not leave the watcher off on a whole fleet without anyone noticing. An invalid file sets nothing, and `doctor` reports it as a FAIL with the reason.
+- **An unknown key or a wrong type makes the whole file invalid.** A typo like `"gaurdian"` must not leave the watcher off on a whole fleet without anyone noticing. An invalid file does not lift the rules either: a running daemon keeps the last version it read whole, with the watcher forced on, and one that never read a good version gets only the watcher forced on. `doctor` reports it as a FAIL with the reason.
+- **`SPOOCHIE_POLICY` cannot replace the organization's file.** It is for trials and tests, and it is read only on a machine with no file at the platform path.
 - **A running daemon picks up a changed file without a restart:** `guardian`, `aside`, `transcript` and `guardianCommand` from the next message, `relays` within five minutes, on its next reconnect.
 - **A person who changes a setting the policy decides is told so,** with the policy's path. Their value is kept, but the policy wins while the file is there.
 
@@ -74,7 +75,7 @@ The daemon runs as a service (launchd on macOS, a systemd user unit on Linux) wi
 | Variable | Values | Default | Use |
 | --- | --- | --- | --- |
 | `SPOOCHIE_HOME` | path | `~/.claude/spoochie` | Where config, threads and the daemon socket live. A daemon per home. |
-| `SPOOCHIE_POLICY` | path | platform path above | Another organization policy file, for a trial or a test. |
+| `SPOOCHIE_POLICY` | path | platform path above | Another organization policy file, for a trial or a test. Ignored when the platform file exists. |
 | `SPOOCHIE_NOTICE` | `dialog`, `terminal`, a program | `dialog` on macOS, `terminal` elsewhere | How an incoming spoochie is announced. |
 | `SPOOCHIE_WINDOW` | `background`, a program | window on macOS, background elsewhere | How the read-only Claude runs. |
 | `SPOOCHIE_ASIDE_MODEL` | model name | Sonnet | Model for the read-only Claude. |
